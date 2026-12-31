@@ -4,7 +4,9 @@
  * changement (couleur, autre espace, fermeture) ; l’événement `storage` l’annonce ici, comme pour l’apparence
  * (`shell/appearance.ts`). Ni minuterie, ni lecture par le cœur.
  */
+
 import { useSyncExternalStore } from "react";
+import { localStore } from "../../lib/localStore";
 import { accentColor } from "../../runtime/accent";
 
 /** `START_CACHE_KEY` de `shell/store.ts`, recopiée pour ne pas charger la coquille ; `accent.test.tsx` les compare. */
@@ -13,7 +15,7 @@ export const START_KEY = "alfred.start";
 /** Aucun espace, espace sans couleur ou cache illisible : l’accent du thème (`undefined`). */
 function readAccent(): string | undefined {
   try {
-    const cached = JSON.parse(localStorage.getItem(START_KEY) ?? "null") as { snapshot?: { accent?: unknown } } | null;
+    const cached = JSON.parse(localStore.read(START_KEY) ?? "null") as { snapshot?: { accent?: unknown } } | null;
     const accent = cached?.snapshot?.accent;
     return accentColor(typeof accent === "string" ? accent : undefined);
   } catch (error) {

@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { notifySystem } from "../../lib/native";
+
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { core, onCoreEvent } from "./core";
@@ -61,9 +61,9 @@ export function watchMeetingMic(): () => void {
         dedupeKey: MEETING_MIC_EVENT,
       });
       // La notification d’Alfred est déjà montrée : celle du système en plus peut manquer sans rien cacher.
-      void notifySystem(text.lostTitle, text.lostHelp).catch((error: unknown) =>
-        console.warn("Notification du système non montrée :", error),
-      );
+      void core
+        .notifySystem(text.lostTitle, text.lostHelp)
+        .catch((error: unknown) => console.warn("Notification du système non montrée :", error));
     } else if (status.state === "active" && failing) {
       failing = false;
       notify({ title: text.back, description: status.device, tone: "success", dedupeKey: MEETING_MIC_EVENT });

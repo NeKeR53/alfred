@@ -9,12 +9,12 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { plain } from "../../lib/inlineText";
-import { notifySystem } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { core, coreEvents, openThread } from "../agent/api";
 import { openConversation } from "../automations/api";
 import { bindBell, openAnnounced, readInPill } from "./api";
+import { core as pillCore } from "./core";
 
 export interface AgentNotifyRequest {
   requestId: string;
@@ -69,7 +69,7 @@ async function handle(request: AgentNotifyRequest) {
       return;
     }
     // Une panne de la notification du système n’est pas « non reçue » : sa raison remonte à l’agent.
-    const system = await notifySystem(title, description).then(
+    const system = await pillCore.notifySystem(title, description).then(
       (received) => ({ system: received }),
       (failure: unknown) => ({ system: false, systemError: errorMessage(failure) }),
     );

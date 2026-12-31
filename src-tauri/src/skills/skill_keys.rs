@@ -19,21 +19,16 @@ use std::sync::Arc;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 
-use crate::platform::programs::real;
 use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::skills::adapters::key_store;
+use crate::skills::adapters::skill_dirs::{self, born, real};
 use crate::accounts::api::{self as accounts, SecretEntry as Entry};
 
 /// Seul type de propriétaire écrit aujourd’hui.
 const SKILL: &str = "skill";
-
-fn born(dir: &Path) -> Option<i64> {
-    let created = std::fs::metadata(dir).ok()?.created().ok()?;
-    created.duration_since(std::time::UNIX_EPOCH).ok().and_then(|since| i64::try_from(since.as_millis()).ok())
-}
 
 impl Owner {
     /// Le skill de ce dossier, tel qu’il est maintenant.
@@ -57,7 +52,7 @@ impl Owner {
 
     /// Le dossier contient-il encore le skill à qui la clé a été donnée ?
     pub fn is_there(&self, space: Option<&Space>) -> bool {
-        self.dir.join("SKILL.md").is_file() && self.same(&Self::skill(space, &self.dir))
+        skill_dirs::has_card(&self.dir) && self.same(&Self::skill(space, &self.dir))
     }
 
     /// Ce que l’interface en montre.
@@ -445,7 +440,7 @@ pub fn lines(state: &AppState, conversation: &str) -> Vec<String> {
         }
         let gate = match crate::skills::code_mode_skills::skill_gate(state, conversation) {
             Some(gate) => gate,
-            None => crate::skills::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation))?,
+            None => crate::skills::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::skills::api::AgentDesk>().agent_of(state, conversation))?,
         };
         list(state, &gate.homes)
     };

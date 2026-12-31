@@ -141,3 +141,12 @@ pub(in crate::marketplace) fn layout(space: &Space) -> Option<Vec<u8>> {
 pub(in crate::marketplace) fn restore_layout(space: &Space, content: &[u8]) {
     crate::kernel::adapters::best_effort::write(&space.root.join(SPACE_FILE), content);
 }
+
+/// Retire les skills qu’une version d’avant embarquait dans un module publié.
+pub(in crate::marketplace) fn drop_bundle(published: &Path) -> AppResult<()> {
+    let old = published.join(crate::skills::api::BUNDLE_DIR);
+    if old.exists() {
+        fs::remove_dir_all(&old)?;
+    }
+    Ok(())
+}

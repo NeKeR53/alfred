@@ -55,7 +55,7 @@ pub(super) fn publish_into_clone(clone: &Path, release: &Release<'_>, before_pus
         module_files::write_manifest(&target, release.manifest)?;
         module_files::write_changelog(&target, &changelog)?;
         // Le skill est une dépendance : il ne part jamais avec le module. Une ancienne copie livrée est retirée.
-        crate::skills::api::drop_bundle(&target)?;
+        module_files::drop_bundle(&target)?;
         let commit = clones::commit(clone, &format!("Publication du module {} v{version}", release.name))?
             .ok_or_else(|| AppError::new("Rien à publier : la source contient déjà exactement ce contenu."))?;
 

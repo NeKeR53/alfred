@@ -30,9 +30,7 @@ use serde_json::{json, Value};
 
 use super::api::marks::marks;
 use super::api::stop_the_rest;
-use crate::agents::api::{Kind, Roster, Traces, ALFRED, USER};
-use crate::desk::api::Silence;
-use crate::meetings::api::Recording;
+use super::api::{AskedSilence, Cast, Gathering, ALFRED};
 use crate::kernel::contracts::user::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
 use crate::kernel::error::{arg, opt_arg, AppResult};
 use crate::kernel::state::AppState;
@@ -113,7 +111,7 @@ impl Speaker {
         let agent = conversation
             .strip_prefix(AGENT_TARGET)
             .map(str::to_string)
-            .unwrap_or_else(|| state.port::<dyn Roster>().agent_of(state, conversation));
+            .unwrap_or_else(|| state.port::<dyn Cast>().agent_of(state, conversation));
         Self { agent, reply: Some(conversation.to_string()), ..Self::default() }
     }
 
@@ -207,16 +205,16 @@ fn said_within(phrase: &str, name: Option<&str>, text: &str) -> Option<String> {
 /// Ce que le fil d’Alfred n’écrit pas de `phrase`. Les questions du tour qu’elle dit sont notées dites (AP-159).
 fn not_in_thread(state: &AppState, phrase: &str, speaker: &Speaker) -> Option<String> {
     let name = (speaker.agent != ALFRED)
-        .then(|| state.port::<dyn Roster>().find(state, &speaker.agent).ok().flatten().map(|found| found.definition.name))
+        .then(|| state.port::<dyn Cast>().name_of(state, &speaker.agent))
         .flatten();
     let mut texts: Vec<String> = speaker.shown.iter().cloned().collect();
     if speaker.since > 0 {
-        match state.port::<dyn Traces>().asked_since(state, speaker.since) {
+        match state.port::<dyn Cast>().asked_since(state, speaker.since) {
             Ok(asked) => {
                 for (id, text) in asked {
                     let text = speakable(&text);
                     if let Some(said) = said_within(phrase, name.as_deref(), &text) {
-                        if let Err(error) = state.port::<dyn Traces>().mark_said(state, &id, &said) {
+                        if let Err(error) = state.port::<dyn Cast>().mark_said(state, &id, &said) {
                             log::warn!("Question dite non notée : {}", error.message);
                         }
                     }
@@ -245,7 +243,7 @@ pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker
             return;
         }
         if let Some(left) = not_in_thread(&state, &phrase, &speaker) {
-            state.port::<dyn Traces>().record(&state, Kind::Spoken, &speaker.agent, USER, &left, speaker.source.as_deref());
+            state.port::<dyn Cast>().write_spoken(&state, &speaker.agent, &left, speaker.source.as_deref());
         }
     }));
 }
@@ -355,7 +353,7 @@ pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
     let _turn = TURN.lock().await;
     let speaks = crate::kernel::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
-    let (presence, recorder) = (state.port::<dyn Presence>(), state.port::<dyn Recording>());
+    let (presence, recorder) = (state.port::<dyn Presence>(), state.port::<dyn Gathering>());
     let meets = || presence.in_meeting_reply() || recorder.recording() && !presence.in_live_conversation();
     // Même un récit demandé à voix haute : la vidéo d’abord.
     let busy = super::owner().is_some() || !speaker.aloud && meets() || presence.media_playing();
@@ -429,13 +427,13 @@ pub async fn silenced(state: &AppState, asked: bool) -> bool {
         log::info!("Alfred se tait : une vidéo passe.");
         return true;
     }
-    if !asked && state.port::<dyn Recording>().recording() {
+    if !asked && state.port::<dyn Gathering>().recording() {
         log::info!("Alfred se tait : une réunion s’enregistre.");
         return true;
     }
     let elsewhere = super::elsewhere::settled().await;
     // « Silence pendant une heure » (AP-175) : comme « Ne pas déranger ».
-    if !asked && state.port::<dyn Silence>().silenced() {
+    if !asked && state.port::<dyn AskedSilence>().silenced() {
         log::info!("Alfred se tait : silence demandé.");
         return true;
     }

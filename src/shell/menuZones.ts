@@ -6,8 +6,8 @@
 import { create } from "zustand";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { invoke, onNativeEvent } from "../lib/native";
 import type { MenuEntry, MenuEntryActionEvent } from "../sdk";
+import { pagesCore } from "./core/pages";
 import { onCoreCatchUp } from "./coreLag";
 import { findPage } from "./navigationLayout";
 import { notify } from "./notifications";
@@ -41,7 +41,7 @@ export function startMenuZones() {
   let version = 0;
   const load = () => {
     const read = ++version;
-    void invoke<Record<string, MenuZone>>("menuZones.list").then(
+    void pagesCore.menuZonesList<Record<string, MenuZone>>().then(
       (zones) => {
         if (read === version) useMenuZones.setState({ zones: zones ?? {} });
       },
@@ -49,7 +49,7 @@ export function startMenuZones() {
       (error: unknown) => console.warn("menuZones.list :", error),
     );
   };
-  onNativeEvent("menuZones:changed", (payload) => {
+  pagesCore.onMenuZonesChanged((payload) => {
     version++;
     useMenuZones.setState({ zones: (payload as Record<string, MenuZone> | null) ?? {} });
   });
@@ -92,7 +92,7 @@ export function moveEntry(zonePage: string, zone: MenuZone, id: string, step: -1
   // Affiché tout de suite ; Rust confirme par `menuZones:changed`.
   const moved = { ...zone, userOrder: ids };
   useMenuZones.setState((state) => ({ zones: { ...state.zones, [zonePage]: moved } }));
-  void invoke("menuZones.reorder", { page: zonePage, order: ids }).catch((error: unknown) => {
+  void pagesCore.menuZonesReorder({ page: zonePage, order: ids }).catch((error: unknown) => {
     // Refusé : l’ordre d’avant revient, sauf si la zone a changé entre-temps.
     useMenuZones.setState((state) =>
       state.zones[zonePage] === moved ? { zones: { ...state.zones, [zonePage]: zone } } : {},

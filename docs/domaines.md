@@ -136,10 +136,18 @@ shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  l
 - Rollup ne garde d’un contrat que ce qui sert (`featureTreeShakingPlugin`, `vite.config.ts`). Un module d’une
   fonctionnalité n’est donc jamais importé pour son seul effet.
 - `light.ts` est le contrat de la fenêtre de la pastille, qui a son propre paquet : rien de lourd n’y entre.
-- `core.ts` est la seule prise d’une fonctionnalité sur le cœur (commandes et événements). Ouvrir l’interface dans un
-  navigateur, loin du cœur, se fait là et dans `lib/native.ts`.
+- `core.ts` est l’adaptateur : commandes et événements du cœur, Tauri, navigateur. Une fonctionnalité a le sien, la
+  fenêtre principale a `app/core.ts`, la coquille en a un par sujet dans `shell/core/`. Une fonction par intention. Il
+  ne décide rien : une règle vit dans un fichier à côté et se prouve sans le cœur.
+- `lib` est l’adaptateur commun : `lib/native.ts` (le cœur), `lib/localStore.ts` (ce qui reste d’un lancement à
+  l’autre ou le temps de la fenêtre), `lib/clipboard.ts` (presse-papiers).
+- Aucun `invoke`, `onNativeEvent`, API de Tauri, `localStorage`, `sessionStorage`, `fetch(`, `navigator.clipboard`,
+  `Worker` ni `Audio*` hors d’un `core.ts` ou de `lib`.
+- Permis partout, pris à `lib/native` : les choix de fichier et de dossier, `openExternal`, `inTauri`, `AlfredError`
+  et les types.
+- `sdk`, `kit` et `runtime` sont à part : ils tournent dans la page d’un module, un document isolé qui ne parle qu’à
+  sa fenêtre hôte.
 - `shell` ne cite aucune fonctionnalité. Ce qu’il leur demande passe par `shell/slots.ts`, rempli par
   `app/register.ts`.
-- Aucune API de Tauri hors d’un `core.ts` ou de `lib/native.ts`.
 - Un fichier porte un sujet et reste sous 1 000 lignes, hors essais. `sdk/index.ts` ne fait que reprendre ce que ses
   fichiers offrent.

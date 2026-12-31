@@ -20,13 +20,25 @@ pub mod cluster;
 pub mod fbank;
 pub mod listen;
 
-use std::cell::RefCell;
+mod following;
+use self::following::*;
+pub use self::following::Live;
+mod separation;
+use self::separation::*;
+#[cfg(test)]
+pub use self::separation::assemble;
+pub use self::separation::{assign_sources, join_tracks, journal, separate, similarities, system_speaks, track_levels, Tracks, MIC, SYSTEM};
+mod window_answers;
+use self::window_answers::*;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
-use crate::platform::compute_worker::Worker;
+use crate::meetings::adapters::files;
+use crate::meetings::audio_file;
+use crate::meetings::adapters::voice_models::{self, load, load_voices, Models, VoiceProcess, Voiced};
 use crate::kernel::error::{AppError, AppResult};
 use crate::meetings::providers::{Diarization, Diarizer};
 use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
@@ -55,7 +67,7 @@ pub const EVENT: &str = "meetings:diarization-model";
 
 pub const WORKER_FLAG: &str = "--diarize-worker";
 const WINDOW: f64 = 10.0;
-const WINDOW_SAMPLES: usize = 160_000;
+pub(in crate::meetings) const WINDOW_SAMPLES: usize = 160_000;
 /// Pas des fenêtres : 2 s, pour des changements de locuteur précis à la seconde près (pyannote en prend 1 s ; 5 s
 /// collait les tours sur une grille de 5 s).
 const STEP: f64 = 2.0;
@@ -65,7 +77,7 @@ const SPAN: f64 = 120.0;
 const MIN_EXCLUSIVE: f32 = 1.0;
 pub const FRAME_SAMPLES: usize = 270;
 
-fn model_error(error: impl std::fmt::Display) -> AppError {
+pub(in crate::meetings) fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Séparation des voix : {error}"))
 }
 
@@ -118,514 +130,19 @@ fn engine_of(state: &AppState) -> Option<Engine> {
     engine(&|spec| spec.installed(&state.data_dir), damaged)
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Processus de calcul
-// ---------------------------------------------------------------------------------------------------------------
-
-struct Models {
-    segmentation: RefCell<ort::session::Session>,
-    print: Print,
-}
-
-/// L’empreinte d’une voix.
-struct Print {
-    session: RefCell<ort::session::Session>,
-    fbank: fbank::Fbank,
-}
-
-/// Les modèles de Nemotron : l’écoute des pistes et l’empreinte.
-struct Voiced {
-    listeners: listen::Listeners,
-    print: Print,
-}
-
-fn load_voices(voices: &Path, embedding: &Path) -> AppResult<Voiced> {
-    let [session] = sessions([embedding.join(EMBEDDING.files[0])])?;
-    Ok(Voiced { listeners: listen::Listeners::load(voices)?, print: Print { session: RefCell::new(session), fbank: fbank::Fbank::new() } })
-}
-
-impl Print {
-    fn embed(&self, samples: &[f32]) -> AppResult<Vec<f32>> {
-        let (features, frames) = self.fbank.compute(samples);
-        let tensor = ort::value::Tensor::from_array(([1, frames, fbank::MEL_BINS], features)).map_err(model_error)?;
-        let mut session = self.session.borrow_mut();
-        let outputs = session.run(ort::inputs![tensor]).map_err(model_error)?;
-        let (_, data) = outputs[0].try_extract_tensor::<f32>().map_err(model_error)?;
-        Ok(data.to_vec())
-    }
-}
-
-impl Voiced {
-    fn answer(&self, args: &Value) -> AppResult<Value> {
-        if args["ranges"].is_array() {
-            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
-        }
-        self.listeners.listen(args)
-    }
-}
-
-fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
-    let [segmentation, session] = sessions([segmentation.join(SEGMENTATION.files[0]), embedding.join(EMBEDDING.files[0])])?;
-    Ok(Models { segmentation: RefCell::new(segmentation), print: Print { session: RefCell::new(session), fbank: fbank::Fbank::new() } })
-}
-
-fn sessions<const N: usize>(paths: [PathBuf; N]) -> AppResult<[ort::session::Session; N]> {
-    crate::platform::onnx_runtime::ready().map_err(model_error)?;
-    let environment = ort::init().with_name("alfred-diarisation").build().map_err(model_error)?;
-    let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
-    #[cfg(test)]
-    let threads = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()).unwrap_or(threads);
-    let session = |path: PathBuf| -> AppResult<ort::session::Session> {
-        ort::session::Session::builder(&environment)
-            .map_err(model_error)?
-            .with_intra_threads(threads)
-            .map_err(model_error)?
-            .commit_from_file(path)
-            .map_err(model_error)
-    };
-    let sessions = paths.into_iter().map(session).collect::<AppResult<Vec<_>>>()?;
-    Ok(sessions.try_into().unwrap_or_else(|_| unreachable!("une session par fichier")))
-}
-
-/// Classes de la segmentation : qui parle dans chacune.
-const POWERSET: [&[usize]; 7] = [&[], &[0], &[1], &[2], &[0, 1], &[0, 2], &[1, 2]];
-
-impl Models {
-    /// Les classes de chaque image, pour chaque fenêtre.
-    fn segment(&self, windows: &[Vec<f32>]) -> AppResult<Vec<Vec<usize>>> {
-        let mut input = Vec::with_capacity(windows.len() * WINDOW_SAMPLES);
-        windows.iter().for_each(|w| input.extend_from_slice(w));
-        let tensor = ort::value::Tensor::from_array(([windows.len(), 1, WINDOW_SAMPLES], input)).map_err(model_error)?;
-        let mut session = self.segmentation.borrow_mut();
-        let outputs = session.run(ort::inputs![tensor]).map_err(model_error)?;
-        let (shape, data) = outputs[0].try_extract_tensor::<f32>().map_err(model_error)?;
-        let (frames, classes) = (shape[1] as usize, shape[2] as usize);
-        Ok((0..windows.len())
-            .map(|w| {
-                (0..frames)
-                    .map(|f| {
-                        let row = &data[(w * frames + f) * classes..(w * frames + f + 1) * classes];
-                        (0..classes).max_by(|&a, &b| row[a].total_cmp(&row[b])).unwrap_or(0)
-                    })
-                    .collect()
-            })
-            .collect())
-    }
-
-    /// `{"wav", "from", "to", "channel"}` : les fenêtres qui commencent entre `from` et `to` (secondes). Sans
-    /// `channel`, `wav` est un son mono ; avec, `wav` sont les pistes d’un enregistrement (`tracks.wav`) et `channel` la
-    /// piste lue ([`MIC`] ou [`SYSTEM`]).
-    fn answer(&self, args: &Value) -> AppResult<Value> {
-        if args["ranges"].is_array() {
-            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
-        }
-        let wav = PathBuf::from(args["wav"].as_str().ok_or_else(|| AppError::new("wav manquant"))?);
-        let (from, to) = (args["from"].as_f64().unwrap_or(0.0), args["to"].as_f64().unwrap_or(0.0));
-        let channel = args["channel"].as_u64().map(|c| c as usize);
-        let mut starts = Vec::new();
-        let mut start = (from / STEP).ceil() * STEP;
-        while start < to {
-            starts.push(start);
-            start += STEP;
-        }
-        let windows: Vec<Vec<f32>> = starts
-            .iter()
-            .map(|s| {
-                let first = (s * 16_000.0) as u64;
-                let last = first + WINDOW_SAMPLES as u64;
-                let mut samples = match channel {
-                    Some(channel) => super::audio_file::read_channel(&wav, channel, first, last),
-                    None => super::audio_file::read_range(&wav, first, last),
-                }
-                .map_err(model_error)?;
-                samples.resize(WINDOW_SAMPLES, 0.0);
-                Ok(samples)
-            })
-            .collect::<AppResult<_>>()?;
-        if windows.is_empty() {
-            return Ok(json!({ "windows": [] }));
-        }
-        let classes = self.segment(&windows)?;
-        let mut out = Vec::new();
-        for ((start, samples), classes) in starts.iter().zip(&windows).zip(&classes) {
-            let mut locals = Vec::new();
-            for k in 0..3 {
-                let active: Vec<bool> = classes.iter().map(|c| POWERSET[*c].contains(&k)).collect();
-                if !active.iter().any(|a| *a) {
-                    continue;
-                }
-                let alone: Vec<usize> = classes.iter().enumerate().filter(|(_, c)| POWERSET[**c] == [k]).map(|(i, _)| i).collect();
-                let exclusive = alone.len() as f32 * FRAME_SAMPLES as f32 / 16_000.0;
-                let embedding = if exclusive >= MIN_EXCLUSIVE {
-                    let mut voice = Vec::with_capacity(alone.len() * FRAME_SAMPLES);
-                    for i in alone {
-                        let from = (i * FRAME_SAMPLES + 360).min(WINDOW_SAMPLES);
-                        voice.extend_from_slice(&samples[from..(from + FRAME_SAMPLES).min(WINDOW_SAMPLES)]);
-                    }
-                    Some(self.print.embed(&voice)?)
-                } else {
-                    None
-                };
-                locals.push(json!({ "ranges": ranges(&active), "exclusive": exclusive, "embedding": embedding }));
-            }
-            out.push(json!({ "start": start, "frames": classes.len(), "locals": locals }));
-        }
-        Ok(json!({ "windows": out }))
-    }
-}
-
-/// Plages `[début, fin)` des images actives.
-fn ranges(active: &[bool]) -> Vec<[usize; 2]> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < active.len() {
-        if active[i] {
-            let start = i;
-            while i < active.len() && active[i] {
-                i += 1;
-            }
-            out.push([start, i]);
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-fn locals_of(reply: &Value) -> Vec<LocalSpeaker> {
-    let mut out = Vec::new();
-    for window in reply["windows"].as_array().into_iter().flatten() {
-        let frames = window["frames"].as_u64().unwrap_or(0) as usize;
-        for local in window["locals"].as_array().into_iter().flatten() {
-            let mut active = vec![false; frames];
-            for range in local["ranges"].as_array().into_iter().flatten() {
-                let (a, b) = (range[0].as_u64().unwrap_or(0) as usize, range[1].as_u64().unwrap_or(0) as usize);
-                active[a.min(frames)..b.min(frames)].iter_mut().for_each(|v| *v = true);
-            }
-            out.push(LocalSpeaker {
-                window_start: window["start"].as_f64().unwrap_or(0.0),
-                active,
-                exclusive: local["exclusive"].as_f64().unwrap_or(0.0) as f32,
-                embedding: local["embedding"].as_array().map(|e| e.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect()),
-                source: Source::Unknown,
-            });
-        }
-    }
-    out
-}
-
 /// Le processus de diarisation, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     let [engine, voices, embedding] = &args[..] else { return 2 };
     if engine == Engine::Voices.flag() {
-        return crate::platform::compute_worker::serve(
+        return voice_models::serve(
             || Ok((load_voices(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
             |models, args| models.answer(args),
         );
     }
-    crate::platform::compute_worker::serve(
+    voice_models::serve(
         || Ok((load(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
         |models, args| models.answer(args),
     )
-}
-
-/// Une voix vient du micro quand son énergie y est au moins `SOURCE_RATIO` fois celle du son du système sur les images
-/// où elle parle (et l’inverse pour le son du système) ; entre les deux, sa source reste inconnue.
-pub const SOURCE_RATIO: f32 = 4.0;
-/// Le marquage micro / son du système est désactivé : il compare
-/// des niveaux sans tenir compte du bruit de fond de chaque piste, que le son du système a presque toujours sous
-/// Windows. Désactivé, toutes les sources restent inconnues et le regroupement ne sépare rien d’office. À reprendre
-/// avec le plancher de bruit de chaque piste ([`track_levels`] le mesure dans le journal).
-pub const SOURCES: bool = false;
-
-/// Énergie (moyenne des carrés) sous laquelle le son du système est muet : sans lui, toutes les sources restent
-/// inconnues et le regroupement ne change pas.
-const SILENT_SYSTEM: f32 = 1e-8;
-
-/// La source de chaque fenêtre-locuteur, d’après l’énergie des deux pistes (`audio_file::read_energies`, images de
-/// 270 échantillons depuis le début du son). Marquage désactivé ([`SOURCES`]), sans pistes ou sans son du système :
-/// rien ne change (source inconnue).
-pub fn assign_sources(locals: &mut [LocalSpeaker], energies: &[(f32, f32)]) {
-    if SOURCES {
-        classify_sources(locals, energies);
-    } else {
-        locals.iter_mut().for_each(|local| local.source = Source::Unknown);
-    }
-}
-
-/// Le niveau des deux pistes, pour le journal : RMS médian et plancher de bruit (10e centile) du micro et du son du
-/// système, sur les images de 270 échantillons de `tracks.wav`. Sans pistes : « pistes absentes ».
-pub fn track_levels(energies: &[(f32, f32)]) -> String {
-    if energies.is_empty() {
-        return "pistes absentes".to_string();
-    }
-    let levels = |pick: fn(&(f32, f32)) -> f32| {
-        let mut rms: Vec<f32> = energies.iter().map(|e| pick(e).max(0.0).sqrt()).collect();
-        rms.sort_by(f32::total_cmp);
-        let at = |q: f32| rms[((rms.len() - 1) as f32 * q) as usize];
-        format!("RMS médian {:.4}, plancher (10e centile) {:.4}", at(0.5), at(0.1))
-    };
-    format!("micro : {} ; son du système : {}", levels(|e| e.0), levels(|e| e.1))
-}
-
-/// Le marquage lui-même, d’après le rapport des énergies ([`SOURCE_RATIO`]).
-fn classify_sources(locals: &mut [LocalSpeaker], energies: &[(f32, f32)]) {
-    if !energies.iter().any(|(_, system)| *system > SILENT_SYSTEM) {
-        locals.iter_mut().for_each(|local| local.source = Source::Unknown);
-        return;
-    }
-    for local in locals {
-        let first = (local.window_start * 16_000.0).round() as usize;
-        let (mut mic, mut system) = (0f32, 0f32);
-        for (i, active) in local.active.iter().enumerate() {
-            if *active {
-                // Même décalage que pour l’empreinte : le milieu du champ réceptif de l’image.
-                if let Some((m, s)) = energies.get((first + i * FRAME_SAMPLES + 360) / FRAME_SAMPLES) {
-                    mic += m;
-                    system += s;
-                }
-            }
-        }
-        local.source = if mic > 0.0 && mic > SOURCE_RATIO * system {
-            Source::Mic
-        } else if system > 0.0 && system > SOURCE_RATIO * mic {
-            Source::System
-        } else {
-            Source::Unknown
-        };
-    }
-}
-
-/// Les pistes micro / son du système d’une réunion, à côté de son son.
-fn tracks_of(wav: &Path) -> PathBuf {
-    wav.with_file_name("tracks.wav")
-}
-
-/// Piste du micro (à gauche) et du son du système (à droite) dans `tracks.wav`.
-pub const MIC: usize = 0;
-pub const SYSTEM: usize = 1;
-
-/// Les fenêtres qui commencent entre `from` et `upper` (secondes), par tranches de [`SPAN`] : `channel` absent, celles
-/// du son mono `wav` ; sinon celles d’une piste des pistes `wav`. `ask` calcule une tranche (le processus de
-/// diarisation, ou les modèles d’un test) ; `each` reçoit la fin de chaque tranche. Rend les fenêtres-locuteurs (source
-/// inconnue) et le nombre de fenêtres.
-fn windows_between(
-    ask: &mut dyn FnMut(&Value) -> AppResult<Value>,
-    wav: &Path,
-    channel: Option<usize>,
-    from: f64,
-    upper: f64,
-    each: &mut dyn FnMut(f64),
-) -> AppResult<(Vec<LocalSpeaker>, usize)> {
-    let (mut out, mut windows, mut from) = (Vec::new(), 0, from);
-    while from < upper {
-        let to = (from + SPAN).min(upper);
-        let mut args = json!({ "wav": wav, "from": from, "to": to });
-        if let Some(channel) = channel {
-            args["channel"] = json!(channel);
-        }
-        let reply = ask(&args)?;
-        windows += reply["windows"].as_array().map_or(0, Vec::len);
-        out.extend(locals_of(&reply));
-        each(to);
-        from = to;
-    }
-    Ok((out, windows))
-}
-
-/// Toutes les fenêtres d’un son, jusqu’à `upper` (secondes) : avec des pistes (`stereo`), celles du son du système
-/// d’abord, puis celles du micro s’il y a des voix dans la visio ; sinon celles du son mélangé `wav`. `progress` reçoit
-/// la part faite, de 0 à 1, sur un son de `duration` secondes.
-fn all_windows(
-    ask: &mut dyn FnMut(&Value) -> AppResult<Value>,
-    wav: &Path,
-    stereo: bool,
-    upper: f64,
-    duration: f64,
-    progress: &(dyn Fn(f32) + Send + Sync),
-) -> AppResult<(Vec<LocalSpeaker>, Tracks)> {
-    let share = |from: f32, part: f32| move |to: f64| progress(from + part * (to / duration.max(1e-9)).min(1.0) as f32);
-    if stereo {
-        let tracks = tracks_of(wav);
-        let (system, _) = windows_between(ask, &tracks, Some(SYSTEM), 0.0, upper, &mut share(0.0, 0.4))?;
-        if system_speaks(&system) {
-            let (mic, _) = windows_between(ask, &tracks, Some(MIC), 0.0, upper, &mut share(0.4, 0.6))?;
-            return Ok(join_tracks(mic, system));
-        }
-    }
-    let start = if stereo { 0.4 } else { 0.0 };
-    let (mono, _) = windows_between(ask, wav, None, 0.0, upper, &mut share(start, 1.0 - start))?;
-    Ok((mono, Tracks { stereo, ..Tracks::default() }))
-}
-
-/// Le son du système a des voix : au moins une de ses fenêtres-locuteurs a une empreinte. Sinon (réunion sans visio,
-/// son du système muet ou refusé), les voix se séparent sur le son mélangé, comme avant les pistes.
-pub fn system_speaks(system: &[LocalSpeaker]) -> bool {
-    system.iter().any(|local| local.embedding.is_some())
-}
-
-/// Ce que la séparation a vu des pistes, pour le journal.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Tracks {
-    /// Les pistes existent (enregistrement, pas import).
-    pub stereo: bool,
-    /// Les voix se séparent piste par piste : le son du système a des voix.
-    pub per_track: bool,
-    /// Fenêtres-locuteurs du micro, dont l’écho retiré, et du son du système.
-    pub mic: usize,
-    pub echoes: usize,
-    pub system: usize,
-}
-
-impl Tracks {
-    pub fn describe(&self) -> String {
-        if self.per_track {
-            format!(
-                "séparation par piste : micro {} fenêtres-locuteurs ({} écho retirées), son du système {}",
-                self.mic, self.echoes, self.system
-            )
-        } else if self.stereo {
-            "son mélangé (aucune voix dans le son du système)".to_string()
-        } else {
-            "son mélangé (pas de pistes)".to_string()
-        }
-    }
-}
-
-/// Les fenêtres des deux pistes réunies, sur le même axe du temps : chacune prend la source de sa piste (une voix du
-/// micro et une du son du système ne se regroupent jamais), et l’écho de la visio dans le micro est retiré
-/// ([`cluster::drop_echoes`]). Le micro se regroupe ensuite en autant de voix qu’il en entend : plusieurs personnes
-/// peuvent parler dans la salle.
-pub fn join_tracks(mut mic: Vec<LocalSpeaker>, mut system: Vec<LocalSpeaker>) -> (Vec<LocalSpeaker>, Tracks) {
-    mic.iter_mut().for_each(|local| local.source = Source::Mic);
-    system.iter_mut().for_each(|local| local.source = Source::System);
-    let echoes = cluster::drop_echoes(&mut mic, &system);
-    let tracks = Tracks { stereo: true, per_track: true, mic: mic.len(), echoes, system: system.len() };
-    mic.extend(system);
-    (mic, tracks)
-}
-
-/// Le nombre de locuteurs de chaque source, pour le journal : « micro 1, son du système 2 ».
-fn by_source(sources: &[Source]) -> String {
-    let count = |kind: Source| sources.iter().filter(|s| **s == kind).count();
-    let mut parts = vec![format!("micro {}", count(Source::Mic)), format!("son du système {}", count(Source::System))];
-    if count(Source::Unknown) > 0 {
-        parts.push(format!("inconnue {}", count(Source::Unknown)));
-    }
-    parts.join(", ")
-}
-
-/// Une séparation complète, avec ce qu’il faut pour le journal de la réunion.
-pub struct Separation {
-    pub diarization: Diarization,
-    pub locals: usize,
-    pub embeddings: usize,
-    /// Groupes avant la fusion des groupes proches.
-    pub groups_before: usize,
-}
-
-/// Des fenêtres aux locuteurs de la réunion : regroupement complet, au plus `max_groups` locuteurs s’il est connu.
-pub fn separate(locals: Vec<LocalSpeaker>, duration: f64, max_groups: Option<usize>) -> Separation {
-    let total = locals.len();
-    let with: Vec<usize> = (0..locals.len()).filter(|&i| locals[i].embedding.is_some()).collect();
-    if with.is_empty() {
-        return Separation { diarization: Diarization::default(), locals: total, embeddings: 0, groups_before: 0 };
-    }
-    let embeddings: Vec<Vec<f32>> = with.iter().map(|&i| locals[i].embedding.clone().unwrap_or_default()).collect();
-    let real = cluster::real_speech(&locals);
-    let speech: Vec<f32> = with.iter().map(|&i| real[i]).collect();
-    let sources: Vec<Source> = with.iter().map(|&i| locals[i].source).collect();
-    let (labels, groups_before) = cluster::regroup(&embeddings, &speech, &sources, max_groups);
-    let count = labels.iter().copied().max().map_or(0, |m| m + 1);
-    let centroids = cluster::centroids(&labels, &embeddings, count);
-    let kinds = cluster::group_sources(&labels, &sources, count);
-    let mut labelled: Vec<(LocalSpeaker, Option<usize>)> = locals.into_iter().map(|local| (local, None)).collect();
-    for (&i, &label) in with.iter().zip(&labels) {
-        labelled[i].1 = Some(label);
-    }
-    let mut turns = cluster::turns(&labelled, count, duration);
-    // Locuteurs numérotés dans l’ordre où ils prennent la parole ; ceux qui n’ont aucun tour disparaissent.
-    let mut order: Vec<usize> = Vec::new();
-    for turn in &turns {
-        if !order.contains(&turn.speaker) {
-            order.push(turn.speaker);
-        }
-    }
-    for turn in &mut turns {
-        turn.speaker = order.iter().position(|s| *s == turn.speaker).unwrap_or(0);
-    }
-    Separation {
-        diarization: Diarization { turns, embeddings: order.iter().map(|&s| centroids[s].clone()).collect(), sources: order.iter().map(|&s| kinds[s]).collect() },
-        locals: total,
-        embeddings: with.len(),
-        groups_before,
-    }
-}
-
-/// Des fenêtres aux locuteurs de la réunion. Rend les tours et l’empreinte moyenne de chaque locuteur.
-#[cfg(test)]
-pub fn assemble(locals: Vec<LocalSpeaker>, duration: f64, max_groups: Option<usize>) -> Diarization {
-    separate(locals, duration, max_groups).diarization
-}
-
-/// Ajoute une ligne horodatée au journal de la séparation des voix de la réunion (`separation.log`, dans son
-/// dossier) : ce qu’on relit pour comprendre une séparation ratée, sur un autre poste. Une écriture qui échoue est
-/// seulement signalée dans le journal d’Alfred.
-pub fn journal(dir: &Path, line: &str) {
-    use std::io::Write as _;
-    let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
-    let written = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(dir.join("separation.log"))
-        .and_then(|mut file| writeln!(file, "{stamp} {line}"));
-    if let Err(error) = written {
-        log::warn!("Journal de la séparation des voix non écrit ({}) : {error}", dir.display());
-    }
-}
-
-/// La ligne du journal d’une séparation complète : locuteurs, temps de parole et source de chacun.
-fn journal_separation(dir: &Path, what: &str, separation: &Separation, max_groups: Option<usize>, elapsed: std::time::Duration, levels: &str, tracks: &Tracks) {
-    let count = separation.diarization.embeddings.len();
-    let mut speech = vec![0f64; count];
-    for turn in &separation.diarization.turns {
-        if let Some(total) = speech.get_mut(turn.speaker) {
-            *total += turn.end - turn.start;
-        }
-    }
-    let speakers: Vec<String> = (0..count)
-        .map(|s| format!("locuteur {} : {:.1} s, {}", s + 1, speech[s], separation.diarization.sources.get(s).copied().unwrap_or_default().label()))
-        .collect();
-    journal(
-        dir,
-        &format!(
-            "{what} : {} fenêtres-locuteurs, {} empreintes, {} groupes avant fusion, {count} locuteurs (participants : {}), calcul {:.1} s. {}, locuteurs par source : {}. Pistes : {levels}. {}. Similarité des empreintes moyennes : {}",
-            separation.locals,
-            separation.embeddings,
-            separation.groups_before,
-            max_groups.map_or("inconnu".to_string(), |m| m.to_string()),
-            elapsed.as_secs_f64(),
-            tracks.describe(),
-            by_source(&separation.diarization.sources),
-            speakers.join(" ; "),
-            similarities(&separation.diarization.embeddings)
-        ),
-    );
-}
-
-/// La similarité cosinus de chaque paire d’empreintes moyennes, pour le journal : « 1-2 0.31, 1-3 0.12, … ».
-pub fn similarities(embeddings: &[Vec<f32>]) -> String {
-    let mut pairs = Vec::new();
-    for (i, a) in embeddings.iter().enumerate() {
-        for (j, b) in embeddings.iter().enumerate().skip(i + 1) {
-            pairs.push(format!("{}-{} {:.2}", i + 1, j + 1, cluster::cosine(a, b)));
-        }
-    }
-    if pairs.is_empty() {
-        "aucune paire".to_string()
-    } else {
-        pairs.join(", ")
-    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -634,7 +151,7 @@ pub fn similarities(embeddings: &[Vec<f32>]) -> String {
 
 #[derive(Default)]
 struct ModelState {
-    loaded: Option<(Engine, Arc<Worker>)>,
+    loaded: Option<(Engine, Arc<VoiceProcess>)>,
     downloading: Option<(u64, u64)>,
     /// Le téléchargement est celui de [`ensure_after_startup`] : la séparation d’avant sert toujours, rien à montrer.
     quiet: bool,
@@ -647,7 +164,7 @@ fn lock() -> std::sync::MutexGuard<'static, ModelState> {
     STATE.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<Worker>> {
+fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<VoiceProcess>> {
     static START: Mutex<()> = Mutex::new(());
     let _start = START.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((_, worker)) = lock().loaded.clone().filter(|(loaded, _)| *loaded == engine) {
@@ -656,7 +173,7 @@ fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<Worker>> {
     let (voices, embedding) = installed_pair(&state.data_dir, engine).ok_or_else(missing_model)?;
     let exe = std::env::current_exe().map_err(model_error)?;
     let voices_dir = voices.dir.to_string_lossy().to_string();
-    match Worker::start(&exe, &[WORKER_FLAG, engine.flag(), &voices_dir], &embedding.dir) {
+    match VoiceProcess::start(&exe, &[WORKER_FLAG, engine.flag(), &voices_dir], &embedding.dir) {
         Ok(worker) => {
             let worker = Arc::new(worker);
             let mut current = lock();
@@ -664,9 +181,9 @@ fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<Worker>> {
             current.loaded = Some((engine, worker.clone()));
             Ok(worker)
         }
-        Err(failure) => {
+        Err(error) => {
             let (spec, installed) = if engine == Engine::Voices { (&listen::VOICES, &voices) } else { (&EMBEDDING, &embedding) };
-            let error = model_error(unsupported(spec, installed, &failure.into_error().message));
+            let error = model_error(unsupported(spec, installed, &error.message));
             lock().damaged = Some((engine, error.message.clone()));
             crate::meetings::live::emit(state, EVENT, Value::Null);
             Err(error)
@@ -681,12 +198,12 @@ fn call(state: &AppState, engine: Engine, args: &Value) -> AppResult<Value> {
         let worker = worker(state, engine)?;
         match worker.call(args) {
             Ok(reply) => return Ok(reply),
-            Err(failure) => {
+            Err(error) => {
                 let mut current = lock();
                 if current.loaded.as_ref().is_some_and(|(_, loaded)| Arc::ptr_eq(loaded, &worker)) {
                     current.loaded = None;
                 }
-                last = Some(failure.into_error());
+                last = Some(error);
             }
         }
     }
@@ -875,213 +392,6 @@ fn whole(voices: &mut listen::Voices, what: &str, progress: &dyn Fn(f32)) -> App
 fn journal_voices(voices: &listen::Voices, what: &str, started: std::time::Instant) {
     let line = format!("{what} : calcul {:.1} s. {}", started.elapsed().as_secs_f64(), voices.describe());
     journal(voices.wav().parent().unwrap_or(Path::new("")), &line);
-}
-
-/// Calcule une tranche : le processus de séparation (ou les modèles d’un essai).
-type Ask = Box<dyn FnMut(&Value) -> AppResult<Value> + Send>;
-
-/// La séparation des voix pendant l’enregistrement, avec le moteur choisi au début de la réunion.
-pub enum Live {
-    Voices(Box<listen::Voices>),
-    Windows(Box<LiveWindows>),
-}
-
-impl Live {
-    pub fn new(state: Arc<AppState>, wav: PathBuf) -> Self {
-        if engine_of(&state) == Some(Engine::Voices) {
-            Live::Voices(Box::new(listen_with(state, wav)))
-        } else {
-            Live::Windows(Box::new(LiveWindows::with(Box::new(move |args: &Value| call(&state, Engine::Windows, args)), wav)))
-        }
-    }
-
-    /// Le nombre de participants, s’il est connu : la séparation ne rend pas plus de locuteurs.
-    pub fn set_participants(&mut self, participants: Option<usize>) {
-        match self {
-            Live::Voices(voices) => voices.max_voices = participants,
-            Live::Windows(windows) => windows.tracker.max_groups = participants,
-        }
-    }
-
-    /// Une passe, sur ce fil (bloquant). Rend `None` quand il n’y a rien de neuf.
-    pub fn advance(&mut self) -> AppResult<Option<Diarization>> {
-        match self {
-            Live::Voices(voices) => {
-                let started = std::time::Instant::now();
-                if !voices.advance(false, &|_| {})? {
-                    return Ok(None);
-                }
-                let diarization = voices.diarization()?;
-                journal_voices(voices, "Passe en direct", started);
-                Ok(Some(diarization))
-            }
-            Live::Windows(windows) => windows.advance(false),
-        }
-    }
-
-    /// La séparation finale. Seul le son pas encore entendu se calcule.
-    pub fn finish(self) -> AppResult<Diarization> {
-        match self {
-            Live::Voices(mut voices) => whole(&mut voices, "Séparation finale", &|_| {}),
-            Live::Windows(windows) => windows.finish(),
-        }
-    }
-}
-
-/// La séparation d’avant pendant l’enregistrement : chaque passe calcule les fenêtres complètes du son écrit
-/// depuis la précédente, puis regroupe tout ce qui a été vu ([`cluster::Tracker`], numéros stables). À l’arrêt,
-/// [`LiveWindows::finish`] calcule les dernières fenêtres puis regroupe toutes les fenêtres à neuf : la séparation finale ne
-/// recalcule aucune empreinte, mais ne garde rien des erreurs des passes en direct.
-pub struct LiveWindows {
-    /// Calcule une tranche de fenêtres : le processus de diarisation (ou les modèles d’un essai).
-    ask: Ask,
-    wav: PathBuf,
-    /// Début de la prochaine fenêtre à calculer, en secondes.
-    next: f64,
-    tracker: cluster::Tracker,
-    /// Énergie du micro et du son du système, image par image, lue au fil de l’eau dans `tracks.wav`.
-    energies: Vec<(f32, f32)>,
-    /// Toutes les fenêtres-locuteurs du son du système : l’écho du micro se reconnaît contre elles.
-    system: Vec<LocalSpeaker>,
-    /// Ce que la séparation a vu des pistes. Tant que le son du système n’a pas de voix, les voix se séparent sur le
-    /// son mélangé ; dès qu’il en a, le micro est calculé depuis le début et les voix se séparent par piste.
-    tracks: Tracks,
-}
-
-impl LiveWindows {
-    fn with(ask: Ask, wav: PathBuf) -> Self {
-        Self { ask, wav, next: 0.0, tracker: cluster::Tracker::default(), energies: Vec::new(), system: Vec::new(), tracks: Tracks::default() }
-    }
-
-    fn dir(&self) -> PathBuf {
-        self.wav.parent().map(Path::to_path_buf).unwrap_or_default()
-    }
-
-    /// Calcule les fenêtres complètes encore à faire, puis la source de chacune. Rend le nombre de fenêtres calculées.
-    fn compute(&mut self, finished: bool) -> AppResult<usize> {
-        let tracks = tracks_of(&self.wav);
-        let stereo = super::audio_file::track_samples(&tracks) > 0;
-        // Les pistes sont écrites en même temps que le son mélangé : on s’arrête au plus court des deux.
-        let samples = super::audio_file::samples(&self.wav);
-        let samples = if stereo { samples.min(super::audio_file::track_samples(&tracks)) } else { samples };
-        let duration = samples as f64 / 16_000.0;
-        // Une fenêtre ne se calcule qu’entière : elle commence au plus tard à `duration - WINDOW`.
-        let upper = if finished { (duration - WINDOW).max(0.0) + STEP } else { duration - WINDOW + 1e-6 };
-        if self.next >= upper {
-            if finished {
-                self.read_energies();
-            }
-            return Ok(0);
-        }
-        let (from, dir) = (self.next, self.dir());
-        let ask = &mut *self.ask;
-        self.tracks.stereo = stereo;
-        let windows = if !stereo {
-            let (mono, windows) = windows_between(&mut *ask, &self.wav, None, from, upper, &mut |_| {})?;
-            self.tracker.add(mono);
-            windows
-        } else {
-            let (mut system, windows) = windows_between(&mut *ask, &tracks, Some(SYSTEM), from, upper, &mut |_| {})?;
-            system.iter_mut().for_each(|local| local.source = Source::System);
-            self.system.extend(system.iter().cloned());
-            if self.tracks.per_track {
-                let (mut mic, _) = windows_between(&mut *ask, &tracks, Some(MIC), from, upper, &mut |_| {})?;
-                mic.iter_mut().for_each(|local| local.source = Source::Mic);
-                // L’écho se reconnaît contre le son du système de ce moment, fenêtres d’avant comprises.
-                let near = self.system.partition_point(|local| local.window_start < from - 2.0 * WINDOW);
-                self.tracks.echoes += cluster::drop_echoes(&mut mic, &self.system[near..]);
-                self.tracks.mic += mic.len();
-                self.tracks.system += system.len();
-                self.tracker.add(mic);
-                self.tracker.add(system);
-            } else if system_speaks(&self.system) {
-                // Les premières voix de la visio : le micro est calculé depuis le début, et toutes les fenêtres sont
-                // remplacées par celles des deux pistes.
-                let started = std::time::Instant::now();
-                let (mic, mic_windows) = windows_between(&mut *ask, &tracks, Some(MIC), 0.0, upper, &mut |_| {})?;
-                let (joined, counts) = join_tracks(mic, self.system.clone());
-                self.tracks = counts;
-                self.tracker.replace(joined);
-                journal(
-                    &dir,
-                    &format!(
-                        "Voix dans le son du système à {duration:.0} s : séparation par piste, micro calculé depuis le début ({mic_windows} fenêtres, {:.1} s)",
-                        started.elapsed().as_secs_f64()
-                    ),
-                );
-            } else {
-                let (mono, _) = windows_between(&mut *ask, &self.wav, None, from, upper, &mut |_| {})?;
-                self.tracker.add(mono);
-            }
-            windows
-        };
-        self.next = upper;
-        self.read_energies();
-        Ok(windows)
-    }
-
-    /// Lit la suite de l’énergie des pistes (journal) ; sur le son mélangé, la source de chaque fenêtre en dépend.
-    fn read_energies(&mut self) {
-        let read = super::audio_file::read_energies(&tracks_of(&self.wav), self.energies.len() as u64, FRAME_SAMPLES).unwrap_or_default();
-        self.energies.extend(read);
-        if !self.tracks.per_track {
-            // Toutes les fenêtres : le son du système a pu commencer après les premières.
-            assign_sources(self.tracker.locals_mut(), &self.energies);
-        }
-    }
-
-    /// Une passe, sur ce fil (bloquant). `finished` : le son est complet, les dernières fenêtres sont complétées de
-    /// silence comme dans la séparation d’une réunion terminée. Rend `None` quand aucune fenêtre n’est neuve.
-    pub fn advance(&mut self, finished: bool) -> AppResult<Option<Diarization>> {
-        let started = std::time::Instant::now();
-        let windows = self.compute(finished)?;
-        if windows == 0 && !finished {
-            return Ok(None);
-        }
-        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
-        let diarization = self.tracker.diarize(duration);
-        let sources = self.tracker.locals_mut().iter().fold([0usize; 3], |mut count, local| {
-            count[local.source as usize] += 1;
-            count
-        });
-        let pass = &self.tracker.last;
-        journal(
-            &self.dir(),
-            &format!(
-                "Passe en direct à {duration:.0} s : {windows} fenêtres calculées, {} empreintes, {} groupes avant fusion, {} après, {} numéros suivis ({} nouveaux), participants : {}, sources (inconnue/micro/système) {}/{}/{}, calcul {:.1} s. {}, locuteurs suivis par source : {}. Pistes : {}. Groupes : {}. Similarité des locuteurs suivis : {}",
-                pass.embeddings,
-                pass.groups_before,
-                pass.groups_after,
-                pass.tracked,
-                pass.created,
-                self.tracker.max_groups.map_or("inconnu".to_string(), |m| m.to_string()),
-                sources[0],
-                sources[1],
-                sources[2],
-                started.elapsed().as_secs_f64(),
-                self.tracks.describe(),
-                by_source(self.tracker.kinds()),
-                track_levels(&self.energies),
-                pass.matches.iter().enumerate().map(|(g, m)| m.describe(g)).collect::<Vec<_>>().join(" ; "),
-                similarities(&diarization.embeddings)
-            ),
-        );
-        Ok(Some(diarization))
-    }
-
-    /// La séparation finale : les dernières fenêtres, puis un regroupement complet et neuf de toutes les fenêtres de
-    /// la réunion (les numéros changent ; les noms donnés suivent leur voix, voir `apply_diarization`).
-    pub fn finish(mut self) -> AppResult<Diarization> {
-        let started = std::time::Instant::now();
-        self.compute(true)?;
-        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
-        let dir = self.dir();
-        let participants = self.tracker.max_groups;
-        let separation = separate(self.tracker.into_locals(), duration, participants);
-        let levels = track_levels(&self.energies);
-        journal_separation(&dir, "Séparation finale", &separation, participants, started.elapsed(), &levels, &self.tracks);
-        Ok(separation.diarization)
-    }
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Option<AppResult<Value>> {

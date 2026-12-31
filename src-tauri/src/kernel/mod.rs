@@ -28,3 +28,5 @@ pub(crate) mod sql;
 pub(crate) mod state;
 pub(crate) mod text;
 pub(crate) mod space;
+
+pub(crate) use adapters::base::Base;

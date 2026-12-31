@@ -21,9 +21,7 @@ pub(crate) fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Optio
             roots.extend(home.iter().map(|home| home.join(".claude").join(folder)));
         }
         ("codex", _) => {
-            let codex = std::env::var_os("CODEX_HOME")
-                .map(PathBuf::from)
-                .or_else(|| home.as_ref().map(|home| home.join(".codex")));
+            let codex = crate::kernel::layout::codex_home().or_else(|| home.as_ref().map(|home| home.join(".codex")));
             if kind == "skill" {
                 roots.extend(cwd.ancestors().flat_map(|ancestor| {
                     [
@@ -50,9 +48,7 @@ pub(crate) fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Optio
                         .map(|ancestor| ancestor.join(".opencode").join("commands")),
                 );
             }
-            let config = std::env::var_os("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .or_else(|| home.as_ref().map(|home| home.join(".config")));
+            let config = crate::kernel::layout::config_home().or_else(|| home.as_ref().map(|home| home.join(".config")));
             roots.extend(config.iter().map(|config| {
                 config.join("opencode").join(if kind == "skill" {
                     "skills"
@@ -76,7 +72,7 @@ pub(crate) fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Optio
 /// de `catalog_roots` réunis, sans doublon, dans l’ordre du premier harnais qui les lit.
 pub(crate) fn skill_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
-    crate::agents::api::PROVIDERS
+    super::PROVIDERS
         .into_iter()
         .flat_map(|provider| catalog_roots(cwd, provider, "skill", home))
         .filter(|root| seen.insert(root.clone()))
