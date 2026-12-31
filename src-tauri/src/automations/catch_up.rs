@@ -11,7 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, Duration as Span, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
 use serde_json::{json, Value};
 
-use super::{claim_missed, drop_missed, existing, held_missed, hold_missed, load_all, lock_db, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
+use super::{claim_missed, drop_missed, existing, held_missed, hold_missed, load_all, lock_db, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
@@ -121,9 +121,8 @@ fn obsolete<Z: TimeZone>(automation: &Automation, missed: DateTime<Utc>, now: Da
         return true;
     }
     // Déjà tournée depuis, à la main comprise ; ou partie à la même heure locale, avant un retour à l’heure d’hiver.
-    let ran = automation.last_run_at.as_deref().is_some_and(|last| {
-        super::timed::parse_instant(last).is_some_and(|at| at >= missed)
-            || automation.last_trigger.as_deref() == Some("planning") && to_local(last).map(super::minute_of) == Some(local_in(zone, missed))
+    let ran = automation.last_run_at.as_deref().and_then(super::timed::parse_instant).is_some_and(|last| {
+        last >= missed || automation.last_trigger.as_deref() == Some("planning") && local_in(zone, whole_minute(last)) == local_in(zone, missed)
     });
     let soon = (0..=NEAR_MINUTES).any(|ahead| cron.matches(local_in(zone, whole_minute(now) + Span::minutes(ahead))));
     ran || soon
