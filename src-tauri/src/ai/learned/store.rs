@@ -267,7 +267,7 @@ impl Store {
 
     pub(super) fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
         self.make_dir()?;
-        crate::kernel::atomic::write(&self.file(name), bytes, false).map_err(io)
+        crate::kernel::adapters::atomic::write(&self.file(name), bytes, false).map_err(io)
     }
 
     /// Un fichier JSON, vide s’il n’existe pas. Abîmé, il est mis de côté (`.abime`), jamais écrasé ; illisible, c’est

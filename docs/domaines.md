@@ -62,6 +62,8 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 - L’appelant : `state.port::<dyn agents::api::Roster>().agent_of(state, …)`. Un essai enregistre un faux à la place.
 - Ce que presque tous les domaines demandent à ceux d’au-dessus est dans le noyau, `kernel/contracts/` : parler à
   l’utilisateur (`user`, tenu par `pill`) et ce que seule l’application sait faire (`app`, tenu par `entry`).
+- La technique du noyau est dans `kernel/adapters/`. `atomic`, `best_effort` et `kept_json` servent aux adaptateurs de
+  tous les domaines : le métier ne les cite pas.
 
 ## Le métier et la technique
 

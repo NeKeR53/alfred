@@ -37,7 +37,7 @@ pub fn write_through(temporary: &Path, path: &Path, bytes: &[u8], private: bool)
         retrying(held_by_windows, || std::fs::rename(temporary, path))
     })();
     if written.is_err() {
-        crate::kernel::best_effort::remove_file(temporary);
+        super::best_effort::remove_file(temporary);
     }
     written
 }
