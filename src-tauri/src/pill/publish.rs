@@ -240,7 +240,7 @@ fn persist(stored: &'static Stored, kept: Value) {
 
 /// Écrit la dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente. Refusée,
 /// elle n’est pas tenue pour gardée : la publication suivante la réécrit.
-fn write(stored: &Stored, db: &rusqlite::Connection) {
+fn write(stored: &Stored, db: &crate::kernel::Base) {
     let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     if let Err(error) = crate::kernel::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
         log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);

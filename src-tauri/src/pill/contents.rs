@@ -248,7 +248,7 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
 
 /// Ce qu’il a demandé à voir et n’a pas ouvert revient dans la pile au lancement. Le reste a été dit : la cloche seule
 /// le garde (AP-145).
-pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
+pub(super) fn restore(db: &crate::kernel::Base, pill: &mut Pill) -> AppResult<()> {
     for question in waiting(db, true)?.into_iter().rev() {
         pill.unread.push_back(super::opening::report_of(&question));
         pill.remember(Announced { saved: true, card: true, ..Announced::new(question, true) });
@@ -257,7 +257,7 @@ pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<(
 }
 
 /// Annoncés et jamais ouverts, du plus récent au plus ancien.
-fn waiting(db: &rusqlite::Connection, cards: bool) -> AppResult<Vec<Question>> {
+fn waiting(db: &crate::kernel::Base, cards: bool) -> AppResult<Vec<Question>> {
     contents_store::waiting(db, super::now_ms() - BACK_FOR_MS, BACK_AT_MOST, cards)
 }
 
