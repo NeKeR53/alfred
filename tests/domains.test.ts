@@ -3,7 +3,7 @@
 // essais. `tests/domains.baseline.json` liste les écarts qui restent et le plus gros cycle : il ne fait que baisser
 // (`ALFRED_BASELINE=write` retire ce qui n’existe plus, et n’ajoute jamais rien).
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, posix } from "node:path";
+import { posix } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -35,7 +35,7 @@ function walk(dir: string): string[] {
 
 function resolve(from: string, spec: string): string | null {
   if (!spec.startsWith(".")) return null;
-  const base = posix.normalize(join(dirname(from), spec));
+  const base = posix.join(posix.dirname(from), spec);
   return (
     ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]
       .map((end) => base + end)
