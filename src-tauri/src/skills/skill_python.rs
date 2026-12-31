@@ -132,7 +132,7 @@ pub fn host(word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     if let Some(found) = programs::on_path(word).filter(|path| !shop(path)) {
         return Ok((found, Vec::new()));
     }
-    if let Some(found) = programs::interpreter(Runtime::Python) {
+    if let Some(found) = crate::space::api::plugs::held::<dyn crate::functions::api::Programs>().interpreter(Runtime::Python) {
         return Ok((found.program, found.args));
     }
     #[cfg(windows)]

@@ -20,7 +20,7 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::{
     functions::channels, functions::file_text, functions::function_results, functions::jobs, functions::module_cli, functions::module_files, functions::module_search,
-    functions::module_semantic, functions::python, functions::scripts, functions::states, functions::webhooks,
+    functions::module_semantic, functions::semantic_models, functions::python, functions::scripts, functions::states, functions::webhooks,
 };
 
 impl GitJournal for HeldFunctions {
@@ -89,6 +89,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
     plugs().provide::<dyn ModulePrograms>(Arc::new(HeldPrograms));
+    plugs().provide::<dyn Programs>(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
     plugs().provide::<dyn ModuleIndexes>(Arc::new(HeldData));
@@ -149,7 +150,7 @@ impl Functions for HeldFunctions {
 
     fn stop(&self, modules: &[String], dirs: &[PathBuf], reason: &str) {
         for dir in dirs {
-            scripts::stop_under(dir, Duration::from_secs(5));
+            crate::functions::adapters::script_process::stop_under(dir, Duration::from_secs(5));
             python::kernel::kernels().stop_under(dir, reason);
         }
         jobs::wait_idle(modules, Duration::from_secs(10));
@@ -165,6 +166,10 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
+    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
+        scripts::interpreter(runtime)
+    }
+
     fn missing(&self, runtime: Runtime) -> Option<String> {
         scripts::availability(runtime)
     }
@@ -295,11 +300,11 @@ impl ModuleData for HeldData {
 
 impl Embeddings for HeldEmbeddings {
     fn embedder(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::embedder(state)
+        semantic_models::embedder(state)
     }
 
     fn local(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::local_embedder(state)
+        semantic_models::local_embedder(state)
     }
 
     fn missing_model(&self) -> AppError {
@@ -311,11 +316,11 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn serving(&self, state: &AppState) -> bool {
-        module_semantic::serving(state)
+        semantic_models::serving(state)
     }
 
     fn status(&self, state: &AppState) -> Value {
-        module_semantic::model_status(state)
+        semantic_models::model_status(state)
     }
 
     fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>> {
@@ -323,7 +328,7 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()> {
-        module_semantic::remove_former(state, repo)
+        semantic_models::remove_former(state, repo)
     }
 
     fn provider_changed(&self) {
@@ -331,6 +336,6 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn warm(&self, state: &Arc<AppState>) {
-        module_semantic::warm(state);
+        semantic_models::warm(state);
     }
 }

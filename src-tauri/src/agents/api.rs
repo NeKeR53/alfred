@@ -118,8 +118,6 @@ pub trait Delegations: Send + Sync {
     fn take_refusals(&self, conversation: &str) -> Option<String>;
     /// Ce message entre agents informe son destinataire ou lui rend une réponse.
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool;
-    /// Un module a publié un événement : les suivis qui l’attendent partent.
-    fn event_published(&self, space: &Space, event: &str, payload: &Value);
 }
 
 /// Ce que le fil d’Alfred garde des échanges entre agents et avec l’utilisateur.

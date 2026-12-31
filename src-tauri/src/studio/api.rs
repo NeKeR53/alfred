@@ -23,13 +23,6 @@ pub const DIR: &str = "vendor";
 
 pub use crate::space::api::Diagnostic;
 
-/// Une réponse d’exemple déclarée par une fonction.
-pub struct Example<'a> {
-    pub name: &'a str,
-    pub input: &'a Value,
-    pub output: &'a Value,
-}
-
 /// Erreur rendue à une fonction qui tente de joindre un service en mode exemple.
 pub fn blocked(client: &str) -> AppError {
     AppError::new(format!(
@@ -52,8 +45,6 @@ pub trait Creation: Send + Sync {
 pub trait Trials: Send + Sync {
     /// Le module est réglé en mode « données d’exemple ».
     fn examples_on(&self, state: &AppState, module: &str) -> bool;
-    /// Répond à l’appel par un exemple, et le note au journal.
-    fn answer_from_examples(&self, state: &AppState, reference: &str, examples: &[Example<'_>], input: &Value, caller: &str) -> AppResult<Value>;
     /// Lance un test sans accord ni cible : un test d’écriture est passé.
     fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>>;
 }

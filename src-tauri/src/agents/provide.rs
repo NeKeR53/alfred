@@ -12,6 +12,7 @@ use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
     ModuleAgents, OptionKind, Running, Runs, Sessions, Traces, USER,
 };
+use crate::functions::api::EventFollowers;
 use crate::skills::api::{AgentDesk, Allow, Choice, Gate, SessionGates};
 use crate::kernel::app_db::AgentScope;
 use crate::marketplace::api::PageAgents;
@@ -191,6 +192,10 @@ impl Delegations for Tasks {
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool {
         crate::agents::agent_roster::lateral_informs(state, message)
     }
+}
+
+/// Les suivis d’agent qui attendent un événement (`ai.watch`) partent.
+impl EventFollowers for Tasks {
     fn event_published(&self, space: &Space, event: &str, payload: &Value) {
         super::watches::published(space, event, payload)
     }
@@ -325,6 +330,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Conversations>(Arc::new(Kept));
     ports.provide::<dyn Approvals>(Arc::new(Cards));
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
+    ports.provide::<dyn EventFollowers>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Cast>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
