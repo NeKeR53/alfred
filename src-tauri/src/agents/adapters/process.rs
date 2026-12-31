@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::kernel::error::{AppError, AppResult};
 use crate::platform::process_tree::{self, OwnedProcess};
 
 /// Une ligne de plus de 8 Mo n’est pas un message du protocole : elle est ignorée.
@@ -21,22 +20,20 @@ pub struct LineProcess {
     stderr: Arc<Mutex<String>>,
 }
 
-pub fn unavailable() -> AppError {
-    AppError::new("Le processus de l’agent n’est plus disponible.")
-}
+/// Le processus ne reçoit plus rien.
+#[derive(Debug)]
+pub struct Gone;
 
 impl LineProcess {
     /// Lance `command` ; `on_line` reçoit chaque ligne de la sortie, puis `on_exit` le code de sortie, une fois la
     /// sortie entièrement lue : aucune ligne n’arrive après la fin.
     pub fn spawn(
         command: &mut Command,
-        label: &str,
         on_line: impl FnMut(&str) + Send + 'static,
         on_exit: impl FnOnce(Option<i32>) + Send + 'static,
-    ) -> AppResult<Arc<Self>> {
+    ) -> std::io::Result<Arc<Self>> {
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let (mut child, process) = process_tree::spawn(command)
-            .map_err(|error| AppError::new(format!("Impossible de lancer {label} : {error}")))?;
+        let (mut child, process) = process_tree::spawn(command)?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let tail = Arc::new(Mutex::new(String::new()));
@@ -72,17 +69,17 @@ impl LineProcess {
     }
 
     /// Écrit un message JSON suivi d’un saut de ligne.
-    pub fn write(&self, message: &Value) -> AppResult<()> {
-        let mut line = serde_json::to_vec(message).map_err(|_| unavailable())?;
+    pub fn write(&self, message: &Value) -> Result<(), Gone> {
+        let mut line = serde_json::to_vec(message).map_err(|_| Gone)?;
         line.push(b'\n');
-        let mut stdin = self.stdin.lock().map_err(|_| unavailable())?;
-        let stdin = stdin.as_mut().ok_or_else(unavailable)?;
-        stdin.write_all(&line).and_then(|_| stdin.flush()).map_err(|_| unavailable())
+        let mut stdin = self.stdin.lock().map_err(|_| Gone)?;
+        let stdin = stdin.as_mut().ok_or(Gone)?;
+        stdin.write_all(&line).and_then(|_| stdin.flush()).map_err(|_| Gone)
     }
 
     /// Dernière ligne de la sortie d’erreur, expurgée.
     pub fn stderr_reason(&self) -> Option<String> {
-        self.stderr.lock().ok().and_then(|tail| super::event::last_line(&tail))
+        self.stderr.lock().ok().and_then(|tail| crate::agents::event::last_line(&tail))
     }
 
     /// Ferme l’entrée puis arrête tout l’arbre du processus. Une écriture en cours tient l’entrée tant que l’agent ne
@@ -127,7 +124,7 @@ mod tests {
     #[test]
     fn a_harness_that_stops_reading_can_still_be_stopped() {
         let (ended, end) = std::sync::mpsc::channel();
-        let process = LineProcess::spawn(Command::new("/bin/sleep").arg("60"), "essai", |_| {}, move |_| ended.send(()).unwrap_or_default()).unwrap();
+        let process = LineProcess::spawn(Command::new("/bin/sleep").arg("60"), |_| {}, move |_| ended.send(()).unwrap_or_default()).unwrap();
         let writer = process.clone();
         let writing = std::thread::spawn(move || writer.write(&Value::String("x".repeat(1_000_000))));
         std::thread::sleep(Duration::from_millis(200));

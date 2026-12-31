@@ -7,35 +7,13 @@
 //! écrit est masqué avant de revenir à la page (`redact`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::ClientNeed;
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AccountDecl {
-    /// Besoin du module (`clients[].id`) dont l’outil reçoit un compte.
-    pub client: String,
-    /// Variables d’environnement de l’outil, et leur modèle.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub env: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<FileDecl>,
-}
-
-/// Fichier d’options JSON passé à l’outil : `[arg, chemin]` s’ajoute à la fin de ses arguments.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct FileDecl {
-    pub arg: String,
-    pub name: String,
-    pub content: Value,
-}
+use crate::space::api::AccountDecl;
 
 /// Variables qui changeraient le programme lancé, ce qu’il charge ou l’endroit où il envoie ses requêtes.
 const FORBIDDEN: [&str; 37] = [
@@ -247,38 +225,6 @@ impl Account {
     }
 }
 
-/// Fichier d’options d’un appel : lisible par l’utilisateur seul, effacé avec son dossier quand l’appel finit.
-pub struct OptionsFile {
-    dir: PathBuf,
-    pub path: PathBuf,
-}
-
-impl OptionsFile {
-    pub fn write(name: &str, content: &Value) -> AppResult<Self> {
-        let dir = std::env::temp_dir().join(format!("alfred-cli-{}", uuid::Uuid::new_v4().simple()));
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
-        #[cfg(not(unix))]
-        std::fs::create_dir(&dir)?;
-        // Dès ici, une erreur efface le dossier.
-        let file = Self { path: dir.join(name), dir };
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        std::io::Write::write_all(&mut options.open(&file.path)?, &serde_json::to_vec(content)?)?;
-        Ok(file)
-    }
-}
-
-impl Drop for OptionsFile {
-    fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir_all(&self.dir) {
-            log::error!("fichier d’options d’un outil non effacé ({}) : {error}", self.dir.display());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,20 +298,5 @@ mod tests {
         }
         let bad: AccountDecl = serde_json::from_value(json!({ "client": "autre", "file": { "arg": "fichier", "name": "../x" } })).unwrap();
         assert_eq!(problems("module.json", "hurl", &bad, &needs()).len(), 4);
-    }
-
-    #[test]
-    fn the_options_file_is_private_and_erased() {
-        let file = OptionsFile::write("options.json", &json!({ "a": 1 })).unwrap();
-        let (dir, path) = (file.dir.clone(), file.path.clone());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-            assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
-        }
-        drop(file);
-        assert!(!dir.exists());
     }
 }

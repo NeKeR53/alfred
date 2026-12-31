@@ -244,7 +244,7 @@ pub fn function_problem(space: &crate::kernel::space::Space, function: &crate::s
     if function.runtime == crate::functions::scripts::Runtime::Ts {
         return None;
     }
-    let source = std::fs::read_to_string(space.function_file(&function.module, &function.id)).ok()?;
+    let source = crate::functions::adapters::function_sources::read(&space.function_file(&function.module, &function.id))?;
     let tool = SCRIPT_NETWORK.iter().find(|tool| source.contains(*tool))?;
     Some(format!(
         "Le script appelle le réseau lui-même (« {} ») : un service se joint par le client d’Alfred \

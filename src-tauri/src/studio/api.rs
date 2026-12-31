@@ -8,7 +8,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
@@ -22,22 +21,7 @@ pub use crate::skills::api::CHECK_CALLER as CALLER;
 /// Dossier des librairies d’un module.
 pub const DIR: &str = "vendor";
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Diagnostic {
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub column: Option<u32>,
-}
-
-/// Une réponse d’exemple déclarée par une fonction.
-pub struct Example<'a> {
-    pub name: &'a str,
-    pub input: &'a Value,
-    pub output: &'a Value,
-}
+pub use crate::space::api::Diagnostic;
 
 /// Erreur rendue à une fonction qui tente de joindre un service en mode exemple.
 pub fn blocked(client: &str) -> AppError {
@@ -61,8 +45,6 @@ pub trait Creation: Send + Sync {
 pub trait Trials: Send + Sync {
     /// Le module est réglé en mode « données d’exemple ».
     fn examples_on(&self, state: &AppState, module: &str) -> bool;
-    /// Répond à l’appel par un exemple, et le note au journal.
-    fn answer_from_examples(&self, state: &AppState, reference: &str, examples: &[Example<'_>], input: &Value, caller: &str) -> AppResult<Value>;
     /// Lance un test sans accord ni cible : un test d’écriture est passé.
     fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>>;
 }

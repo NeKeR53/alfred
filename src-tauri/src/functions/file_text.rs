@@ -15,6 +15,7 @@ use std::time::Duration;
 #[cfg(test)]
 use serde_json::{json, Value};
 
+use crate::functions::adapters::host;
 use crate::functions::adapters::file_text_store as store;
 pub use crate::functions::adapters::file_text_store::{ensure_table, text_sql, enqueue_sql, enqueue_existing, drop_module, forget, counts};
 use crate::kernel::error::AppResult;
@@ -80,18 +81,8 @@ pub fn kick() {
 /// L’ordinateur est-il occupé ? Charge moyenne de la dernière minute au-delà des trois quarts des cœurs (Mac,
 /// Linux). Sous Windows, pas de mesure : la pause entre deux fichiers et la priorité basse du processus suffisent.
 fn busy() -> bool {
-    #[cfg(unix)]
-    {
-        let mut load = [0f64; 3];
-        // SAFETY : `getloadavg` écrit au plus 1 valeur dans le tableau donné.
-        let read = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
-        let cores = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) as f64;
-        read == 1 && load[0] > cores * 0.75
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) as f64;
+    host::load_average().is_some_and(|load| load > cores * 0.75)
 }
 
 /// Lit en fond le texte des fichiers en file, dans l’espace ouvert : un fichier à la fois, une pause entre deux, et
@@ -140,7 +131,7 @@ mod tests {
     use crate::functions::module_semantic::{index_pending, status, Embedder};
     use crate::space::ModuleManifest;
     use crate::space::space_db::{apply_migrations, run};
-    use rusqlite::types::Value as SqlValue;
+    use crate::space::api::SqlParam;
 
     /// OCR de test : chaque image lue est notée, son texte est fixe.
     fn reading() -> Arc<dyn Reading> {
@@ -211,7 +202,7 @@ mod tests {
         let note = crate::functions::module_files::save(&space, "pieces", "note.txt", None, "Relevé du compteur d’eau".as_bytes()).unwrap();
         let archive = crate::functions::module_files::save(&space, "pieces", "lot.zip", None, b"PK").unwrap();
         let insert = |uid: &str, titre: &str, fichier: String| {
-            let values = [SqlValue::Text(uid.into()), SqlValue::Text(titre.into()), SqlValue::Text(fichier)];
+            let values = [SqlParam::Text(uid.into()), SqlParam::Text(titre.into()), SqlParam::Text(fichier)];
             run(&space, "pieces", "INSERT INTO pieces_p (uid, titre, fichier) VALUES (?1, ?2, ?3)", &values, true).unwrap();
         };
         // Une ligne écrite avant l’index, puis des lignes suivies par ses déclencheurs ; une liste JSON compte aussi.
@@ -337,7 +328,7 @@ mod tests {
         for (number, path) in var("OCR_FILES").split(':').enumerate() {
             let name = std::path::Path::new(path).file_name().unwrap().to_string_lossy().to_string();
             let saved = crate::functions::module_files::save(&space, "pieces", &name, None, &std::fs::read(path).unwrap()).unwrap();
-            let values = [SqlValue::Text(number.to_string()), SqlValue::Text(name.clone()), SqlValue::Text(saved.id)];
+            let values = [SqlParam::Text(number.to_string()), SqlParam::Text(name.clone()), SqlParam::Text(saved.id)];
             run(&space, "pieces", "INSERT INTO pieces_p (uid, titre, fichier) VALUES (?1, ?2, ?3)", &values, true).unwrap();
             let started = std::time::Instant::now();
             assert_eq!(process_pending(&space, reading().as_ref(), Some(&ocr), 1).unwrap(), 1);

@@ -23,7 +23,8 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 
 use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, Provider, RemoteProvider};
-use crate::platform::compute_worker::{Failure, Worker};
+use crate::documents::adapters::files;
+use crate::documents::adapters::vision_engine::{self, Failure, Process};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -205,7 +206,7 @@ fn is_setup_needed(error: &AppError) -> bool {
 
 /// Le moteur local existe sur ce système (Mac, Windows x64).
 pub fn available() -> bool {
-    llamavl_sys::available()
+    vision_engine::available()
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -220,16 +221,16 @@ pub const WORKER_FLAG: &str = "--vision-worker";
 /// jetons d’image).
 const MAX_SIDE: u32 = 1_536;
 /// Jetons d’une image, au plus : assez pour lire une capture d’écran, sans y passer une minute sur le processeur.
-const IMAGE_MAX_TOKENS: i32 = 1_280;
-const CONTEXT: i32 = 4_096;
-const MAX_ANSWER_TOKENS: i32 = 700;
+pub(crate) const IMAGE_MAX_TOKENS: i32 = 1_280;
+pub(crate) const CONTEXT: i32 = 4_096;
+pub(crate) const MAX_ANSWER_TOKENS: i32 = 700;
 /// Une réponse sur la carte graphique prend quelques secondes ; sur le processeur, jusqu’à quelques minutes.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Sans usage pendant ce temps, le processus s’arrête et rend sa mémoire (2 à 6 Go).
 pub const IDLE: Duration = Duration::from_secs(300);
 
 /// Décode une image en tenant compte de son orientation EXIF, et la réduit à [`MAX_SIDE`].
-fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
+pub(crate) fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AppError::new(format!("Cette image est illisible : {error}"));
     let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -246,49 +247,9 @@ fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     Ok(image.to_rgb8())
 }
 
-struct Engine(Mutex<llamavl_sys::Vision>);
-
-fn answer(engine: &Engine, args: &Value) -> AppResult<Value> {
-    let data = args["image"].as_str().ok_or_else(|| AppError::new("Image manquante."))?;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| AppError::new("Image mal transmise."))?;
-    let image = match decode_image(&bytes) {
-        Ok(image) => image,
-        // Une image illisible est une réponse, pas une panne du moteur.
-        Err(error) => return Ok(json!({ "error": error.message })),
-    };
-    let question = args["question"].as_str().unwrap_or_default();
-    let system = args["system"].as_str();
-    let max_tokens = args["maxTokens"].as_i64().map_or(MAX_ANSWER_TOKENS, |max| max.clamp(16, 2_000) as i32);
-    let start = Instant::now();
-    let mut vision = engine.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let reply = vision.ask(image.as_raw(), image.width(), image.height(), system, question, max_tokens).map_err(AppError::new)?;
-    Ok(json!({
-        "text": reply.text.trim(),
-        "imageTokens": reply.image_tokens,
-        "answerTokens": reply.answer_tokens,
-        "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
-    }))
-}
-
 /// Le processus de compréhension des images, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [mode, model, mmproj, dir] = &args[..] else { return 2 };
-    let cpu_only = mode == "cpu";
-    let dir = Path::new(dir);
-    let (model, mmproj) = (dir.join(model), dir.join(mmproj));
-    crate::platform::compute_worker::serve(
-        || {
-            let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8) as i32;
-            let options = llamavl_sys::Options { cpu_only, threads, context: CONTEXT, image_max_tokens: IMAGE_MAX_TOKENS };
-            let vision = llamavl_sys::Vision::load(&model, &mmproj, options).map_err(AppError::new)?;
-            let device = match vision.device().as_str() {
-                "CPU" => "processeur".to_string(),
-                gpu => gpu.to_string(),
-            };
-            Ok((Engine(Mutex::new(vision)), device))
-        },
-        answer,
-    )
+    vision_engine::worker_main(args)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -298,7 +259,7 @@ pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 #[derive(Default)]
 struct ModelState {
     /// Le processus, le modèle qu’il a chargé, et s’il calcule sur le processeur seul.
-    loaded: Option<(Arc<Worker>, &'static str, bool)>,
+    loaded: Option<(Arc<Process>, &'static str, bool)>,
     last_use: Option<Instant>,
     /// Téléchargement en cours : modèle, reçu, total.
     downloading: Option<(&'static str, u64, u64)>,
@@ -341,7 +302,7 @@ fn watch_idle() {
     });
 }
 
-fn worker(state: &AppState, level: &'static Level, cpu_only: bool) -> AppResult<Arc<Worker>> {
+fn worker(state: &AppState, level: &'static Level, cpu_only: bool) -> AppResult<Arc<Process>> {
     let reuse = |current: &ModelState| {
         current.loaded.as_ref().filter(|(_, id, cpu)| *id == level.id && (*cpu || !cpu_only)).map(|(worker, _, _)| worker.clone())
     };
@@ -355,9 +316,9 @@ fn worker(state: &AppState, level: &'static Level, cpu_only: bool) -> AppResult<
     // Un autre modèle (ou la carte graphique en panne) : l’ancien processus rend sa mémoire avant le chargement.
     lock().loaded = None;
     let installed = installed_level(level, &state.data_dir, None).ok_or_else(missing_model)?;
-    let exe = std::env::current_exe().map_err(model_error)?;
+    let exe = vision_engine::own_program().map_err(model_error)?;
     let mode = if cpu_only { "cpu" } else { "gpu" };
-    match Worker::start(&exe, &[WORKER_FLAG, mode, level.model_file, level.mmproj_file], &installed.dir) {
+    match Process::start(&exe, &[WORKER_FLAG, mode, level.model_file, level.mmproj_file], &installed.dir) {
         Ok(worker) => {
             let worker = Arc::new(worker);
             let mut current = lock();
@@ -515,7 +476,7 @@ pub fn describe_blocking(state: &AppState, module: Option<&str>, bytes: &[u8], s
 fn describe_with(state: &AppState, backend: &VisionBackend, bytes: &[u8], sha256: Option<&str>) -> AppResult<(Reply, bool)> {
     let sha = sha256.map_or_else(|| sha256_hex(bytes), str::to_string);
     let file = cache_file(&state.data_dir, &sha, backend);
-    if let Some(kept) = file.as_ref().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+    if let Some(kept) = file.as_ref().and_then(|file| files::text(file).ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
         if let Some(text) = kept["text"].as_str() {
             return Ok((Reply { text: text.to_string(), model: kept["model"].as_str().unwrap_or_default().to_string(), seconds: 0.0 }, true));
         }
@@ -523,8 +484,7 @@ fn describe_with(state: &AppState, backend: &VisionBackend, bytes: &[u8], sha256
     let reply = ask_with(state, backend, bytes, SYSTEM, DESCRIBE)?;
     if let Some(file) = file {
         // Un cache qui ne s’écrit pas ne fait pas échouer la description.
-        crate::kernel::adapters::best_effort::create_dir_all(&cache_dir(&state.data_dir));
-        crate::kernel::adapters::best_effort::write(&file, json!({ "text": reply.text, "model": reply.model }).to_string());
+        files::keep(&cache_dir(&state.data_dir), &file, json!({ "text": reply.text, "model": reply.model }).to_string());
     }
     Ok((reply, false))
 }
@@ -690,7 +650,7 @@ fn remove(state: &AppState, level: &'static Level) -> AppResult<()> {
             current.damaged = None;
         }
     }
-    level.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(model_error)?;
+    level.spec.discard().map_err(model_error)?;
     let next = LEVELS.iter().find(|other| installed_level(other, &state.data_dir, None).is_some());
     set_choice(state, next.map_or(Value::Null, |other| json!(other.id)))?;
     state.emit("vision:changed", Value::Null);
@@ -703,7 +663,7 @@ fn image_bytes(args: &Value) -> AppResult<Vec<u8>> {
         return base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|_| AppError::new("`data` n’est pas du base64."));
     }
     let path: String = arg(args, "path").map_err(|_| AppError::new("Fournir l’image : `path` ou `data` (base64)."))?;
-    std::fs::read(&path).map_err(|error| AppError::new(format!("Image introuvable ({path}) : {error}")))
+    files::content(&path).map_err(|error| AppError::new(format!("Image introuvable ({path}) : {error}")))
 }
 
 /// Pour un module : un fichier du module, par son identifiant.

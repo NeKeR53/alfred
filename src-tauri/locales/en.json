@@ -175,7 +175,7 @@
   "{MAX_WATCHES} dossiers surveillés au plus.": "{MAX_WATCHES} watched folders at most.",
   "{name} « {value} » hors de {min} à {max}": "{name} “{value}” outside {min} to {max}",
   "{name} a dit": "{name} said",
-  "{name} a échoué (code {0}).": "{name} failed (code {0}).",
+  "{name} a échoué (code {code}).": "{name} failed (code {code}).",
   "{name} a mis plus de {0} secondes : conversion arrêtée.": "{name} took more than {0} seconds: conversion stopped.",
   "{name} est absent ou introuvable": "{name} is missing or cannot be found",
   "{name} n’a pas pu démarrer : {error}": "{name} could not start: {error}",

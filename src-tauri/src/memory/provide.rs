@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::api::{Choices, Entry, Index, Keeping, Recall};
 use super::{facts, settings};
+use crate::ai::api::MemoryConsent;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -69,13 +70,6 @@ impl Choices for Chosen {
         super::set_noted(state, source, noted)
     }
 
-    fn uses_online(&self, state: &AppState) -> AppResult<bool> {
-        Ok(settings::load(state)?.online)
-    }
-
-    fn allow_online(&self, state: &AppState) -> AppResult<()> {
-        settings::allow_online(state)
-    }
 }
 
 struct Searchable;
@@ -94,8 +88,21 @@ impl Index for Searchable {
     }
 }
 
+struct OnlineConsent;
+
+impl MemoryConsent for OnlineConsent {
+    fn uses_online(&self, state: &AppState) -> AppResult<bool> {
+        Ok(settings::load(state)?.online)
+    }
+
+    fn allow_online(&self, state: &AppState) -> AppResult<()> {
+        settings::allow_online(state)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
+    ports.provide::<dyn MemoryConsent>(Arc::new(OnlineConsent));
     ports.provide::<dyn Recall>(Arc::new(Recalling));
     ports.provide::<dyn Keeping>(Arc::new(Kept));
     ports.provide::<dyn Choices>(Arc::new(Chosen));

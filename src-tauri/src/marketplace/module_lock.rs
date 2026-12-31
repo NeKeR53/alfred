@@ -7,10 +7,9 @@
 //! publication d’un module. `module.json` ne porte plus ces informations : il reste identique au dossier du
 //! marketplace, si bien qu’un module « modifié sur place » se reconnaît à son empreinte, sans historique git.
 
-pub use crate::marketplace::api::{Entry, Files, SKIPPED};
+pub use crate::marketplace::api::{Entry, Files};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -19,7 +18,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::kernel::space::{Origin, Publication, LOCAL_DIR, MODULES_DIR, MODULE_FILE};
+use crate::marketplace::adapters::{lock_store, module_files};
+use crate::kernel::space::{Origin, Publication, MODULES_DIR, MODULE_FILE};
 
 pub const LOCK_FILE: &str = "alfred.lock.json";
 
@@ -39,11 +39,8 @@ impl Entry {
 /// Une seule écriture du fichier à la fois dans ce processus : lecture, changement et écriture forment un tout.
 static WRITING: Mutex<()> = Mutex::new(());
 
-/// Fichiers déjà lus, pour les lectures module par module ; relus dès qu’ils changent.
-static LOCKS: crate::kernel::adapters::kept_json::Kept<Lock> = crate::kernel::adapters::kept_json::Kept::new();
-
 pub fn forget() {
-    LOCKS.forget();
+    lock_store::forget();
 }
 
 fn parse(text: &str) -> AppResult<Lock> {
@@ -53,7 +50,7 @@ fn parse(text: &str) -> AppResult<Lock> {
 
 /// Toujours relu : une écriture part de ce que dit le disque.
 pub fn read(root: &Path) -> AppResult<Lock> {
-    match fs::read_to_string(root.join(LOCK_FILE)) {
+    match lock_store::text(root) {
         Ok(text) => parse(&text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Lock::default()),
         Err(error) => Err(error.into()),
@@ -62,11 +59,10 @@ pub fn read(root: &Path) -> AppResult<Lock> {
 
 /// Entrée d’un module, s’il en a une ; un fichier illisible vaut une absence (signalée au journal).
 pub fn entry(root: &Path, module: &str) -> Option<Entry> {
-    let path = root.join(LOCK_FILE);
     // Un espace sans module importé ni publié n’a pas ce fichier.
-    match LOCKS.read(&path, parse) {
+    match lock_store::cached(root, parse) {
         Ok(lock) => lock.modules.get(module).cloned(),
-        Err(_) if matches!(path.try_exists(), Ok(false)) => None,
+        Err(_) if lock_store::surely_absent(root) => None,
         Err(error) => {
             log::warn!("{}", error.message);
             None
@@ -74,22 +70,17 @@ pub fn entry(root: &Path, module: &str) -> Option<Entry> {
     }
 }
 
-/// Écrit le fichier d’un seul geste : un fichier temporaire (dans `.alfred/tmp`, hors git) puis un renommage. Un
-/// arrêt au milieu laisse l’ancien fichier entier.
 fn write(root: &Path, lock: &Lock) -> AppResult<()> {
     let mut lock = lock.clone();
     lock.version = 1;
     lock.modules.retain(|_, entry| !entry.is_empty());
-    let path = root.join(LOCK_FILE);
-    if lock.modules.is_empty() && !path.exists() {
+    // Rien à noter et pas de fichier : on n’en crée pas un vide.
+    if lock.modules.is_empty() && !lock_store::present(root) {
         return Ok(());
     }
-    let staging = root.join(LOCAL_DIR).join("tmp");
-    fs::create_dir_all(&staging)?;
-    let temporary = staging.join(crate::kernel::adapters::atomic::temporary_name(LOCK_FILE));
     let mut text = serde_json::to_string_pretty(&lock)?;
     text.push('\n');
-    Ok(crate::kernel::adapters::atomic::write_through(&temporary, &path, text.as_bytes(), false)?)
+    Ok(lock_store::write(root, &text)?)
 }
 
 /// Lit le fichier, le change, et ne l’écrit que s’il a changé.
@@ -144,33 +135,10 @@ pub fn digest(bytes: &[u8]) -> String {
     crate::kernel::hex::encode(&Sha256::digest(normalized(bytes)))
 }
 
-/// Fichiers d’un dossier de module, triés ; les liens symboliques et `SKIPPED` sont ignorés, comme à la copie.
-pub fn list_files(root: &Path) -> Vec<String> {
-    fn walk(dir: &Path, prefix: &str, files: &mut Vec<String>) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if SKIPPED.contains(&name.as_str()) {
-                continue;
-            }
-            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => walk(&entry.path(), &relative, files),
-                Ok(kind) if kind.is_file() => files.push(relative),
-                _ => {}
-            }
-        }
-    }
-    let mut files = Vec::new();
-    walk(root, "", &mut files);
-    files.sort();
-    files
-}
-
 pub fn dir_digests(dir: &Path) -> Digests {
-    list_files(dir)
+    module_files::list(dir)
         .into_iter()
-        .filter_map(|file| fs::read(dir.join(&file)).ok().map(|bytes| (file, digest(&bytes))))
+        .filter_map(|file| module_files::content(dir, &file).map(|bytes| (file, digest(&bytes))))
         .collect()
 }
 
@@ -227,8 +195,7 @@ fn comparable(text: &[u8], ignored: &[&str]) -> Option<Map<String, Value>> {
 /// référence, l’empreinte est celle du dossier actuel. Rend vrai si le module était à l’ancien format.
 pub fn migrate_module(root: &Path, module: &str, reference: &dyn Fn(&str, &str) -> Option<Files>) -> AppResult<bool> {
     let dir = root.join(MODULES_DIR).join(module);
-    let manifest_path = dir.join(MODULE_FILE);
-    let Ok(text) = fs::read(&manifest_path) else { return Ok(false) };
+    let Ok(text) = module_files::manifest_bytes(&dir) else { return Ok(false) };
     let Ok(mut map) = serde_json::from_slice::<Map<String, Value>>(&text) else { return Ok(false) };
     let legacy_origin = map.remove("origin");
     let legacy_published = map.remove("published");
@@ -299,7 +266,7 @@ pub fn migrate_module(root: &Path, module: &str, reference: &dyn Fn(&str, &str) 
         }
     })?;
     // Le fichier verrouillé d’abord : interrompue ici, la migration reprend à la lecture suivante sans rien perdre.
-    fs::write(&manifest_path, new_manifest)?;
+    module_files::write_manifest(&dir, new_manifest)?;
     Ok(true)
 }
 
@@ -345,6 +312,7 @@ pub fn record(root: &Path, module: &str, origin: Option<&Origin>, published: &[P
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// Le même module, écrit avec des fins de ligne Windows ou Unix, a la même empreinte ; un vrai changement la
     /// change, un fichier binaire est pris tel quel, et ce que le système sème n’y entre pas.

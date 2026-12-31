@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::{json, Value};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::ai::api::{hub_cache, LocalModels, ModelSpec};
+use crate::ai::api::{LocalModels, ModelSpec};
 use crate::kernel::state::AppState;
 
 /// Événement poussé à l’interface quand le téléchargement avance ou finit.
@@ -23,7 +23,7 @@ pub const BYTES: u64 = 992_615_488 + 291_150_624;
 
 /// Le modèle et son codec, s’ils sont téléchargés.
 pub fn paths() -> Option<(PathBuf, PathBuf)> {
-    let installed = SPEC.installed_in_any_snapshot(&hub_cache())?;
+    let installed = SPEC.downloaded()?;
     Some((installed.dir.join(SPEC.files[0]), installed.dir.join(SPEC.files[1])))
 }
 

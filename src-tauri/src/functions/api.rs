@@ -3,17 +3,18 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn functions::api::…>()` (`docs/domaines.md`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::accounts::api::MASK;
 use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::CliDecl;
 use crate::kernel::space::{ClientNeed, Space};
@@ -76,12 +77,108 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize().into()
 }
 
+// --- Clés et réponses d’exemple d’un appel -----------------------------------------------------------------------
+
+/// Valeurs d’un lancement. Pas de `Debug` : elles sont secrètes.
+#[derive(Default)]
+pub struct Keys {
+    pub(crate) env: Vec<(String, String)>,
+    /// Écritures à masquer, les plus longues d’abord.
+    pub(crate) forms: Vec<String>,
+}
+
+impl Keys {
+    pub fn is_empty(&self) -> bool {
+        self.env.is_empty()
+    }
+
+    pub fn env(&self) -> &[(String, String)] {
+        &self.env
+    }
+
+    pub fn redact(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        for form in &self.forms {
+            if text.contains(form.as_str()) {
+                text = text.replace(form.as_str(), MASK);
+            }
+        }
+        text
+    }
+
+    /// Fin d’un texte coupé en tête : un bout de clé peut y rester, sans pouvoir être reconnu.
+    pub fn redact_tail(&self, text: &str) -> String {
+        let longest = self.forms.first().map_or(0, String::len);
+        let start = (longest.min(text.len())..=text.len()).find(|at| text.is_char_boundary(*at)).unwrap_or(text.len());
+        self.redact(&text[start..])
+    }
+
+    pub fn redact_value(&self, value: Value) -> Value {
+        if self.forms.is_empty() {
+            return value;
+        }
+        match value {
+            Value::String(text) => Value::String(self.redact(&text)),
+            Value::Array(items) => items.into_iter().map(|item| self.redact_value(item)).collect(),
+            Value::Object(fields) => Value::Object(fields.into_iter().map(|(name, field)| (self.redact(&name), self.redact_value(field))).collect::<Map<_, _>>()),
+            // Une clé faite de chiffres revient parfois en nombre.
+            Value::Number(number) if self.redact(&number.to_string()) != number.to_string() => json!(MASK),
+            other => other,
+        }
+    }
+}
+
+/// Les clés du coffre qu’un appel nomme pour un script du skill du module.
+pub trait ScriptKeys: Send + Sync {
+    /// `secrets` d’un appel, vérifié : variable → clé.
+    fn wanted(&self, value: Option<&Value>) -> AppResult<BTreeMap<String, String>>;
+    /// Dossier du skill à qui appartiennent toutes ces clés.
+    fn home_of(&self, state: &AppState, wanted: &BTreeMap<String, String>, skill: PathBuf, function: &str) -> AppResult<PathBuf>;
+    /// Lit les valeurs au coffre, après `home_of`.
+    fn open<'a>(&'a self, state: &'a Arc<AppState>, wanted: &'a BTreeMap<String, String>) -> BoxFuture<'a, AppResult<Keys>>;
+}
+
+/// Ce qui dit si une fonction peut être lancée.
+pub trait Runnable: Send + Sync {
+    /// Un script gardé ne tourne qu’accepté.
+    fn ensure_runnable(&self, state: &AppState, reference: &str, caller: &str) -> AppResult<()>;
+}
+
+/// Une réponse d’exemple déclarée par une fonction.
+pub struct Example<'a> {
+    pub name: &'a str,
+    pub input: &'a Value,
+    pub output: &'a Value,
+}
+
+/// Les réponses d’exemple données à la place d’un service.
+pub trait Examples: Send + Sync {
+    /// Le module est réglé en mode « données d’exemple ».
+    fn examples_on(&self, state: &AppState, module: &str) -> bool;
+    /// Répond à l’appel par un exemple, et le note au journal.
+    fn answer_from_examples(&self, state: &AppState, reference: &str, examples: &[Example<'_>], input: &Value, caller: &str) -> AppResult<Value>;
+}
+
+// --- Faits annoncés ----------------------------------------------------------------------------------------------
+
+/// Ceux que les changements d’un état intéressent.
+pub trait StateWatchers: Send + Sync {
+    /// Les états qu’ils attendent, même sans page : `(identifiant, { name, params, instance })`.
+    fn watched_states(&self, state: &AppState) -> Vec<(String, Value)>;
+    /// Un état annoncé a changé.
+    fn state_changed(&self, state: &Arc<AppState>, payload: &Value);
+}
+
+/// Ceux qui attendent les événements des modules.
+pub trait EventFollowers: Send + Sync {
+    fn event_published(&self, space: &Space, event: &str, payload: &Value);
+}
+
 // --- Programmes et déclarations d’un module ----------------------------------------------------------------------
 
 pub use crate::space::api::Runtime;
 
-/// Délai maximal d’un appel, comme pour une fonction TypeScript.
-pub const TIMEOUT: Duration = Duration::from_secs(120);
+pub use crate::space::api::TIMEOUT;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Interpreter {
     pub program: PathBuf,
@@ -90,6 +187,8 @@ pub struct Interpreter {
 
 /// Les interpréteurs des scripts, et ce qu’un module déclare pour ses programmes.
 pub trait Programs: Send + Sync {
+    /// Interpréteur d’un langage sur ce poste.
+    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter>;
     /// Ce que `check` dit d’un interpréteur absent.
     fn missing(&self, runtime: Runtime) -> Option<String>;
     /// Ce que `check` dit de `python` dans `module.json`.
@@ -98,59 +197,6 @@ pub trait Programs: Send + Sync {
     fn agent_commands(&self, state: &AppState, space: &Space, module: &str) -> Vec<String>;
     /// Ce que `check` dit d’un programme de `cli` déclaré par `owner`.
     fn cli_problems(&self, owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String>;
-}
-
-/// Interpréteur d’un langage, cherché dans `path` puis, sous Windows, dans les dossiers de Git.
-pub fn interpreter_in(runtime: Runtime, path: &str) -> Option<Interpreter> {
-    #[allow(unused_mut)]
-    let mut extra = Vec::new();
-    #[cfg(windows)]
-    for variable in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
-        if let Ok(base) = std::env::var(variable) {
-            extra.push(PathBuf::from(&base).join("Git").join("bin"));
-            extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
-        }
-    }
-    find_interpreter(runtime, path, cfg!(windows), &extra)
-}
-
-/// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
-/// alias qui ouvrent le Microsoft Store.
-fn excluded(dir: &str, windows: bool) -> bool {
-    let lower = dir.to_ascii_lowercase().replace('/', "\\");
-    windows && (lower.ends_with("\\windows\\system32") || lower.contains("\\windowsapps"))
-}
-
-pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[PathBuf]) -> Option<Interpreter> {
-    let separator = if windows { ';' } else { ':' };
-    let lookup = |name: &str, skip_system: bool| -> Option<PathBuf> {
-        let file = if windows { format!("{name}.exe") } else { name.to_string() };
-        path.split(separator)
-            .filter(|dir| !dir.is_empty())
-            .filter(|dir| !(skip_system && excluded(dir, windows)))
-            .map(PathBuf::from)
-            .chain(extra.iter().cloned())
-            .map(|dir| dir.join(&file))
-            .find(|candidate| candidate.is_file())
-    };
-    let found = |program: PathBuf, args: &[&str]| Interpreter {
-        program,
-        args: args.iter().map(|arg| arg.to_string()).collect(),
-    };
-    match runtime {
-        Runtime::Ts => None,
-        Runtime::Bash => lookup("bash", true).map(|program| found(program, &[])),
-        Runtime::Pwsh => {
-            let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
-            lookup("pwsh", false)
-                .or_else(|| if windows { lookup("powershell", false) } else { None })
-                .map(|program| found(program, &args))
-        }
-        Runtime::Python => lookup("python3", true)
-            .or_else(|| lookup("python", true))
-            .map(|program| found(program, &[]))
-            .or_else(|| if windows { lookup("py", false).map(|program| found(program, &["-3"])) } else { None }),
-    }
 }
 
 // --- Outil en ligne de commande d’un module ----------------------------------------------------------------------
@@ -227,13 +273,7 @@ pub fn params_key(names: &[&str], source: &Value) -> String {
     Value::Object(chosen).to_string()
 }
 
-/// Ce que la page envoie par un WebSocket.
-#[derive(Debug)]
-pub enum Outgoing {
-    Text(String),
-    Binary(Vec<u8>),
-    Close,
-}
+pub use crate::accounts::api::Outgoing;
 
 /// Texte ou binaire envoyé par une écriture.
 pub const MAX_WRITE: usize = 64 * 1024;
@@ -350,8 +390,6 @@ pub trait ModuleData: Send + Sync {
     /// Recherche, recherche par le sens et historique suivent la structure des tables.
     fn sync_indexes(&self, space: &Space, module: &str) -> Vec<IndexProblem>;
     fn forget_indexes(&self, space: &Space, module: &str) -> AppResult<()>;
-    /// Du texte est devenu lisible (modèle d’OCR prêt) : les fichiers en attente se relisent.
-    fn read_pending_files(&self);
     /// Recherche plein texte : mots libres et débuts de mots.
     fn search(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize) -> AppResult<Value>;
     fn search_by_meaning(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value>;
@@ -385,11 +423,5 @@ pub trait Embeddings: Send + Sync {
     fn missing_model(&self) -> AppError;
     /// Les modules que la recherche par le sens ne lit pas.
     fn excluded(&self, state: &AppState) -> AppResult<BTreeSet<String>>;
-    fn serving(&self, state: &AppState) -> bool;
-    fn status(&self, state: &AppState) -> Value;
-    /// La commande `semantic.download`.
-    fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>>;
-    fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()>;
-    fn provider_changed(&self);
     fn warm(&self, state: &Arc<AppState>);
 }

@@ -5,7 +5,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::functions::adapters::file_text_store as text_store;
-use crate::functions::module_semantic::{RowId, FIRST_MODEL};
+use crate::functions::module_semantic::RowId;
+use crate::functions::semantic_models::FIRST_MODEL;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::table_prefix;
 use crate::space::api::IndexDecl;

@@ -25,6 +25,10 @@ pub(in crate::skills) fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::copy(from, to).map(|_| ())
 }
 
+pub(in crate::skills) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::platform::files::copy_dir(from, to)
+}
+
 pub(in crate::skills) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::rename(from, to)
 }

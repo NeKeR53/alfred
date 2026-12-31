@@ -4,18 +4,5 @@
   "role": "Lire et produire un document ou une image.",
   "uses": [
     "ai"
-  ],
-  "todo": {
-    "rising": [
-      "functions"
-    ],
-    "mixed": [
-      "api.rs",
-      "document_pages.rs",
-      "mod.rs",
-      "ocr.rs",
-      "office.rs",
-      "vision.rs"
-    ]
-  }
+  ]
 }

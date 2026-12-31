@@ -286,7 +286,7 @@ fn watched(state: &AppState, space: &Space) -> HashMap<String, Watched> {
                 .push(subscription.by.clone());
         }
     }
-    for (automation, args) in state.port::<dyn crate::automations::api::StateTriggers>().watched_states(state) {
+    for (automation, args) in state.port::<dyn crate::functions::api::StateWatchers>().watched_states(state) {
         let subject = Subject { kind: "automation".into(), module: owner_of(&args), reference: format!("automatisation/{automation}"), ..Default::default() };
         if let Ok(target) = crate::functions::states::state_target(state, space, &subject, &args) {
             found

@@ -8,18 +8,5 @@
     "skills",
     "space",
     "studio"
-  ],
-  "todo": {
-    "rising": [
-      "agents"
-    ],
-    "mixed": [
-      "mod.rs",
-      "module_lock.rs",
-      "update_policy.rs"
-    ],
-    "long": [
-      "mod.rs"
-    ]
-  }
+  ]
 }

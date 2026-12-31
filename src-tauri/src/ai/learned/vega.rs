@@ -15,6 +15,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::ai::adapters::vega_weights::{self, Arrays};
+
 /// Types de question, dans l’ordre du plongement de type du moteur (`QTYPES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -487,18 +489,7 @@ struct Weights(HashMap<String, (Vec<usize>, Vec<f32>)>);
 
 impl Weights {
     fn load(path: &Path) -> Result<Self, String> {
-        let tensors = candle_core::safetensors::load(path, &candle_core::Device::Cpu).map_err(|error| format!("{} : {error}", path.display()))?;
-        let mut out = HashMap::new();
-        for (name, tensor) in tensors {
-            let shape = tensor.dims().to_vec();
-            let values = tensor
-                .to_dtype(candle_core::DType::F32)
-                .and_then(|tensor| tensor.flatten_all())
-                .and_then(|tensor| tensor.to_vec1::<f32>())
-                .map_err(|error| format!("{name} : {error}"))?;
-            out.insert(name, (shape, values));
-        }
-        Ok(Self(out))
+        vega_weights::tensors(path).map(Self)
     }
 
     fn get(&self, name: &str) -> Result<&(Vec<usize>, Vec<f32>), String> {
@@ -648,13 +639,12 @@ impl Engine {
     /// Charge le moteur d’un dossier de point de contrôle universel (`vega_config.json`, `engine.safetensors`,
     /// `port.safetensors`, `stats.npz`).
     pub fn load(dir: &Path) -> Result<Self, String> {
-        let config = Config::parse(&std::fs::read_to_string(dir.join("vega_config.json")).map_err(|error| format!("vega_config.json : {error}"))?)?;
+        let config = Config::parse(&vega_weights::config_text(&dir.join("vega_config.json")).map_err(|error| format!("vega_config.json : {error}"))?)?;
         let engine = Weights::load(&dir.join("engine.safetensors"))?;
         let port = Weights::load(&dir.join("port.safetensors"))?;
-        let stats = candle_core::Tensor::read_npz(dir.join("stats.npz")).map_err(|error| format!("stats.npz : {error}"))?;
+        let stats = Arrays::open(&dir.join("stats.npz")).map_err(|error| format!("stats.npz : {error}"))?;
         let stat = |name: &str| -> Result<Vec<f32>, String> {
-            let (_, tensor) = stats.iter().find(|(key, _)| key == name).ok_or_else(|| format!("stats.npz : « {name} » manque"))?;
-            tensor.to_dtype(candle_core::DType::F32).and_then(|t| t.flatten_all()).and_then(|t| t.to_vec1::<f32>()).map_err(|error| error.to_string())
+            stats.values(name).ok_or_else(|| format!("stats.npz : « {name} » manque"))?
         };
         let lf = config.feature_layers.len();
         let memory = match engine.get("memory.pos") {

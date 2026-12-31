@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleModels};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -7,6 +8,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
+use crate::accounts::api::ModuleEngines;
 use crate::ai::api::*;
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::learned::{actions, adresse, gestes, journal, model, pastille};
@@ -53,6 +55,12 @@ impl Engines for Providers {
     }
     fn memory_writer(&self, state: &AppState) -> AppResult<Option<RemoteProvider>> {
         ai_providers::memory_writer(state)
+    }
+}
+
+impl ModuleModels for Providers {
+    fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String> {
+        Engines::manifest_problems(self, manifest)
     }
 }
 
@@ -244,13 +252,24 @@ impl Routing for Router {
     }
 }
 
+impl ModuleEngines for Providers {
+    fn setup_steps(&self, state: &AppState, manifest: &crate::space::api::ModuleManifest) -> Vec<serde_json::Value> {
+        Engines::module_steps(self, state, manifest)
+    }
+
+    fn setup_warnings(&self, manifest: &crate::space::api::ModuleManifest) -> Vec<String> {
+        Engines::module_warnings(self, manifest)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Engines>(Arc::new(Providers));
-    crate::space::api::plugs::ENGINES.plug(Arc::new(Providers));
+    plugs().provide::<dyn ModuleModels>(Arc::new(Providers));
     ports.provide::<dyn Inference>(Arc::new(Services));
     ports.provide::<dyn Secrecy>(Arc::new(Stamps));
     ports.provide::<dyn LocalModels>(Arc::new(Downloads));
     ports.provide::<dyn Decisions>(Arc::new(Laya));
     ports.provide::<dyn Routing>(Arc::new(Router));
+    ports.provide::<dyn ModuleEngines>(Arc::new(Providers));
 }

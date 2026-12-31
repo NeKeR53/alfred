@@ -4,9 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn documents::api::…>()` (`docs/domaines.md`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
@@ -51,15 +49,6 @@ pub struct Options<'a> {
     pub cache: PathBuf,
 }
 
-impl Default for Options<'static> {
-    fn default() -> Self {
-        Self { converters: &[Converter::LibreOffice, Converter::App], max_side: SHOW_MAX_SIDE, cache: std::env::temp_dir().join("alfred-pages") }
-    }
-}
-
-/// Plus grand côté d’une page montrée, en pixels.
-const SHOW_MAX_SIDE: f32 = 1_600.0;
-
 /// Lire le texte d’un fichier.
 pub trait Reading: Send + Sync {
     /// Lecture complète pour un agent : texte, OCR et description réglés pour Alfred. `ocr_only` : l’OCR seul. Bloquant.
@@ -78,6 +67,12 @@ pub trait Reading: Send + Sync {
     fn vision_for_module(&self, state: &AppState, module: &str) -> AppResult<Value>;
 }
 
+/// Ce qui attend qu’un fichier devienne lisible. Tenu par qui garde des fichiers en attente.
+pub trait TextWaiting: Send + Sync {
+    /// Le lecteur d’images est prêt.
+    fn reader_ready(&self);
+}
+
 /// Produire un document.
 pub trait Writing: Send + Sync {
     fn pdf(&self, title: Option<&str>, blocks: &[Block]) -> Vec<u8>;
@@ -94,13 +89,3 @@ pub trait Showing: Send + Sync {
     fn as_pdf(&self, path: &Path, options: &Options<'_>) -> AppResult<Option<PathBuf>>;
 }
 
-/// Les modèles locaux de lecture d’image (OCR et vision).
-pub trait Models: Send + Sync {
-    fn ocr_status(&self, state: &AppState) -> Value;
-    /// Lance le téléchargement et rend l’état.
-    fn download_ocr(&self, state: &Arc<AppState>) -> AppResult<Value>;
-    /// Le moteur de vision local est là et son modèle est prêt.
-    fn vision_ready(&self, state: &AppState) -> bool;
-    /// Les commandes `vision.*` de l’interface.
-    fn vision_command<'a>(&'a self, state: &'a Arc<AppState>, command: &'a str, args: &'a Value) -> BoxFuture<'a, Option<AppResult<Value>>>;
-}
