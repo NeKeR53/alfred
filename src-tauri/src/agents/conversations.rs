@@ -266,7 +266,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             state.port::<dyn crate::studio::api::Mockups>().forget(state, &id)?;
             crate::agents::task_course::forget(state, &id)?;
             if let Ok(dir) = exchange_path(state, &id) {
-                crate::kernel::best_effort::remove_dir_all(&dir);
+                crate::kernel::adapters::best_effort::remove_dir_all(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
             state.port::<dyn crate::kernel::contracts::user::Exchanges>().conversation_deleted(state, &id);

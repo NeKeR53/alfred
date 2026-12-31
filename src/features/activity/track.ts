@@ -8,6 +8,7 @@ import type { StatusTone } from "socle-ui";
 import { type AlfredMessages, messages } from "../../i18n";
 import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
+import type { TrackFilter, TrackStatus } from "../../shell/openActivity";
 import type { Automation } from "../automations/api";
 import type { JobItem } from "../jobs/api";
 import type { RecentRuns } from "../journal/api";
@@ -16,7 +17,8 @@ import { duration, type Refresher } from "../states/api";
 import type { SyncStatus } from "../teamSync/api";
 
 type TrackKind = "automation" | "state" | "job" | "sync" | "script";
-export type TrackStatus = "ok" | "fail" | "run" | "review" | "paused" | "waiting" | "idle";
+
+export type { TrackFilter, TrackStatus };
 
 const TONES: Record<TrackStatus, StatusTone> = {
   ok: "success",
@@ -234,8 +236,6 @@ export function tracked(sources: TrackSources, t: Labels = messages().activity):
     ...(sources.kept ?? []).filter((script) => script.status === "toValidate").map((script) => scriptItem(script, t)),
   ];
 }
-
-export type TrackFilter = "all" | TrackStatus;
 
 /** Les états, ce qui demande un geste d’abord : l’ordre de la barre d’états. */
 export const TRACK_STATUSES: readonly TrackStatus[] = ["fail", "review", "run", "ok", "waiting", "paused", "idle"];

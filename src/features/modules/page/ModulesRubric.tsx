@@ -30,19 +30,24 @@ import { useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
 import { listIcon } from "../../../shell/icons";
+import { moduleHue, moduleTile } from "../../../shell/moduleTile";
 import { notify } from "../../../shell/notifications";
+import { openModules, useModulesPage } from "../../../shell/openModules";
+import { openModuleSettings } from "../../../shell/openSettings";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
-import { openModuleSettings } from "../../settings/api";
+import { marketplacePolicy, startPolicies, type UpdatePolicy, usePolicies } from "../../../shell/updatePolicy";
+import {
+  type CatalogEntry,
+  countPendingUpdates,
+  type Marketplace,
+  type ModuleOverview,
+  useModules,
+} from "../../moduleStore/api";
 import { installModule, openOnboarding } from "../../setup/api";
-import { marketplacePolicy, startPolicies, type UpdatePolicy, usePolicies } from "../../updates/api";
-import type { Marketplace } from "../core";
-import { moduleHue, moduleTile } from "../moduleTile";
-import { type CatalogEntry, countPendingUpdates, type ModuleOverview, useModules } from "../store";
 import { AddMarketplaceDialog } from "./dialogs";
 import { cannotInstall, ModuleWindow } from "./ModuleWindow";
 import { useModuleMenu } from "./moduleMenu";
-import { openModules, useModulesPage } from "./open";
 
 const byLabel = (a: GridTile, b: GridTile) => a.label.localeCompare(b.label, intlLocale());
 

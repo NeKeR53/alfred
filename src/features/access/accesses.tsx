@@ -15,9 +15,11 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import type { Snapshot } from "../../lib/types";
 import { listIcon } from "../../shell/icons";
+import { moduleTile } from "../../shell/moduleTile";
 import { notify } from "../../shell/notifications";
+import { openModules } from "../../shell/openModules";
 import { useShell } from "../../shell/store";
-import { type Accounts, type GrantedFolder, moduleTile, openModules, useModules } from "../modules/api";
+import { type Accounts, type GrantedFolder, useModules } from "../moduleStore/api";
 import { type Grant, useList } from "../space/api";
 import { callCore, core } from "./core";
 

@@ -4,7 +4,9 @@
  * développement. Rien de tout cela dans une version installée : le raccourci n’est posé qu’en développement
  * (`import.meta.env.DEV`), et la commande du cœur y répond par une erreur.
  */
+
 import { inTauri } from "../lib/native";
+import { tauriCore } from "./core/tauri";
 
 /** Vrai pour Cmd+Option+I (macOS) ou Ctrl+Maj+I (Windows, Linux). */
 export function isInspectShortcut(
@@ -21,7 +23,7 @@ export function bindDevtoolsShortcut(target: Window = window, enabled = import.m
   const onKey = (event: KeyboardEvent) => {
     if (!isInspectShortcut(event)) return;
     event.preventDefault();
-    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("alfred_open_devtools")).catch(() => undefined);
+    void tauriCore.openDevtools().catch(() => undefined);
   };
   target.addEventListener("keydown", onKey, true);
   return () => target.removeEventListener("keydown", onKey, true);

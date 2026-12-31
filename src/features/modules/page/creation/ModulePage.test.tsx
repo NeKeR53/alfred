@@ -12,11 +12,11 @@ import { SocleProvider } from "socle-ui";
 import { invoke } from "../../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../../lib/types";
 import { useBuiltInTopBar } from "../../../../shell/builtInTopBar";
+import { useModulesDetail, useModulesPage } from "../../../../shell/openModules";
 import { useShell } from "../../../../shell/store";
-import { type ModuleOverview, useModules } from "../../store";
+import { type ModuleOverview, useModules } from "../../../moduleStore/store";
 import { useCreatorStatus } from "../creatorStatus";
 import ModulesView from "../ModulesView";
-import { useModulesDetail, useModulesPage } from "../open";
 import { resetModuleFeatures } from "./features";
 
 vi.mock("../../../agent/moduleAgent", async (original) => ({

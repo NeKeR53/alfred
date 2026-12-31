@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Sidebar, AppShell as SocleShell } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
-import { useSectionFrame } from "../app/AppShell";
+import { useSectionFrame } from "../app/SectionFrame";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { setAgentPageBar } from "./agentPageBar";
 import { useShell } from "./store";

@@ -27,7 +27,9 @@ import { localRelativeTime } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary } from "../../../lib/types";
 import { listIcon } from "../../../shell/icons";
+import { moduleTile } from "../../../shell/moduleTile";
 import { notify } from "../../../shell/notifications";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
 import type { ClientInstanceItem, ClientItem } from "../../clients/api";
@@ -39,12 +41,11 @@ import {
   usageSentence,
   useClients,
 } from "../../clients/api";
-import { saveVaultEntry, type VaultEntry, VaultEntryDialog } from "../../vault/api";
-import { moduleTile } from "../moduleTile";
-import { moduleActions, useModules } from "../store";
+import { moduleActions, useModules } from "../../moduleStore/api";
+import { saveVaultEntry, type VaultEntry } from "../../vault/api";
+import { VaultEntryDialog } from "../VaultEntryDialog";
 import { type Repair, type AccountRow as Row, rowsOf, troubleOf } from "./accountRows";
 import { useOpenedList, windowsSection } from "./ModulesRubric";
-import { useModulesPage } from "./open";
 
 /** « aujourd’hui », « hier », « il y a 3 jours ». */
 function daysAgo(iso: string): string {

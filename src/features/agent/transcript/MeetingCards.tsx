@@ -1,11 +1,10 @@
 import { lazy, Suspense } from "react";
 import { useT } from "../../../i18n";
-import { loadMeetingLive } from "../../meetings/api";
-import { enlargeMeeting } from "../../pill/api";
 import type { MeetingCardRef } from "../lib/meetingCards";
+import { slots } from "../slots";
 import { useConversationResources } from "./resources";
 
-const MeetingLiveView = lazy(() => loadMeetingLive().then((module) => ({ default: module.MeetingLiveView })));
+const MeetingLiveView = lazy(() => slots.loadMeetingCard().then((card) => ({ default: card })));
 
 /** Réunions montrées par l’agent : elles se mettent à jour seules, pendant et après l’écoute. */
 export function MeetingCards({
@@ -24,7 +23,7 @@ export function MeetingCards({
         id={meeting}
         title={title}
         {...(status ? { status } : {})}
-        onExpand={() => void enlargeMeeting(meeting).catch(report(t.notEnlarged))}
+        onExpand={() => void slots.enlargeMeeting(meeting).catch(report(t.notEnlarged))}
         {...(ask ? { onSummary: () => void ask(t.askSummary(title || t.untitled)).catch(report(t.notAsked)) } : {})}
       />
     </Suspense>

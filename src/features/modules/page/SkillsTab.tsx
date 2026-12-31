@@ -41,11 +41,21 @@ import { errorMessage } from "../../../lib/errors";
 import { formatSize } from "../../../lib/formatSize";
 import { useRetain } from "../../../shell/domainStore";
 import { listIcon } from "../../../shell/icons";
+import { moduleTile } from "../../../shell/moduleTile";
 import { notify } from "../../../shell/notifications";
+import { openModules, useModulesPage } from "../../../shell/openModules";
+import { openSettings } from "../../../shell/openSettings";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
+import {
+  elementPolicy,
+  marketplacePolicy,
+  POLICIES,
+  startPolicies,
+  type UpdatePolicy,
+  usePolicies,
+} from "../../../shell/updatePolicy";
 import { AgentLogoIcon, knownAgents, rosterStore } from "../../roster/api";
-import { openSettings } from "../../settings/api";
 import {
   AddSkillsDialog,
   type ApmMarketplace,
@@ -75,18 +85,8 @@ import {
   useApm,
   useSkills,
 } from "../../skills/api";
-import {
-  elementPolicy,
-  marketplacePolicy,
-  POLICIES,
-  startPolicies,
-  type UpdatePolicy,
-  usePolicies,
-} from "../../updates/api";
 import { shortList } from "../lists";
-import { moduleTile } from "../moduleTile";
 import { sourceActions, sourcePolicy, useOpenedList, windowsSection } from "./ModulesRubric";
-import { openModules, useModulesPage } from "./open";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 

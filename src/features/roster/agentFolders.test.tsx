@@ -6,9 +6,9 @@ vi.mock("../../lib/native");
 
 import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { AgentForm } from "../agentSettings/AgentForm";
 import { renderWithSocle } from "../space/sections.test-helper";
 import type { FolderTroubles } from "./AgentFolders";
-import { AgentForm } from "./AgentForm";
 import type { RosterAgent } from "./store";
 
 const veille: RosterAgent = {

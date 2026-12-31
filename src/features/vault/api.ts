@@ -1,4 +1,12 @@
 /** Contrat de `vault` : tout ce que le reste de l’interface peut citer (docs/domaines.md, « L’interface »). */
 
-export { deleteVaultEntry, listVault, saveVaultEntry, type VaultEntry, type VaultKind, vaultKindLabel } from "./core";
-export { VaultEntryDialog } from "./VaultEntryDialog";
+export {
+  deleteVaultEntry,
+  ID_PATTERN,
+  listVault,
+  saveVaultEntry,
+  type VaultEntry,
+  type VaultKind,
+  type VaultOwner,
+} from "./core";
+export { VAULT_KINDS, vaultKindLabel } from "./kinds";

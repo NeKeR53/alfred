@@ -3,9 +3,11 @@
  * dictée (niveau du micro et transcription en direct, événements `voice:event`). La fenêtre se charge cachée et prend la
  * vue du cœur dès qu’elle arrive ; un événement plus récent la remplace.
  */
+
 import type { CompanionSheet } from "socle-ui";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
+import { levelOf } from "../../lib/level";
 import { onVoiceEvent } from "../voice/light";
 import {
   CLOSED_VIEW,
@@ -42,12 +44,6 @@ interface PillStore {
   sheet: { question: string; sheet: CompanionSheet } | null;
   /** Abonne la fenêtre au cœur ; rend de quoi se désabonner. */
   bind: () => () => void;
-}
-
-/** Niveau du micro (RMS) ramené entre 0 et 1 : la voix parlée tourne autour de 0,05 à 0,2. */
-export function levelOf(rms: number): number {
-  if (!Number.isFinite(rms) || rms <= 0) return 0;
-  return Math.min(1, Math.sqrt(rms * 5));
 }
 
 /** Le micro écoute : dictée, ou écoute de la conversation vocale continue (AP-12). */
