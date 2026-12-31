@@ -9,13 +9,10 @@ use transcribe_cpp::{
     Nemotron3DiarPreset,
 };
 
-use crate::kernel::error::AppResult;
-use crate::meetings::diarize::model_error;
-
 /// Prépare le moteur et charge le modèle une fois : un fichier abîmé se dit ici.
-pub(in crate::meetings) fn check(model: &Path) -> AppResult<()> {
-    init_backends_with(None::<&Path>, BackendMask::for_backend(Backend::Cpu)).map_err(model_error)?;
-    open_model(model)?;
+pub(in crate::meetings) fn check(model: &Path) -> Result<(), String> {
+    init_backends_with(None::<&Path>, BackendMask::for_backend(Backend::Cpu)).map_err(|error| error.to_string())?;
+    open_model(model).map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -26,7 +23,7 @@ pub(in crate::meetings) struct Stream {
 }
 
 impl Stream {
-    pub(in crate::meetings) fn open(model: PathBuf, threads: usize) -> AppResult<Self> {
+    pub(in crate::meetings) fn open(model: PathBuf, threads: usize) -> Result<Self, String> {
         let (sound, sounds) = mpsc::channel::<Option<Vec<f32>>>();
         let (answers, heard) = mpsc::channel();
         std::thread::Builder::new()
@@ -36,7 +33,7 @@ impl Stream {
                     let _ = answers.send(Err(error));
                 }
             })
-            .map_err(model_error)?;
+            .map_err(|error| error.to_string())?;
         Ok(Self { sound, heard })
     }
 
@@ -46,14 +43,14 @@ impl Stream {
     }
 }
 
-fn open_model(path: &Path) -> AppResult<Model> {
-    Model::load_with(path, &ModelOptions { backend: Backend::Cpu, ..Default::default() }).map_err(model_error)
+fn open_model(path: &Path) -> Result<Model, transcribe_cpp::Error> {
+    Model::load_with(path, &ModelOptions { backend: Backend::Cpu, ..Default::default() })
 }
 
 /// Le fil d’une piste : chaque son reçu donne une réponse ; `None` finit l’écoute.
 fn follow(path: &Path, threads: usize, sounds: &mpsc::Receiver<Option<Vec<f32>>>, answers: &mpsc::Sender<Result<Value, String>>) -> Result<(), String> {
     let text = |error: transcribe_cpp::Error| error.to_string();
-    let model = open_model(path).map_err(|error| error.message)?;
+    let model = open_model(path).map_err(text)?;
     #[cfg(test)]
     let threads = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()).unwrap_or(threads);
     let mut session = model.diarize_session_with(&DiarizeSessionOptions { n_threads: threads as i32, ..Default::default() }).map_err(text)?;

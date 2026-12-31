@@ -33,7 +33,7 @@ pub(crate) fn erase_old_sound(state: &AppState, now: chrono::DateTime<chrono::Ut
 pub(super) fn get(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     let db = db(state)?;
-    let mut meeting = store::get(&db, id)?;
+    let mut meeting = meeting_of(&db, id)?;
     meeting["segments"] = json!(store::segments(&db, id)?);
     meeting["speakers"] = json!(store::speakers(&db, id)?);
     meeting["progress"] = json!(activity().busy.get(id).copied());

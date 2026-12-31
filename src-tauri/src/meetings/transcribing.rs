@@ -8,6 +8,7 @@ pub(super) fn read_track(folder: &Path, track: Option<usize>, start: u64, end: u
         Some(track) => audio_file::read_channel(&folder.join("tracks.wav"), track, start, end),
         None => audio_file::read_range(&folder.join("audio.wav"), start, end),
     }
+    .map_err(unreadable_sound)
 }
 
 /// Transcrit les morceaux au fur et à mesure qu’ils arrivent, dans l’ordre. Rend quand le canal se ferme.

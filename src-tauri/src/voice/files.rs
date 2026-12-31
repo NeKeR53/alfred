@@ -172,7 +172,7 @@ async fn read_out(
     let mut said: Vec<String> = Vec::new();
     for (start, end) in parts {
         let source = scratch.clone();
-        let samples = tokio::task::spawn_blocking(move || disk::read_slice(&source.0, start, end))
+        let samples = tokio::task::spawn_blocking(move || disk::read_slice(&source.0, start, end).map_err(|error| crate::kernel::i18n::fr(format!("lecture du son impossible : {error}"))))
             .await
             .map_err(|_| AppError::new("La lecture du fichier audio s’est arrêtée."))?
             .map_err(|error| AppError::new(format!("Fichier audio illisible : {error}.")))?;

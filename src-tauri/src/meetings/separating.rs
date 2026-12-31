@@ -38,7 +38,7 @@ pub(super) async fn run_diarization(state: &Arc<AppState>, id: &str, language: &
     let participants = {
         let state = state.clone();
         let key = id.to_string();
-        blocking(&state, move |state| store::participants(&*db(state)?, &key)).await.unwrap_or(None)
+        blocking(&state, move |state| known_participants(&*db(state)?, &key)).await.unwrap_or(None)
     };
     // Séparée pendant l’enregistrement : il ne reste que les dernières fenêtres à calculer, puis tout est regroupé à
     // neuf. Les noms donnés suivent leur voix (`Names::Inherit`).
@@ -95,7 +95,7 @@ pub(crate) fn keep_people(state: &AppState, id: &str, print: Option<PrintOf<'_>>
             let Some(number) = speaker["speaker"].as_i64().filter(|number| *number >= 0) else { continue };
             let named = speaker["named"] == true;
             let voice = speaker["voice"].as_str().map(str::to_string);
-            let embedding = store::speaker_embedding(&db, id, number)?.unwrap_or_default();
+            let embedding = voice_print(&db, id, number)?.unwrap_or_default();
             let kept = voice.as_ref().and_then(|voice| saved.iter().find(|known| known.id == *voice)).map(|known| known.embedding.clone());
             voices.push(people::Voice { speaker: number, named, prints: std::iter::once(embedding.clone()).chain(kept).filter(|print| !print.is_empty()).collect() });
             rows.push(store::Speaker {
@@ -212,6 +212,10 @@ pub(super) fn heard_all(words: &[Word], heard: f64) -> bool {
     words.last().is_some_and(|word| word.1 as f64 / 1000.0 <= heard + HEARD_SLACK)
 }
 
+fn split_passage(db: &mut crate::kernel::Base, id: &str, idx: i64, parts: &[(u64, u64, String)]) -> AppResult<()> {
+    store::split_segment(db, id, idx, parts)?.then_some(()).ok_or_else(|| AppError::new("Ce passage n’existe plus."))
+}
+
 /// Coupe aux mots les passages dits par plusieurs voix, du dernier au premier (une coupe renumérote ceux qui suivent).
 /// Un passage pas entendu jusqu’au bout attend : une coupe ne se défait pas. Rend le nombre de passages coupés.
 /// En direct, c’est la seule coupe ; à la fin, les morceaux retranscrits ne laissent que les répliques courtes.
@@ -222,7 +226,7 @@ pub(super) fn cut_at_words(db: &mut crate::kernel::Base, id: &str, turns: &[Vec<
         let Some(words) = timed.get(&idx).filter(|words| heard_all(words, heard)) else { continue };
         let parts = words::pieces(&turns[track.map_or(0, |t| t + 1)], words, start, end, finished);
         if !parts.is_empty() {
-            store::split_segment(db, id, idx, &parts)?;
+            split_passage(db, id, idx, &parts)?;
             cut += 1;
         }
     }
@@ -283,7 +287,7 @@ pub(super) async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, pl
             continue;
         }
         let written = db(state).and_then(|mut db| {
-            store::split_segment(&mut db, id, idx, &parts)?;
+            split_passage(&mut db, id, idx, &parts)?;
             timed.iter().enumerate().try_for_each(|(i, words)| store::set_segment_words(&db, id, idx + i as i64, words))
         });
         match written {
@@ -325,7 +329,7 @@ pub(super) async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<Ato
         }
         // Le nombre de participants peut être donné pendant l’enregistrement.
         let (state2, id2) = (state.clone(), id.clone());
-        let participants = blocking(&state2, move |state| store::participants(&*db(state)?, &id2)).await.unwrap_or(None);
+        let participants = blocking(&state2, move |state| known_participants(&*db(state)?, &id2)).await.unwrap_or(None);
         live.set_participants(participants);
         let (back, result) = tokio::task::spawn_blocking(move || {
             let result = live.advance();
@@ -362,7 +366,7 @@ pub(super) async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<Ato
 /// Relance la séparation des voix d’une réunion terminée.
 pub(super) fn rediarize(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     valid_id(id)?;
-    let meeting = store::get(&*db(state)?, id)?;
+    let meeting = meeting_of(&*db(state)?, id)?;
     if activity().busy.contains_key(id) {
         return Err(AppError::new("Cette réunion est encore en cours de traitement."));
     }
@@ -422,13 +426,13 @@ pub(super) async fn set_hint(state: &Arc<AppState>, id: String, hint: Hint) -> A
         valid_id(&key)?;
         let db = db(state)?;
         match hint {
-            Hint::Participants(count) => store::set_participants(&db, &key, count)?,
+            Hint::Participants(count) => still_there(store::set_participants(&db, &key, count)?)?,
             Hint::People(people) => {
                 let people = check_people(&db, people)?;
-                store::set_people(&db, &key, &people)?;
+                still_there(store::set_people(&db, &key, &people)?)?;
             }
         }
-        store::get(&db, &key)
+        meeting_of(&db, &key)
     })
     .await?;
     if meeting["status"] == "ready" && !activity().busy.contains_key(&id) {

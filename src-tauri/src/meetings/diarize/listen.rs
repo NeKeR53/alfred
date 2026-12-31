@@ -61,7 +61,7 @@ impl Listeners {
     pub fn load(dir: &Path) -> AppResult<Self> {
         let model = dir.join(VOICES.files[0]);
         // Un fichier abîmé se dit au chargement, pas au milieu d’une réunion.
-        voice_listener::check(&model)?;
+        voice_listener::check(&model).map_err(model_error)?;
         Ok(Self { model, open: RefCell::default() })
     }
 
@@ -99,7 +99,7 @@ impl Listeners {
 
     fn start(&self, wav: PathBuf, channel: Option<usize>) -> AppResult<Listener> {
         let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 4);
-        Ok(Listener { wav, channel, fed: 0, stream: voice_listener::Stream::open(self.model.clone(), threads)? })
+        Ok(Listener { wav, channel, fed: 0, stream: voice_listener::Stream::open(self.model.clone(), threads).map_err(model_error)? })
     }
 }
 
@@ -113,7 +113,7 @@ fn read(wav: &Path, channel: Option<usize>, from: u64, to: u64) -> AppResult<Vec
         Some(channel) => audio_file::read_channel(wav, channel, from, to),
         None => audio_file::read_range(wav, from, to),
     }
-    .map_err(model_error)
+    .map_err(|error| model_error(crate::meetings::unreadable_sound(error)))
 }
 
 /// `{"wav", "channel", "ranges"}` : le son de ces plages (échantillons), bout à bout, pour l’empreinte d’une voix.

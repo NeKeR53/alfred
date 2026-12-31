@@ -73,7 +73,7 @@ pub(super) async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<S
         }
     });
     changed(state, &id);
-    store::get(&*db(state)?, &id)
+    meeting_of(&*db(state)?, &id)
 }
 
 /// Ce qu’on dit d’un son qui ne se décode pas.

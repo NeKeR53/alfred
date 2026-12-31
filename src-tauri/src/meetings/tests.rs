@@ -85,7 +85,7 @@ async fn a_missing_transcriber_is_told_not_hidden() {
     sender.send(Chunk { start: 0, end: 16_000, track: None }.into()).unwrap();
     drop(sender);
     transcribe_chunks(state.clone(), id.into(), Err(AppError::new("Le modèle Whisper large-v3-turbo n’est pas téléchargé.")), receiver).await;
-    let meeting = store::get(&db(&state).unwrap(), id).unwrap();
+    let meeting = meeting_of(&db(&state).unwrap(), id).unwrap();
     assert!(meeting["notice"].as_str().unwrap().contains("pas téléchargé"), "{meeting}");
 }
 
@@ -364,10 +364,10 @@ async fn the_number_of_participants_is_kept_and_checked() {
         async move { handle(&state, "meetings.participants.set", &json!({ "id": id, "count": count })).await }
     };
     assert_eq!(set(json!(5)).await.unwrap().unwrap()["participants"], 5);
-    assert_eq!(store::participants(&db(&state).unwrap(), id).unwrap(), Some(5));
+    assert_eq!(known_participants(&db(&state).unwrap(), id).unwrap(), Some(5));
     assert!(set(json!(0)).await.unwrap().is_err());
     assert!(set(json!(21)).await.unwrap().is_err());
-    assert_eq!(store::participants(&db(&state).unwrap(), id).unwrap(), Some(5));
+    assert_eq!(known_participants(&db(&state).unwrap(), id).unwrap(), Some(5));
     assert_eq!(set(Value::Null).await.unwrap().unwrap()["participants"], Value::Null);
     // La migration se rejoue sans rien casser.
     store::migrate(&db(&state).unwrap()).unwrap();
@@ -408,7 +408,7 @@ async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
     apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
     assert_eq!(names(&state), vec!["Marie", "Locuteur 2"]);
     assert!(set(json!(["inconnu"])).await.is_err());
-    assert_eq!(store::people(&db(&state).unwrap(), id).unwrap(), vec!["marie".to_string()]);
+    assert_eq!(known_people(&db(&state).unwrap(), id).unwrap(), vec!["marie".to_string()]);
     assert_eq!(set(Value::Null).await.unwrap()["people"], json!([]));
 }
 
@@ -471,7 +471,7 @@ async fn the_end_of_a_recording_runs_from_a_plain_thread() {
         .join()
         .expect("le fil de l’enregistreur ne panique pas");
     next.await.unwrap();
-    assert_eq!(store::get(&db(&state).unwrap(), id).unwrap()["status"], "ready");
+    assert_eq!(meeting_of(&db(&state).unwrap(), id).unwrap()["status"], "ready");
 }
 
 /// Un enregistrement de `seconds` de son déjà capté, sur des flux de test ; un seul à la fois, comme le vrai.
@@ -485,7 +485,7 @@ async fn recorded(
     let mic = capture::Queue::default();
     mic.lock().unwrap().extend(tone(seconds));
     let (ready, answer) = std::sync::mpsc::channel();
-    ready.send(system).unwrap();
+    ready.send(system.map_err(|error| error.as_str().into())).unwrap();
     let new = NewRecording { kind: Kind::Meeting, id: new_id(), title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new(), titled: false };
     let asked = Instant::now();
     let started = record_opened(state, "fr", new, capture::Opened::fake(mic, answer), transcriber, async { false }).await.unwrap();
@@ -494,12 +494,12 @@ async fn recorded(
     stop_recording(state).unwrap();
     let id = started["id"].as_str().unwrap().to_string();
     for _ in 0..500 {
-        if store::get(&db(state).unwrap(), &id).unwrap()["status"] == "ready" {
+        if meeting_of(&db(state).unwrap(), &id).unwrap()["status"] == "ready" {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    let done = store::get(&db(state).unwrap(), &id).unwrap();
+    let done = meeting_of(&db(state).unwrap(), &id).unwrap();
     (started, took, done)
 }
 
@@ -669,7 +669,7 @@ async fn a_lost_microphone_is_told_and_reopened_while_the_system_sound_goes_on()
         })
     };
     tokio::time::sleep(MIC_LOST - Duration::from_secs(1)).await;
-    let notice = || store::get(&db(&state).unwrap(), id).unwrap()["notice"].as_str().unwrap_or_default().to_string();
+    let notice = || meeting_of(&db(&state).unwrap(), id).unwrap()["notice"].as_str().unwrap_or_default().to_string();
     assert_eq!(notice(), "", "un court silence n’est pas une panne");
     system.lock().unwrap().extend(tone(1.0));
     tokio::time::sleep(Duration::from_millis(1_800)).await;
@@ -679,7 +679,7 @@ async fn a_lost_microphone_is_told_and_reopened_while_the_system_sound_goes_on()
     tokio::time::sleep(Duration::from_millis(400)).await;
     stop.store(true, Ordering::SeqCst);
     recorder.join().unwrap().unwrap();
-    let written = store::get(&db(&state).unwrap(), id).unwrap()["durationMs"].as_i64().unwrap();
+    let written = meeting_of(&db(&state).unwrap(), id).unwrap()["durationMs"].as_i64().unwrap();
     assert!(written >= 3_400, "micro, son du système, puis micro rouvert : {written} ms");
 }
 
@@ -1170,7 +1170,7 @@ async fn a_conversation_loses_its_sound_after_seven_days_and_keeps_its_text() {
         stop_recording(&state).unwrap();
         let id = started["id"].as_str().unwrap().to_string();
         for _ in 0..500 {
-            if activity().recording.is_none() && !activity().busy.contains_key(&id) && store::get(&db(&state).unwrap(), &id).unwrap()["status"] == "ready" {
+            if activity().recording.is_none() && !activity().busy.contains_key(&id) && meeting_of(&db(&state).unwrap(), &id).unwrap()["status"] == "ready" {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1179,7 +1179,7 @@ async fn a_conversation_loses_its_sound_after_seven_days_and_keeps_its_text() {
         ids.push(id);
     }
     let (meeting, conversation) = (ids[0].clone(), ids[1].clone());
-    let read = |id: &str| store::get(&db(&state).unwrap(), id).unwrap();
+    let read = |id: &str| meeting_of(&db(&state).unwrap(), id).unwrap();
     assert_eq!((&read(&meeting)["kind"], &read(&conversation)["kind"]), (&json!("reunion"), &json!("conversation")));
     assert!(read(&conversation)["title"].as_str().unwrap().starts_with("Conversation du "), "{}", read(&conversation));
     store::add_segment(&db(&state).unwrap(), &conversation, 0, 1_000, "Bonjour").unwrap();

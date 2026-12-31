@@ -14,7 +14,7 @@ use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{alfred, changed, clock, db, providers::MODULE, adapters::store, valid_id};
+use super::{alfred, changed, clock, db, providers::MODULE, adapters::store, meeting_of, not_found, still_there, valid_id};
 use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
 use crate::kernel::state::AppState;
@@ -58,7 +58,7 @@ pub use super::adapters::store::set_titled;
 
 pub fn load(db: &Base, id: &str) -> AppResult<Option<Followup>> {
     let text = store::followup_text(db, id)?;
-    Ok(text.ok_or_else(store::not_found)?.and_then(|text| serde_json::from_str(&text).ok()))
+    Ok(text.ok_or_else(not_found)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 fn save(db: &Base, id: &str, followup: &Followup) -> AppResult<()> {
@@ -343,16 +343,16 @@ fn apply(state: &AppState, id: &str, found: Loaded, analysis: AppResult<Option<A
     let kept = (|| -> AppResult<()> {
         let db = db(state)?;
         // Supprimée pendant l’analyse : rien à écrire, ni ici ni dans la mémoire.
-        store::get(&db, id)?;
+        meeting_of(&db, id)?;
         if let Some(analysis) = &analysis {
             followup.proposals = proposals(analysis, &lines(&meeting));
             let title = short_title(&analysis.title);
             if !title.is_empty() && !store::titled(&db, id)? {
-                store::rename(&db, id, &title)?;
+                still_there(store::rename(&db, id, &title)?)?;
             }
             if meeting["summary"].is_null() {
                 let summary = json!({ "summary": analysis.summary, "decisions": analysis.decisions, "actions": analysis.actions });
-                store::set_summary(&db, id, &summary)?;
+                still_there(store::set_summary(&db, id, &summary)?)?;
             }
         }
         Ok(())

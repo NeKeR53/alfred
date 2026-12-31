@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::identity::{self, Before, Moment};
-use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, adapters::store, valid_id, SAMPLE_RATE};
+use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, adapters::store, meeting_of, valid_id, voice_print, SAMPLE_RATE};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -109,7 +109,7 @@ pub fn name(state: &AppState, id: &str, who: &Who, name: &str, remember: bool) -
     }
     let named = {
         let db = db(state)?;
-        store::get(&db, id)?;
+        meeting_of(&db, id)?;
         let before = Before::read(&db, id)?;
         let named = match who {
             Who::Speaker(alfred::ALFRED_SPEAKER) => return Err(AppError::new("Ce passage est celui d’Alfred : il garde son nom.")),
@@ -138,7 +138,7 @@ pub fn keep(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     let (name, print, spans) = {
         let db = db(state)?;
         let name = identity::name_of(&db, id, speaker)?.ok_or_else(|| AppError::new("Donnez d’abord un nom à cette voix."))?;
-        (name, store::speaker_embedding(&db, id, speaker)?, identity::spoken(&db, id)?)
+        (name, voice_print(&db, id, speaker)?, identity::spoken(&db, id)?)
     };
     let print = match print {
         Some(print) => print,
@@ -225,7 +225,7 @@ pub fn undo(state: &AppState, id: &str) -> AppResult<Value> {
 pub fn speakers(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     let db = db(state)?;
-    let meeting = store::get(&db, id)?;
+    let meeting = meeting_of(&db, id)?;
     let passages = store::passages(&db, id)?;
     Ok(json!({
         "id": id, "status": meeting["status"], "notice": meeting["notice"], "speakers": store::speakers(&db, id)?, "passages": passages,

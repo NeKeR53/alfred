@@ -17,21 +17,21 @@ pub fn spec(channels: u16) -> hound::WavSpec {
     hound::WavSpec { channels, sample_rate: SAMPLE_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int }
 }
 
-pub fn create(path: &Path, channels: u16) -> Result<Writer, String> {
-    hound::WavWriter::create(path, spec(channels)).map_err(|error| crate::kernel::i18n::fr(format!("écriture du son impossible : {error}")))
+pub fn create(path: &Path, channels: u16) -> hound::Result<Writer> {
+    hound::WavWriter::create(path, spec(channels))
 }
 
 /// Lit les échantillons `[start, end)` d’une piste (`channel` 0 : micro, 1 : son du système) des pistes d’un
 /// enregistrement (`tracks.wav` : stéréo 16 bits, en-tête de 44 octets), même en cours d’écriture.
-pub fn read_channel(path: &Path, channel: usize, start: u64, end: u64) -> Result<Vec<f32>, String> {
-    let mut file = File::open(path).map_err(|error| crate::kernel::i18n::fr(format!("lecture du son impossible : {error}")))?;
+pub fn read_channel(path: &Path, channel: usize, start: u64, end: u64) -> std::io::Result<Vec<f32>> {
+    let mut file = File::open(path)?;
     let end = end.min(track_samples(path));
     if end <= start {
         return Ok(Vec::new());
     }
-    file.seek(SeekFrom::Start(HEADER + start * 4)).map_err(|error| error.to_string())?;
+    file.seek(SeekFrom::Start(HEADER + start * 4))?;
     let mut bytes = vec![0u8; ((end - start) * 4) as usize];
-    file.read_exact(&mut bytes).map_err(|error| crate::kernel::i18n::fr(format!("lecture du son impossible : {error}")))?;
+    file.read_exact(&mut bytes)?;
     let at = channel.min(1) * 2;
     Ok(bytes.as_chunks::<4>().0.iter().map(|b| f32::from(i16::from_le_bytes([b[at], b[at + 1]])) / 32_768.0).collect())
 }
@@ -45,14 +45,14 @@ pub fn track_samples(path: &Path) -> u64 {
 /// d’un enregistrement (`tracks.wav` : stéréo 16 bits, micro à gauche, son du système à droite, en-tête de 44 octets),
 /// à partir de l’image `first`. Seules les images complètes déjà écrites : le fichier peut être en cours d’écriture.
 /// Sans fichier (réunion importée), rien.
-pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, f32)>, String> {
+pub fn read_energies(path: &Path, first: u64, frame: usize) -> std::io::Result<Vec<(f32, f32)>> {
     let Ok(mut file) = File::open(path) else { return Ok(Vec::new()) };
     let frame_bytes = frame as u64 * 4;
     let available = file.metadata().map(|meta| meta.len().saturating_sub(HEADER) / frame_bytes).unwrap_or(0);
     if available <= first {
         return Ok(Vec::new());
     }
-    file.seek(SeekFrom::Start(HEADER + first * frame_bytes)).map_err(|error| error.to_string())?;
+    file.seek(SeekFrom::Start(HEADER + first * frame_bytes))?;
     let mut out = Vec::with_capacity((available - first) as usize);
     // Par blocs de 4 096 images (4,4 Mo) : une longue réunion ne se charge pas en mémoire d’un coup.
     let mut left = available - first;
@@ -60,7 +60,7 @@ pub fn read_energies(path: &Path, first: u64, frame: usize) -> Result<Vec<(f32, 
     while left > 0 {
         let take = left.min(4_096);
         bytes.resize((take * frame_bytes) as usize, 0);
-        file.read_exact(&mut bytes).map_err(|error| crate::kernel::i18n::fr(format!("lecture du son impossible : {error}")))?;
+        file.read_exact(&mut bytes)?;
         for image in bytes.chunks_exact(frame_bytes as usize) {
             let (mut mic, mut system) = (0f32, 0f32);
             for pair in image.as_chunks::<4>().0 {

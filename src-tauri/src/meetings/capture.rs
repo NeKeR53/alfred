@@ -17,7 +17,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::adapters::microphone::{self, Opening};
+use super::adapters::microphone::{self, Cause, Opening};
 use crate::voice::api::audio::SAMPLE_RATE;
 pub use super::api::mic_help;
 
@@ -42,7 +42,7 @@ pub struct Opened {
     pub mic: Queue,
     /// Réponse de l’ouverture du son du système : sa file, ou pourquoi il n’est pas enregistré. Lue par
     /// [`Opened::system_ready`] ; prise une fois rendue.
-    system: Option<std_mpsc::Receiver<Result<Queue, String>>>,
+    system: Option<std_mpsc::Receiver<Result<Queue, Cause>>>,
     opened_at: Instant,
     /// Erreurs des flux pendant l’enregistrement.
     pub errors: Arc<Mutex<Vec<String>>>,
@@ -70,7 +70,7 @@ impl Opened {
         let answer = match self.system.as_ref()?.try_recv() {
             Ok(answer) => {
                 self.threads.extend(self.system_thread.take());
-                answer
+                answer.map_err(why)
             }
             Err(std_mpsc::TryRecvError::Disconnected) => Err(crate::kernel::i18n::fr("l’ouverture s’est interrompue").to_string()),
             Err(std_mpsc::TryRecvError::Empty) if self.opened_at.elapsed() < START_TIMEOUT => return None,
@@ -125,8 +125,18 @@ impl Opened {
 
     /// Des flux de test : aucun appareil ne s’ouvre.
     #[cfg(test)]
-    pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, String>>) -> Self {
+    pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, Cause>>) -> Self {
         Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None, _busy: crate::kernel::busy::hold() }
+    }
+}
+
+fn why(cause: Cause) -> String {
+    match cause {
+        Cause::Disabled => crate::kernel::i18n::fr("désactivé dans les réglages des réunions").to_string(),
+        Cause::NoOutput => crate::kernel::i18n::fr("aucune sortie son").to_string(),
+        Cause::NoInput => crate::kernel::i18n::fr("aucun micro").to_string(),
+        Cause::Format(format) => crate::kernel::i18n::fr(format!("format d’échantillon non géré : {format}")),
+        Cause::System(error) => error,
     }
 }
 
@@ -139,7 +149,10 @@ pub fn open(system: bool) -> Result<Opened, String> {
     let (answer, mic_stop, mic_thread) = if trial { microphone::invented() } else { microphone::mic(stream_errors)? };
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,
-        Ok(Err(error)) => return Err(crate::kernel::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
+        Ok(Err(cause)) => {
+            let error = why(cause);
+            return Err(crate::kernel::i18n::fr(format!("le micro ne s’ouvre pas : {error}")));
+        }
         Err(_) => return Err(crate::kernel::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs()))),
     };
     let mut opened = Opened {
@@ -158,9 +171,9 @@ pub fn open(system: bool) -> Result<Opened, String> {
         _busy: crate::kernel::busy::hold(),
     };
     let opening = if system && !trial {
-        microphone::system_sound(errors)
+        microphone::system_sound(errors).map_err(Cause::System)
     } else {
-        Err(crate::kernel::i18n::fr("désactivé dans les réglages des réunions").to_string())
+        Err(Cause::Disabled)
     };
     match opening {
         Ok((answer, stop, thread)) => {
