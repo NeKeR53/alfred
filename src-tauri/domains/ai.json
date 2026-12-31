@@ -7,9 +7,6 @@
     "space"
   ],
   "todo": {
-    "rising": [
-      "pill"
-    ],
     "mixed": [
       "ai_providers/upgrade.rs",
       "decisions.rs",

@@ -520,7 +520,7 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
                 if let Some(blob) = hf_cache::resolved(&path) {
                     hf_cache::reject_file(&blob);
                 }
-                crate::kernel::adapters::best_effort::remove_file(&path);
+                hf_cache::reject_file(&path);
                 return Err(crate::kernel::i18n::fr(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez.")));
             }
             if cfg!(windows) {
