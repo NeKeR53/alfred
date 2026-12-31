@@ -4,7 +4,6 @@
     "agents/adapters/setup_command.rs": 3,
     "entry/agent_tools/check.rs": 4,
     "entry/dispatch.rs": 5,
-    "functions/mod.rs": 2,
     "voice/adapters/system_voice.rs": 5,
     "voice/mod.rs": 3
   },
