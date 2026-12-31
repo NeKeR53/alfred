@@ -543,6 +543,12 @@ pub fn markdown_files(folder: &Path) -> Vec<String> {
     found
 }
 
+/// L’empreinte courte d’un texte.
+pub(super) fn digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    crate::kernel::hex::encode(&Sha256::digest(text.as_bytes())[..10])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

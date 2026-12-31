@@ -26,10 +26,11 @@ pub mod facts;
 pub mod files;
 pub mod index;
 pub mod settings;
+mod upkeep;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::Local;
@@ -42,7 +43,9 @@ use crate::accounts::api::Subject;
 use crate::ai::api::{Embedder, Engines, Inference, Secrecy};
 use crate::kernel::state::AppState;
 use files::Entry;
-use settings::Settings;
+use settings::{folder_of, not_saved, Settings};
+use upkeep::{background, set_status, status, DIRTY};
+pub use upkeep::kick;
 
 pub use api::AGENT_SOURCE;
 /// Délai avant le premier rattrapage après le démarrage : l’ouverture d’Alfred passe d’abord.
@@ -59,57 +62,6 @@ const READ_PART: usize = 60_000;
 pub const CHANGED: &str = "memory:changed";
 /// La mémoire note, et l’utilisateur ne le sait pas encore : la coquille le lui dit, puis répond `announced`.
 const ANNOUNCE: &str = "memory:announce";
-
-/// Ce que fait la boucle de fond, pour la page Mémoire.
-#[derive(Debug, Clone, Default)]
-struct Status {
-    indexing: bool,
-    consolidating: bool,
-    indexed_at: Option<String>,
-    consolidated_at: Option<String>,
-    files: usize,
-    error: Option<String>,
-    semantic_error: Option<String>,
-    writer_error: Option<String>,
-}
-
-struct Loop {
-    wake: tokio::sync::Notify,
-    /// Consolidation demandée (bouton, ou réglage changé).
-    consolidate: AtomicBool,
-    status: Mutex<Status>,
-}
-
-fn background() -> &'static Loop {
-    static LOOP: OnceLock<Loop> = OnceLock::new();
-    LOOP.get_or_init(|| Loop { wake: tokio::sync::Notify::new(), consolidate: AtomicBool::new(false), status: Mutex::new(Status::default()) })
-}
-
-fn status() -> Status {
-    background().status.lock().map(|status| status.clone()).unwrap_or_default()
-}
-
-fn set_status(change: impl FnOnce(&mut Status)) {
-    if let Ok(mut status) = background().status.lock() {
-        change(&mut status);
-    }
-}
-
-/// Des fichiers ont pu changer depuis la dernière mise à jour de l’index (vrai au démarrage : l’utilisateur a pu
-/// modifier le dossier pendant qu’Alfred était fermé).
-static DIRTY: AtomicBool = AtomicBool::new(true);
-
-/// Réveille la boucle de fond : l’index se met à jour.
-pub fn kick() {
-    DIRTY.store(true, Ordering::SeqCst);
-    background().wake.notify_one();
-}
-
-fn folder_of(state: &AppState) -> AppResult<(Settings, PathBuf)> {
-    let settings = settings::load(state)?;
-    let folder = settings::folder(state, &settings);
-    Ok((settings, folder))
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Capture
@@ -687,31 +639,6 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
         }
         None => Ok(not_saved(&settings)),
     }
-}
-
-/// Pourquoi une source n’est pas notée.
-fn why_not(settings: &Settings) -> &'static str {
-    if settings.paused {
-        "La mémoire est en pause."
-    } else if !settings.general() {
-        "La mémoire est coupée."
-    } else {
-        "La mémoire est coupée pour cette source."
-    }
-}
-
-/// Où l’utilisateur la rallume.
-fn where_to_turn_on(settings: &Settings) -> &'static str {
-    if settings.paused { "Réglages › Mémoire, « Reprendre »" } else { "Réglages › Mémoire" }
-}
-
-/// Rien n’est noté : la réponse dit pourquoi, et à l’agent quoi dire. Jamais une erreur.
-fn not_saved(settings: &Settings) -> Value {
-    json!({
-        "saved": false,
-        "reason": why_not(settings),
-        "hint": format!("Rien n’est noté. Dis-le à l’utilisateur en une phrase, et où l’activer : {}. Ne lui dis pas que c’est noté.", where_to_turn_on(settings)),
-    })
 }
 
 const COMMANDS: [&str; 15] = [
