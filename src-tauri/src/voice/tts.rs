@@ -2,71 +2,16 @@
 //! chaque phrase dès qu'elle est complète, et se coupe net au barge-in.
 
 use crate::voice::adapters::{kokoro, qwen_process, system_voice};
-use crate::voice::engine::VoiceEvent;
+use crate::voice::event::VoiceEvent;
 use crate::voice::sentences::SentenceSplitter;
-use crate::voice::stt::BoxFuture;
+use crate::voice::api::BoxFuture;
 use crate::voice::VoiceError;
+pub(crate) use crate::voice::voicing::{Speaker, VoiceRef, Voicing};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use tokio::sync::{broadcast, mpsc};
-
-/// Une voix à imiter : son enregistrement et ce qu’il dit (AP-169).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub struct VoiceRef {
-    pub reference: PathBuf,
-    pub text: String,
-    /// Quand elle a été faite : refaite au même endroit avec le même texte, c’est une autre voix.
-    #[serde(default)]
-    pub made: i64,
-}
-
-impl VoiceRef {
-    /// Son identifiant dans la bibliothèque : le nom de son fichier.
-    fn id(&self) -> Option<&str> {
-        self.reference.file_stem()?.to_str()
-    }
-}
-
-/// La voix d’une phrase.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub enum Voicing {
-    /// Celle des réglages, celle du démarrage pour Qwen.
-    #[default]
-    Usual,
-    Alfred,
-    Computer,
-    Kokoro,
-    /// Une voix de la bibliothèque.
-    Clone(VoiceRef),
-}
-
-/// Un backend de synthèse : `say` en local, ou plus tard une API.
-pub trait Speaker: Send + Sync {
-    /// Prononce `text` ; le futur se termine quand la phrase est dite. Lâcher le futur
-    /// doit couper le son immédiatement : c'est ainsi que la file interrompt.
-    fn speak(&self, text: String) -> BoxFuture<'static, Result<(), VoiceError>>;
-
-    /// Phrase qui sera dite ensuite : un moteur lent la calcule d'avance, pendant que la
-    /// précédente est dite. Sans effet par défaut.
-    fn prepare_ahead(&self, _text: &str) {}
-
-    /// Comme [`Self::speak`], avec la voix de cette phrase ; une synthèse qui n’en a qu’une l’ignore.
-    fn speak_as(&self, text: String, _voicing: &Voicing) -> BoxFuture<'static, Result<(), VoiceError>> {
-        self.speak(text)
-    }
-
-    fn prepare_as(&self, text: &str, _voicing: &Voicing) {
-        self.prepare_ahead(text);
-    }
-
-    /// Joue aussi les phrases suivantes sur cette sortie (le micro de réunion, AP-13) ; `None` : la seule sortie par
-    /// défaut. Rend `false` si la voix ne sait pas choisir sa sortie (seule la voix d'Alfred, Qwen, le sait).
-    fn route(&self, _also: Option<&str>) -> bool {
-        false
-    }
-}
 
 /// La voix du système : `say` sur macOS, SAPI (PowerShell) sous Windows, `spd-say` ailleurs.
 /// Un processus par phrase ; le tuer coupe le son.
@@ -380,11 +325,11 @@ impl QwenProcess {
                         match message.get("warning").and_then(|w| w.as_str()) {
                             Some(warning) => {
                                 log::warn!("{}", qwen_message(warning));
-                                super::library::told_with(voice, false);
+                                super::failed_voices::told_with(voice, false);
                             }
                             None if message["voice"] == true => {
                                 log::info!("Phrase dite avec une voix de la bibliothèque.");
-                                super::library::told_with(voice, true);
+                                super::failed_voices::told_with(voice, true);
                             }
                             None => {}
                         }
@@ -995,11 +940,11 @@ done
         let speaker = QwenSpeaker::new(settings);
         let of = |name: &str| Voicing::Clone(VoiceRef { reference: dir.path().join(name), text: "Bonjour.".into(), made: 1 });
         speaker.speak_as("Avec sa voix.".into(), &of("essai-mienne.wav")).await.unwrap();
-        assert!(!super::super::library::failed("essai-mienne"));
+        assert!(!super::super::failed_voices::failed("essai-mienne"));
         assert!(std::fs::read_to_string(&log).unwrap().lines().any(|line| line.contains("Avec sa voix.") && line.contains("essai-mienne.wav")));
         // Son fichier ne se lit pas : la phrase est dite quand même, et cela se sait.
         speaker.speak_as("Sans elle.".into(), &of("cassee.wav")).await.unwrap();
-        assert!(super::super::library::failed("cassee"));
+        assert!(super::super::failed_voices::failed("cassee"));
     }
 
     #[cfg(unix)]

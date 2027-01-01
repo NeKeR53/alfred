@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::audio::{self, SAMPLE_RATE};
 use super::speech_worker::{Player, Speakers};
 use super::stt::{BoxFuture, Transcriber};
-use super::tts::Speaker;
+use super::voicing::Speaker;
 use super::VoiceError;
 use crate::ai::api::{wav_bytes, Audio, Inference, RemoteProvider};
 

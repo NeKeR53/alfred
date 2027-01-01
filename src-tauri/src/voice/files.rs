@@ -180,7 +180,7 @@ async fn read_out(
             continue;
         }
         yield_to(dictating).await;
-        let text = transcriber.transcribe(samples).await.map_err(super::voice_error)?;
+        let text = transcriber.transcribe(samples).await.map_err(super::messages::voice_error)?;
         if !sounds.invented(&text) {
             said.push(text.trim().to_string());
         }
@@ -195,13 +195,13 @@ pub(super) async fn transcribe(state: &Arc<AppState>, input: PathBuf, holder: &s
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
     }
     let (_, model) = state.port::<dyn SoundReading>().transcription_model(state)?;
-    let language = super::load_config(state)?.language;
+    let language = super::settings::load_config(state)?.language;
     let (_running, mut stopped) = enroll(holder, file);
     let work = async {
         let _turn = TURN.lock().await;
         let transcriber = own_transcriber(state, model, &language)?;
         let sounds = state.port::<dyn SoundReading>();
-        read_out(transcriber.as_ref(), input, super::voice_dir(state), &|| super::owner().is_some(), sounds).await
+        read_out(transcriber.as_ref(), input, super::stored::voice_dir(state), &|| super::holder::owner().is_some(), sounds).await
     };
     let cancelled = async {
         let _ = stopped.wait_for(|stopped| *stopped).await;
@@ -362,7 +362,7 @@ mod tests {
         std::fs::write(&input, b"pas du son").unwrap();
         crate::kernel::app_db::set_setting(
             &state.app_db.lock().unwrap(),
-            super::super::SETTING,
+            super::super::stored::SETTING,
             &json!({ "whisperModel": dir.path().join("absent.bin") }),
         )
         .unwrap();

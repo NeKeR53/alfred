@@ -3,7 +3,7 @@
 
 use crate::voice::audio::SAMPLE_RATE;
 use crate::voice::capture::CaptureSink;
-use crate::voice::engine::VoiceEvent;
+use crate::voice::event::VoiceEvent;
 pub(crate) use crate::voice::api::Transcriber;
 pub use crate::voice::api::{BoxFuture, Transcribed, Word};
 use std::sync::{Arc, Mutex, PoisonError};

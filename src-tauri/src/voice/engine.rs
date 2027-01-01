@@ -1,12 +1,13 @@
 //! Façade du moteur vocal : push-to-talk, parole, événements. Repris du moteur d'Argos
 //! (`argos-voice`), sans l'écoute mains libres.
 
+use super::event::VoiceEvent;
 use super::capture::{ActiveCapture, AudioSource, CaptureSink, CpalSource};
 use super::stt::{self, Transcriber, Turn};
-use super::tts::{KokoroSpeaker, QwenSettings, QwenSpeaker, Speaker, SpeechQueue, SystemSpeaker, Voicing};
+use super::tts::{KokoroSpeaker, QwenSettings, QwenSpeaker, SpeechQueue, SystemSpeaker};
+use super::voicing::{Speaker, Voicing};
 use super::dictation::LocalDictation;
 use super::{VoiceConfig, VoiceError};
-use serde::Serialize;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{broadcast, Mutex};
@@ -17,38 +18,6 @@ use tokio::task::JoinHandle;
 const EVENT_CAPACITY: usize = 256;
 /// Un appui de moins de 300 ms est un faux départ : pas de transcription.
 const MIN_FINAL_SAMPLES: usize = super::audio::SAMPLE_RATE as usize * 3 / 10;
-
-/// Ce que le moteur publie, pour l'interface. Sérialisé tel quel vers le front
-/// (`{"type": "partial", "text": "..."}`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum VoiceEvent {
-    /// Niveau du micro pendant l'appui (RMS sur 50 ms, entre 0 et 1).
-    Level {
-        rms: f32,
-    },
-    /// Hypothèse en cours d'appui ; chacune remplace la précédente.
-    Partial {
-        text: String,
-    },
-    /// Transcription au relâchement ; toujours après la dernière partielle.
-    Final {
-        text: String,
-    },
-    SpeechStarted,
-    /// Phrase confiée à la synthèse, émise à son lancement : son texte exact.
-    Utterance {
-        text: String,
-    },
-    /// Fin du discours : dit jusqu'au bout, ou coupé.
-    SpeechFinished {
-        interrupted: bool,
-    },
-    /// Erreur survenue hors d'un appel (partielle, synthèse, flux micro).
-    Error {
-        message: String,
-    },
-}
 
 /// Les trois backends du moteur ; des faux dans les tests.
 pub struct Backends {
