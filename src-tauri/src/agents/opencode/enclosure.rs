@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::agents::adapters::folders;
-use crate::agents::agent_skill_fence::AgentFolder;
+use crate::agents::folder_grants::AgentFolder;
+pub use crate::agents::folder_grants::covers;
 #[cfg(not(windows))]
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
@@ -397,18 +398,6 @@ pub fn home_rules(homes: &[PathBuf], cwd: &Path) -> Vec<Value> {
     folder_rules(&homes, cwd).into_iter().filter(|rule| rule["action"] == "external_directory").collect()
 }
 
-/// Ce chemin est-il dans un de ces dossiers, liens suivis ? Pour une écriture, le dossier le plus précis doit la permettre.
-pub fn covers(folders: &[AgentFolder], path: &Path, write: bool) -> bool {
-    let target = folders::real_of_any(path);
-    folders
-        .iter()
-        .map(|folder| (real(&folder.path), folder.writable))
-        .filter(|(dir, _)| target.starts_with(dir))
-        // À chemin égal, la lecture seule l’emporte, comme dans le bac à sable.
-        .max_by_key(|(dir, writable)| (dir.components().count(), !writable))
-        .is_some_and(|(_, writable)| writable || !write)
-}
-
 /// Skills non cochés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).
 /// À placer en dernier : OpenCode applique la dernière règle qui correspond.
 pub fn closed_rules(closed: &[PathBuf], cwd: &Path) -> Vec<Value> {
@@ -450,7 +439,7 @@ pub fn sandbox(enclosure: &Enclosure, runtime: &Runtime) -> AppResult<Option<San
             }));
         }
         if cfg!(target_os = "linux") {
-            let bwrap = crate::agents::resolve_program("bwrap").ok_or_else(|| {
+            let bwrap = crate::agents::program::resolve_program("bwrap").ok_or_else(|| {
                 AppError::new(
                     "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou \
                      choisissez Claude Code ou Codex pour cet agent.",

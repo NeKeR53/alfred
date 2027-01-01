@@ -1,6 +1,13 @@
 //! Les règles de droits d’une session OpenCode.
 
-use super::*;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::enclosure;
+use crate::agents::agent_skill_fence::AgentFolder;
+use crate::agents::session::{Autonomy, StartOptions};
+use crate::kernel::state::AppState;
 
 /// Lecture et écriture permises dans le dossier d’échange de la conversation.
 pub(super) fn exchange_rule(dir: &str) -> Value {

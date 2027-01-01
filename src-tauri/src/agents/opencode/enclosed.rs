@@ -1,7 +1,21 @@
 //! Le serveur clos d’un agent et l’environnement de ses commandes.
 
-use super::*;
-use crate::agents::adapters::opencode_server::Failed;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::enclosure::{self, Enclosure, Runtime};
+use super::generated::types;
+use super::pool::Enclosed;
+use super::protocol::{api_error, body, typed};
+use super::rules::folders;
+use crate::agents::adapters::opencode_server::Server;
+use crate::agents::adapters::{folders as disk, programs};
+#[cfg(windows)]
+use crate::agents::adapters::{enclosure_windows, opencode_program as program};
+use crate::agents::agent_skill_fence::AgentFolder;
+use crate::agents::session::{Autonomy, Launch};
+use crate::kernel::error::AppResult;
 
 /// Clôture d’une conversation et bac à sable de son serveur. `None` sous Windows pour un agent sans mode limité : les
 /// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
@@ -67,24 +81,6 @@ pub(super) fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<E
     })
 }
 
-/// Le serveur n’a pas démarré : ce qui s’est passé, et ce qu’OpenCode en a dit. `code` : `None` s’il tournait encore,
-/// `Some(None)` s’il a été tué.
-fn not_started(code: Option<Option<i64>>, said: &str) -> AppError {
-    let reason = match code {
-        None => crate::kernel::i18n::fr("aucune réponse en 30 secondes").to_string(),
-        Some(None) => crate::kernel::i18n::fr("arrêté par le système").to_string(),
-        // Codes NTSTATUS de Windows : lisibles en hexadécimal.
-        Some(Some(code)) => {
-            let code = if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() };
-            crate::kernel::i18n::fr(format!("arrêté avec le code {code}"))
-        }
-    };
-    if said.is_empty() {
-        return AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}."));
-    }
-    AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}"))
-}
-
 /// Environnement des commandes d’une conversation : celui d’Alfred, avec la CLI `alfred` et son jeton. Il remplace
 /// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent. Dans un bac à sable,
 /// `temp` remplace le dossier temporaire, seul où une commande écrit hors des dossiers accordés.
@@ -96,7 +92,7 @@ pub(super) fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppRe
         variables.retain(|known, _| if cfg!(windows) { !known.eq_ignore_ascii_case(name) } else { known != name });
         variables.insert(name.to_owned(), Value::from(value));
     };
-    set("PATH", super::super::search_path().to_owned());
+    set("PATH", crate::agents::program::search_path().to_owned());
     if let Some(temp) = temp {
         for name in ["TMPDIR", "TEMP", "TMP"] {
             set(name, temp.to_string_lossy().to_string());
@@ -115,18 +111,4 @@ pub(super) fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppRe
 pub(super) async fn give_environment(server: &Server, session: &str, environment: &types::SessionEnvironmentBody) -> AppResult<()> {
     server.api.session_environment(&typed(session)?, environment).await.map_err(api_error)?;
     Ok(())
-}
-
-impl From<Failed> for AppError {
-    fn from(cause: Failed) -> Self {
-        let not_launched = |error: String| AppError::new(format!("Impossible de lancer opencode : {error}"));
-        match cause {
-            Failed::NotLaunched(error) => not_launched(error),
-            #[cfg(windows)]
-            Failed::Refused(error) => not_launched(enclosure::launch_refused(error)),
-            Failed::NoPort => AppError::new("Aucun port local n’est disponible."),
-            Failed::Silent => AppError::new("Le serveur OpenCode d’Alfred ne répond pas."),
-            Failed::NotStarted { code, said } => not_started(code, &said),
-        }
-    }
 }

@@ -14,19 +14,11 @@ use std::path::{Path, PathBuf};
 
 use super::adapters::programs::real;
 use super::adapters::{codex_files, folders};
-use crate::agents::agent_roster::{ALFRED, BUILDER};
+use crate::agents::api::{ALFRED, BUILDER};
+pub use crate::agents::folder_grants::AgentFolder;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-
-/// Dossier accordé à un agent : lecture seule ou lecture-écriture. La liste vient de la fiche (AP-16, `agent_folders.rs`) ;
-/// chaque harnais la traduit (Claude : `--add-dir` et refus d’`Edit` ; Codex : profil de permissions ; OpenCode :
-/// `agents::opencode::enclosure::folder_rules` et le bac à sable).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct AgentFolder {
-    pub path: PathBuf,
-    pub writable: bool,
-}
 
 /// Ce qu’une conversation d’agent à fiche peut toucher parmi les skills du poste.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -157,7 +149,7 @@ pub fn skill_fence_of(state: &AppState, agent: &str) -> Option<SkillFence> {
     }
     let found = crate::agents::agent_roster::usable(state, agent).ok()?;
     let space = state.space().ok()?;
-    let folders = crate::agents::agent_folders::fence_folders(state, agent);
+    let folders = crate::agents::folder_grants::fence_folders(state, agent);
     let removed = crate::agents::agent_native_tools::Removed { tools: found.definition.removed_tools.clone(), servers: found.definition.removed_servers.clone() };
     Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &found.definition.skills, &crate::kernel::layout::home_dir()) })
 }

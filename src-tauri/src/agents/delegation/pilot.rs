@@ -1,6 +1,20 @@
 //! La coordinatrice pilote ses délégués : relancer, compléter, arrêter, archiver, et leur état.
 
-use super::*;
+use std::collections::HashSet;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::status::WORKING;
+use super::lineage::{passage_of, is_delegate_conversation};
+use super::actions::{Action, push_action};
+use super::stopping::stop_one;
+use super::batch::masked;
+use crate::agents::adapters::delegation_store::{actions_of, open, set_actions, tasks_of};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::Base;
+use crate::agents::adapters::delegation_store as store;
 
 /// Statut, conversation et archivage d’une tâche de la coordinatrice ; une autre coordinatrice n’y touche pas.
 pub(super) fn owned_task(state: &AppState, db: &Base, coordinator: &str, id: &str) -> AppResult<(String, Option<String>, bool)> {
@@ -110,29 +124,6 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
             "La précision rejoint l’objectif : le délégué la recevra à son départ."
         },
     }))
-}
-
-/// Arrête la tâche d’un délégué qui travaille ou attend de partir : elle passe « annulée » (« Arrêtée par la
-/// coordinatrice »), ses dépendants sont annulés comme après un échec, et son tour est interrompu. Le rapport de ce
-/// tour annulé est ignoré (`report`) : la coordinatrice n’est pas relancée. Rend `false` si la tâche ne travaillait
-/// pas (`None`), sinon les clés des dépendants annulés.
-pub(super) fn stop_one(db: &Base, coordinator: &str, id: &str) -> AppResult<Option<Vec<String>>> {
-    let (status, conversation, thread) = store::stoppable(db, coordinator, id)?;
-    if !WORKING.contains(&status.as_str()) {
-        return Ok(None);
-    }
-    store::cancel_task(db, coordinator, id, STOPPED_BY_COORDINATOR)?;
-    // Ses précisions en attente n’ont plus d’objet ; son tour en cours s’arrête.
-    let mut actions: Vec<Action> = actions_of(db, id)?.into_iter().filter(|action| action.kind != "message").collect();
-    if (status == "running" || (thread && status == "interrupted")) && conversation.is_some() {
-        actions.push(Action { kind: "stop".into(), text: None });
-    }
-    set_actions(db, id, &actions)?;
-    // Un délégué arrêté emporte ce qu’il a confié.
-    if let (false, Some(conversation)) = (thread, &conversation) {
-        end_passage_tasks(db, conversation, ENDED_WITH_DELEGATE)?;
-    }
-    Ok(Some(settle_dependents(db, coordinator)?))
 }
 
 /// Tâches en cours que mène `agent` (AP-165) : coordinatrice, identifiant, titre.

@@ -1,7 +1,8 @@
 //! La fiche d’un agent (AP-100) : ses modules le guident, ses autorisations sont le mode du harnais, le micro a sa case, et
 //! une fiche d’avant se lit sans rien perdre.
 
-use super::*;
+use serde_json::{json, Value};
+use crate::kernel::state::AppState;
 use crate::agents::agent_roster::{applied_autonomy, bind, card_autonomy, find, microphone, save_by_user, BUILDER};
 use crate::accounts::clients::testing::test_state;
 use crate::space::api::ModuleManifest;

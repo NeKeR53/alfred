@@ -26,45 +26,25 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::kernel::Base;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::agents::adapters::folder_files as files;
 use crate::agents::adapters::agent_folders_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
-use crate::agents::agent_skill_fence::AgentFolder;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::reach::{self, Answer};
 use crate::kernel::state::AppState;
+
+use super::folder_grants::lock_db;
+pub use super::folder_grants::{as_given, fence_folders, granted_line, instruction_lines, list, GrantedFolder};
+#[cfg(test)]
+use super::folder_grants::AgentFolder;
 
 /// Dossiers accordés au plus à un agent.
 const MAX_FOLDERS: usize = 32;
 /// Raison d’une demande de dossier, au plus.
 const MAX_REASON: usize = 200;
-
-/// Un dossier accordé à un agent, tel que la fiche le montre.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GrantedFolder {
-    /// Chemin absolu, tel que le poste l’écrit (sans le préfixe `\\?\` de Windows).
-    pub path: String,
-    /// Nom montré (le nom du dossier).
-    pub label: String,
-    /// Lecture et écriture ; sinon lecture seule.
-    pub writable: bool,
-    pub granted_at: String,
-    /// `user` (fiche, Réglages, demande faite à Alfred) ou `request` (accord donné à une demande de l’agent).
-    pub granted_by: String,
-}
-
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
-    let db = state.app_db()?;
-    store::create_tables(&db)?;
-    Ok(db)
-}
 
 /// Retient le chemin donné par l’utilisateur s’il n’est pas le vrai chemin : l’agent s’en servira aussi.
 fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> AppResult<()> {
@@ -77,21 +57,6 @@ fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> Ap
     Ok(())
 }
 
-/// Les dossiers de la fiche par le chemin que l’utilisateur a donné (lien, jonction, lecteur monté), tant qu’il y mène.
-pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
-    let links = || -> AppResult<Vec<(String, bool)>> {
-        let space = state.space()?.key();
-        let db = lock_db(state)?;
-        let rows = store::links(&db, &space, agent)?;
-        drop(db);
-        let given: Vec<&Path> = rows.iter().map(|(given, _, _)| Path::new(given)).collect();
-        let found = reach::answers(&given, reach::OPENED);
-        let leads = |answer: &Answer, path: &str| matches!(answer, Answer::Found { real, .. } if crate::accounts::api::plain(real) == Path::new(path));
-        Ok(rows.into_iter().zip(found).filter(|((_, _, path), answer)| leads(answer, path)).map(|((given, writable, _), _)| (given, writable)).collect())
-    };
-    links().unwrap_or_default().into_iter().map(|(path, writable)| AgentFolder { path: path.into(), writable }).collect()
-}
-
 /// Un agent à fiche : ni Alfred, ni Builder, et un identifiant valide.
 fn checked_agent(agent: &str) -> AppResult<()> {
     if agent == ALFRED || agent == BUILDER {
@@ -101,32 +66,6 @@ fn checked_agent(agent: &str) -> AppResult<()> {
         return Err(AppError::new("Agent inconnu."));
     }
     Ok(())
-}
-
-/// Dossiers accordés à l’agent dans l’espace ouvert, dans l’ordre des chemins.
-pub fn list(state: &AppState, agent: &str) -> AppResult<Vec<GrantedFolder>> {
-    let space = state.space()?.key();
-    let db = lock_db(state)?;
-    store::folders(&db, &space, agent)
-}
-
-/// Dossiers de la clôture de l’agent (`agent_skill_fence`) : ceux qui existent encore. Un dossier absent (disque
-/// débranché) n’est pas donné au harnais : `--add-dir` refuserait de lancer la session. Un partage muet non plus : la
-/// session s’ouvre sans lui, et le reprend au message suivant s’il finit par répondre.
-pub fn fence_folders(state: &AppState, agent: &str) -> Vec<AgentFolder> {
-    let folders = list(state, agent).unwrap_or_default();
-    let paths: Vec<&Path> = folders.iter().map(|folder| Path::new(&folder.path)).collect();
-    let (events, told) = (state.events.clone(), agent.to_string());
-    let found = reach::opened(&paths, agent, move || {
-        let payload = json!({ "agent": told, "folders": true, "harness": true });
-        let _ = events.send(crate::kernel::events::AppEvent { name: crate::agents::agent_roster::CHANGED.to_string(), payload });
-    });
-    folders
-        .into_iter()
-        .zip(found)
-        .filter(|(_, answer)| matches!(answer, Answer::Found { dir: true, .. }))
-        .map(|(folder, _)| AgentFolder { path: PathBuf::from(folder.path), writable: folder.writable })
-        .collect()
 }
 
 /// Vérifie qu’un dossier peut être accordé à un agent ; rend son chemin résolu, tel que le poste l’écrit. Un partage qui
@@ -276,7 +215,7 @@ fn label_of(path: &Path) -> String {
 /// et son origine.
 pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> AppResult<Vec<GrantedFolder>> {
     checked_agent(agent)?;
-    let before = crate::agents::agent_roster::undo::snapshot(state, agent)?;
+    let before = crate::agents::agent_roster::undo_log::snapshot(state, agent)?;
     let previous = list(state, agent)?;
     let space = state.space()?.key();
     {
@@ -297,7 +236,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
         }
         transaction.commit()?;
     }
-    crate::agents::agent_roster::undo::record(state, agent, before)?;
+    crate::agents::agent_roster::undo_log::record(state, agent, before)?;
     let current = list(state, agent)?;
     let levels = |folders: &[GrantedFolder]| folders.iter().map(|folder| (folder.path.clone(), folder.writable)).collect::<Vec<_>>();
     // `harness` : la session ouverte reprend avec ces dossiers au message suivant (`agent/store.ts`).
@@ -308,7 +247,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
 /// Ajoute un dossier à l’agent (ou relève son niveau) : accord donné à une demande de l’agent.
 pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str) -> AppResult<GrantedFolder> {
     checked_agent(agent)?;
-    let before = crate::agents::agent_roster::undo::snapshot(state, agent)?;
+    let before = crate::agents::agent_roster::undo_log::snapshot(state, agent)?;
     let given = path;
     let path = grantable(state, given)?;
     remember_given(state, agent, given, &path)?;
@@ -338,7 +277,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
             store::upsert_folder(&db, &space, agent, folder)?;
         }
     }
-    crate::agents::agent_roster::undo::record(state, agent, before)?;
+    crate::agents::agent_roster::undo_log::record(state, agent, before)?;
     state.emit(crate::agents::agent_roster::CHANGED, json!({ "agent": agent, "folders": true, "harness": true }));
     current.into_iter().find(|folder| folder.path == text).ok_or_else(|| AppError::new("Le dossier n’a pas pu être accordé."))
 }
@@ -350,25 +289,6 @@ pub fn forget_agent(state: &AppState, agent: &str) -> AppResult<()> {
     store::delete_folders(&db, &space, agent)?;
     store::delete_links(&db, &space, agent)?;
     Ok(())
-}
-
-/// Les dossiers accordés, en une phrase pour l’agent ; `None` : aucun.
-pub fn granted_line(folders: &[AgentFolder]) -> Option<String> {
-    let shown: Vec<String> = folders
-        .iter()
-        .map(|folder| {
-            let level = if folder.writable { "lecture et écriture" } else { "lecture seule" };
-            format!("{} ({level})", folder.path.display())
-        })
-        .collect();
-    (!shown.is_empty()).then(|| format!("Dossiers de l’ordinateur accordés sur ta fiche : {}.", shown.join(", ")))
-}
-
-/// Lignes des consignes de l’agent : ses dossiers, et comment en demander un autre.
-pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
-    let mut lines: Vec<String> = granted_line(&fence_folders(state, agent)).into_iter().collect();
-    lines.push("Si ton harnais te refuse un dossier de l’ordinateur, demande-le : `alfred request_folder --path <chemin absolu> --reason \"…\"` (`--write false` pour le lire seulement). L’accord l’ajoute à ta fiche.".into());
-    lines
 }
 
 // ---------------------------------------------------------------------------------------------------------------

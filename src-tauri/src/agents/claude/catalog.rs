@@ -1,13 +1,16 @@
 //! Ce que Claude Code dit avoir : ses modèles et ses serveurs MCP.
 
-use super::*;
+use std::path::Path;
 
-/// Identifiant exact d’un modèle déclaré par le CLI, sans l’option de contexte (`claude-opus-5-5[1m]`) que seul le message
-/// `init` porte. `None` pour un message fabriqué par le CLI (`<synthetic>`).
-pub(super) fn exact_model(model: &str) -> Option<&str> {
-    let model = model.split('[').next().unwrap_or(model).trim();
-    (!model.is_empty() && !model.starts_with('<')).then_some(model)
-}
+use serde_json::{json, Value};
+
+use super::arguments::{claude_arguments, ClaudeOptions};
+use super::translation::exact_model;
+use crate::agents::adapters::process::LineProcess;
+use crate::agents::event::with_reason;
+use crate::agents::program::command;
+use crate::agents::session::Model;
+use crate::kernel::error::{AppError, AppResult};
 
 /// Délai de lecture du catalogue : le CLI répond en une seconde, plus lentement sous Windows.
 pub(super) const CATALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -31,7 +34,7 @@ pub(super) async fn control(program: &Path, cwd: &str, mut options: ClaudeOption
         },
         |_| {},
     )
-        .map_err(|error| super::super::not_launched("claude", error))?;
+        .map_err(|error| crate::agents::program::not_launched("claude", error))?;
     let ask = |id: &str, subtype: &str| process.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }));
     // Toute demande vient après `initialize`.
     let asked = if subtype == "initialize" { Ok(()) } else { ask("alfred-debut", "initialize") }.and_then(|()| ask("alfred", subtype));

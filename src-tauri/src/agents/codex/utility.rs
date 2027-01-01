@@ -1,6 +1,17 @@
 //! Ce qu’on demande à Codex hors d’une session : modèles, skills, serveurs MCP, compte.
 
-use super::*;
+use std::collections::HashSet;
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use super::generated as g;
+use super::protocol::{read, typed};
+use super::rpc::{connect, Rpc};
+use super::translation::status_text;
+use crate::agents::adapters::folders;
+use crate::agents::session::Model;
+use crate::kernel::error::{arg, AppResult};
 
 /// Lance un `codex app-server` de service, sans outils, le temps d’une lecture.
 pub(super) async fn utility<T>(program: &Path, cwd: &str, work: impl AsyncFnOnce(&Rpc) -> AppResult<T>) -> AppResult<T> {
@@ -109,7 +120,7 @@ pub async fn logged_in(program: &Path) -> AppResult<Option<bool>> {
 /// `agents.skills` : skills de Codex pour le compositeur (`$`, `/`).
 pub async fn skills_command(args: &Value) -> AppResult<Value> {
     let cwd: String = arg(args, "cwd")?;
-    super::super::checked_dir(&cwd)?;
-    let program = super::super::resolve_program("codex").ok_or_else(|| super::super::missing(super::super::Provider::Codex))?;
+    crate::agents::program::checked_dir(&cwd)?;
+    let program = crate::agents::program::resolve_program("codex").ok_or_else(|| crate::agents::program::missing(crate::agents::Provider::Codex))?;
     Ok(Value::Array(skills(&program, &cwd).await?))
 }

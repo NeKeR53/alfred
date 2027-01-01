@@ -1,6 +1,25 @@
 //! Créer et modifier une fiche : ce qui est vérifié, écrit, dit à l’utilisateur (Réglages › Agents, `propose_agent`).
 
-use super::*;
+use super::look;
+use super::old_limits;
+use crate::agents::PROVIDERS;
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+
+use super::card::{built_in, memory_source, fingerprint, lock_db, find, trimmed, write_files, emit_changed};
+use super::undo_log;
+use super::bindings::agent_of;
+use super::permissions::mode_label;
+use super::covers::excerpt;
+use crate::agents::api::{Definition, ALFRED, BUILDER};
+use crate::agents::api::scripts::agent_dir;
+use crate::kernel::error::{opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::space::valid_id;
+use crate::agents::adapters::agent_cards as cards;
+use crate::agents::adapters::agent_roster_store::approval;
+use crate::agents::adapters::agent_roster_store::set_approval;
 
 pub(super) const MAX_NAME: usize = 60;
 
@@ -159,7 +178,7 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
         Some(wanted) => Some((crate::agents::agent_folders::checked_all(state, previous.as_ref().map(|agent| agent.definition.id.as_str()), &wanted)?, wanted)),
         None => None,
     };
-    let before = previous.as_ref().map(|agent| undo::snapshot(state, &agent.definition.id)).transpose()?.flatten();
+    let before = previous.as_ref().map(|agent| undo_log::snapshot(state, &agent.definition.id)).transpose()?.flatten();
     write_files(&space, &definition, &instructions)?;
     let created_by = previous.as_ref().map(|agent| agent.created_by.clone()).unwrap_or_else(|| "user".into());
     let db = lock_db(state)?;
@@ -169,19 +188,9 @@ pub fn save_by_user(state: &AppState, args: &Value) -> AppResult<Value> {
         crate::agents::agent_folders::remember_all(state, &definition.id, &wanted)?;
         crate::agents::agent_folders::replace(state, &definition.id, &folders)?;
     }
-    undo::record(state, &definition.id, before)?;
+    undo_log::record(state, &definition.id, before)?;
     emit_changed(state, previous.as_ref().map(|agent| &agent.definition), &definition);
     Ok(json!({ "id": definition.id }))
-}
-
-/// Dit que la fiche a changé. `harness` : ce que le harnais reçoit au lancement n’est plus le même ; la session ouverte
-/// reprend au message suivant (`agent/store.ts`). Le mode, la coquille le lit déjà dans la fiche.
-pub(super) fn emit_changed(state: &AppState, before: Option<&Definition>, after: &Definition) {
-    let given = |definition: &Definition| {
-        (definition.skills.clone(), definition.modules.clone(), definition.removed_tools.clone(), definition.removed_servers.clone())
-    };
-    let harness = before.is_some_and(|before| given(before) != given(after));
-    state.emit(CHANGED, json!({ "agent": after.id, "harness": harness }));
 }
 
 pub(super) fn joined(items: &[String]) -> String {
@@ -362,7 +371,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     let mut lines = change_lines(previous, (&definition, &instructions), &name_of);
     lines.extend(folders.iter().flat_map(|folders| folders.lines.clone()));
     lines.extend(memory.map(|noted| crate::kernel::i18n::fr(if noted { "Ses notes entrent dans la mémoire" } else { "Ses notes n’entrent plus dans la mémoire" }).to_string()));
-    let before = undo::snapshot(state, &definition.id)?;
+    let before = undo_log::snapshot(state, &definition.id)?;
     write_files(&space, &definition, &instructions)?;
     {
         let db = lock_db(state)?;
@@ -375,7 +384,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     if let Some(noted) = memory {
         state.port::<dyn crate::memory::api::Choices>().set_noted(state, &source, noted)?;
     }
-    undo::record(state, &definition.id, before)?;
+    undo_log::record(state, &definition.id, before)?;
     let title = if existing.is_some() {
         crate::kernel::i18n::fr(format!("Agent « {} » étendu, à votre demande", definition.name))
     } else {

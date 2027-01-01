@@ -1,6 +1,14 @@
 //! Ce que dit Claude Code, traduit en événements d’Alfred : outils, activités, travaux de fond.
 
-use super::*;
+use std::collections::HashMap;
+
+use serde_json::{json, Value};
+
+use super::state::State;
+use crate::agents::event::{
+    plan_from_todos, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, AgentTask, ApprovalOption, ApprovalRequest,
+    HarnessEvent, OptionKind, TaskKind, TaskStatus,
+};
 
 /// Liste de tâches de Claude Code : son plan, montré dans le panneau de la conversation et non dans le relevé.
 pub(super) const PLAN_TOOL: &str = "TodoWrite";
@@ -67,7 +75,7 @@ pub(in crate::agents) fn tool_activity(id: &str, name: &str, input: &Value) -> A
             } else {
                 format!("Outil · {name}")
             };
-            running(ActivityKind::Tool, &title).detail(super::super::content::pretty(input))
+            running(ActivityKind::Tool, &title).detail(crate::agents::content::pretty(input))
         }
     }
 }
@@ -94,7 +102,7 @@ pub(super) fn approval_for(id: &str, tool: &str, input: &Value, can_remember: bo
         "WebFetch" | "WebSearch" => "Accéder au web".to_string(),
         _ => format!("Utiliser l’outil {tool}"),
     };
-    let detail = text(&input["command"]).or(path).or(text(&input["url"])).map(str::to_owned).or_else(|| super::super::content::pretty(input));
+    let detail = text(&input["command"]).or(path).or(text(&input["url"])).map(str::to_owned).or_else(|| crate::agents::content::pretty(input));
     let mut options = vec![ApprovalOption::new("allow", "Autoriser", OptionKind::Allow)];
     if can_remember {
         options.push(ApprovalOption::new("allowAlways", "Toujours autoriser", OptionKind::AllowAlways));
@@ -213,4 +221,26 @@ pub(super) fn result_usage(message: &Value) -> Option<HarnessEvent> {
         + count("cache_creation_input_tokens").unwrap_or(0)
         + count("cache_read_input_tokens").unwrap_or(0);
     Some(HarnessEvent::Usage { input, output })
+}
+
+/// Message de l’utilisateur écrit sur l’entrée du CLI. Son `uuid` est l’identifiant du tour d’Alfred : Claude Code le
+/// renvoie dans son écho (`--replay-user-messages`), qui accuse réception de ce tour-là. Un identifiant qui n’est pas
+/// un UUID n’est pas transmis.
+pub(super) fn user_message(text: &str, client_id: Option<&str>) -> Value {
+    let mut message = json!({
+        "type": "user",
+        "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        "parent_tool_use_id": null,
+    });
+    if let Some(client) = client_id.filter(|client| uuid::Uuid::parse_str(client).is_ok()) {
+        message["uuid"] = Value::from(client);
+    }
+    message
+}
+
+/// Identifiant exact d’un modèle déclaré par le CLI, sans l’option de contexte (`claude-opus-5-5[1m]`) que seul le message
+/// `init` porte. `None` pour un message fabriqué par le CLI (`<synthetic>`).
+pub(super) fn exact_model(model: &str) -> Option<&str> {
+    let model = model.split('[').next().unwrap_or(model).trim();
+    (!model.is_empty() && !model.starts_with('<')).then_some(model)
 }

@@ -1,6 +1,22 @@
 //! `delegate` : un lot de tâches vérifié en entier avant tout lancement, avec son périmètre, son harnais et son dossier.
 
-use super::*;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::status::BY_DELEGATE;
+use super::lineage::{passage_of, task_of};
+use super::coordinators::valid_mode;
+use crate::agents::adapters::delegation_store::{open, remember_harness, tasks_of};
+use crate::agents::session::Harness;
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::Base;
+use crate::agents::adapters::delegation_store as store;
 use crate::agents::adapters::folder_files as files;
 
 pub(super) fn autonomy_of(mode: &str) -> &'static str {

@@ -33,7 +33,7 @@ export function libraryDrawing(name: string): AgentDrawing | null {
   return { viewBox: "0 0 24 24", nodes };
 }
 
-/** Le même SVG que `set_agent_icon` écrit (`agent_glyph.rs`), en adresse `data:`. */
+/** Le même SVG que `set_agent_icon` écrit (`agent_roster/glyph.rs`), en adresse `data:`. */
 export function drawingData({ viewBox, nodes }: AgentDrawing): string {
   const shapes = nodes
     .map(([tag, attributes]) => {

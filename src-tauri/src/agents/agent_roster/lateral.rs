@@ -1,9 +1,16 @@
 //! Entre agents : questions et informations, gardées jusqu’à leur dépôt par la coquille (AP-8, AP-15).
 
-use super::*;
+use super::successor::successor;
+use serde_json::{json, Value};
 
-/// Ce que la coquille écoute pour déposer les messages entre agents.
-pub(super) const LATERAL_EVENT: &str = "agent:lateral";
+use super::card::{all, usable, trimmed};
+use super::bindings::agent_of;
+use super::lateral_queue::LATERAL_EVENT;
+use crate::agents::api::{Definition, ALFRED};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::agents::adapters::agent_roster_store::lateral_db;
+use crate::agents::adapters::agent_roster_store as store;
 
 /// Au-delà de tant de messages entre deux agents sur la fenêtre, la réponse le signale : une boucle se voit. Rien n’est
 /// refusé (AP-101).
@@ -13,30 +20,11 @@ pub(super) const LATERAL_WINDOW_MS: i64 = 10 * 60 * 1000;
 
 pub(super) const MAX_MESSAGE: usize = 4_000;
 
-/// Met un message dans la file des échanges, que la coquille dépose (`claim_lateral`). `kind` : `question`,
-/// `information`, ou `mission` (demande de mission pour Alfred, `agent_missions.rs`).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn queue_lateral(
-    state: &AppState,
-    id: &str,
-    from: &str,
-    from_conversation: &str,
-    to: &str,
-    kind: &str,
-    text: &str,
-    reply_to: Option<&str>,
-) -> AppResult<()> {
-    let space = state.space()?;
-    store::insert_pending(&lateral_db(&space)?, id, from, from_conversation, to, kind, text, reply_to, crate::kernel::clock::now_millis())?;
-    state.emit(LATERAL_EVENT, json!({ "id": id }));
-    Ok(())
-}
-
 /// Garde un message entre agents, Alfred compris. `kind` : `question` ou `information`.
 pub(super) fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let from = agent_of(state, conversation);
-    let to = trash::successor(state, &arg::<String>(args, "agent")?);
+    let to = successor(state, &arg::<String>(args, "agent")?);
     if to == from {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
     }
@@ -107,7 +95,7 @@ pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
             None => None,
         };
         let message = match (kind.as_str(), &reply_to) {
-            ("mission", _) => crate::agents::agent_missions::message_for_alfred(state, &id).unwrap_or(text),
+            ("mission", _) => crate::agents::mission_request::message_for_alfred(state, &id).unwrap_or(text),
             ("question", _) => format!(
                 "[Question de {} ({from})] {text}\n\nRéponds brièvement par `alfred tell_agent --agent {from} --reply-to {id} \"…\"`, sans engager de travail hors de ta mission.",
                 name(&from)

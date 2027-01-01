@@ -8,24 +8,37 @@
 //! d’un CLI et ne reçoit ni ligne du protocole, ni jeton, ni mot de passe, ni sortie d’erreur brute.
 
 pub use super::api::{Autonomy, Harness};
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::event::HarnessEvent;
 use super::{claude, codex, opencode, Output, Provider};
 use super::adapters::{instruction_files, programs};
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
 mod driver;
+mod folder_news;
+mod instructions;
+mod launch;
+mod memory;
+mod message;
 mod options;
 mod own_cards;
+mod registry;
 mod sink;
 
 pub(in crate::agents) use driver::Driver;
+pub use instructions::{forget_first_instructions, prompt_file, write_prompt, write_settings};
+pub use launch::Launch;
+#[cfg(test)]
+pub use message::ATTACHMENTS_ONLY_TEXT;
+pub use message::{attached_list, message_text};
+pub use registry::{autonomy_of, cwd_of, harness_of, owner_of, post_plan, turn_of};
+use folder_news::FolderNews;
+use memory::Memory;
+use registry::{entry, entry_of, gone, sessions, Entry};
 pub use options::{InputFile, Model, StartOptions};
 use own_cards::{own_approvals, OWN_APPROVAL};
 pub use own_cards::{answer_own, ask_in_conversation, expect_own};
@@ -37,86 +50,13 @@ pub use sink::Sink;
 
 pub const MAX_SESSIONS: usize = 32;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
-/// Consignes et historique rejoué donnés par l’interface. Garde-fou sur ce que le modèle relit à chaque tour : aucun
-/// harnais ne les reçoit par sa ligne de commande (fichier pour Claude Code, protocole pour Codex et OpenCode).
-/// L’interface borne l’historique à cette taille (`MAX_INSTRUCTIONS_BYTES` de `src/features/agent/model.ts`).
-const MAX_INSTRUCTIONS_BYTES: usize = 200_000;
 const MAX_FILES: usize = 64;
-
-/// Texte remis au CLI pour un message qui n’a que des pièces jointes, faute de quoi Claude Code et Codex ignoraient un
-/// texte vide.
-pub const ATTACHMENTS_ONLY_TEXT: &str = "Analyse les fichiers joints.";
 
 /// Attente d’une interruption, retour au repos compris ; au-delà, l’interface ferme la session. Un harnais bloqué gardait
 /// jusqu’à 30 s (Codex, et autant par sous-agent) ou 120 s (OpenCode) l’arrêt, et avec lui le message suivant.
 const INTERRUPT_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// Attente de la fermeture d’un harnais ; au-delà, elle finit seule et la conversation peut repartir.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Ce que chaque pilote reçoit pour démarrer.
-pub struct Launch {
-    pub state: Arc<AppState>,
-    pub options: StartOptions,
-    pub program: PathBuf,
-    pub sink: Sink,
-    /// Jeton des outils d’Alfred de cette session, placé dans l’environnement du CLI, jamais dans ses arguments.
-    pub token: Option<String>,
-    pub port: u16,
-    /// Poignée de la session : nom de son fichier de consignes, clé du registre.
-    pub handle: String,
-}
-
-impl Launch {
-    /// Prévient le registre que le processus s’est arrêté de lui-même.
-    pub fn on_exit(&self) -> impl FnOnce() + Send + 'static {
-        let (state, handle) = (self.state.clone(), self.handle.clone());
-        move || forget(&state, &handle)
-    }
-}
-
-/// Les souvenirs donnés à une session : ils partent avec un message, une fois, puis seulement quand ils changent.
-struct Memory {
-    conversation: String,
-    /// Source réglable de l’agent (`agent`, `agent:<id>`).
-    source: String,
-    given: Mutex<Option<String>>,
-}
-
-/// Temps laissé à la lecture des souvenirs : au-delà (dossier sur un partage), le message part sans eux et le suivant
-/// réessaie.
-const MEMORY_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
-
-impl Memory {
-    /// Le texte du message, avec les souvenirs s’ils ont changé depuis le dernier envoi. Une commande du harnais
-    /// (`/compact`) reste seule.
-    async fn with<F>(&self, text: String, read: F) -> String
-    where
-        F: FnOnce(&str) -> AppResult<String> + Send + 'static,
-    {
-        if text.starts_with('/') {
-            return text;
-        }
-        let source = self.source.clone();
-        let news = match tokio::time::timeout(MEMORY_WAIT, tokio::task::spawn_blocking(move || read(&source))).await {
-            Ok(Ok(Ok(news))) => news,
-            Ok(Ok(Err(error))) => {
-                log::warn!("souvenirs non donnés à l’agent : {}", error.message);
-                return text;
-            }
-            Ok(Err(_)) | Err(_) => {
-                log::warn!("souvenirs non donnés à l’agent : lecture trop longue ou arrêtée");
-                return text;
-            }
-        };
-        let Ok(mut given) = self.given.lock() else { return text };
-        if given.as_ref() == Some(&news) {
-            return text;
-        }
-        let context = format!("{text}\n\n<contexte titre=\"Ta mémoire de l’utilisateur ; elle remplace la précédente\">\n{news}\n</contexte>");
-        *given = Some(news);
-        context
-    }
-}
 
 /// Outil `memory_fact` : la session qui vient de retenir un fait le connaît, il ne lui est pas redonné au message suivant.
 pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -135,112 +75,6 @@ pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppRes
         }
     }
     Ok(answer)
-}
-
-struct Entry {
-    driver: Arc<dyn Driver>,
-    token: Option<String>,
-    /// Pour les cartes qu’Alfred ajoute lui-même au tour en cours (accord d’une écriture de Code Mode).
-    sink: Sink,
-    /// Autonomie donnée au harnais : les accords d’Alfred la suivent (`consents.rs`).
-    autonomy: Autonomy,
-    /// Dossier de travail de la conversation : celui d’une coordinatrice implicite (`delegation.rs`).
-    cwd: String,
-    /// Harnais, modèle et effort reçus par le CLI : ses délégués les reprennent (`delegation.rs`).
-    harness: Harness,
-    /// Interface qui a ouvert la session (`StartOptions::owner`).
-    owner: Option<String>,
-    /// Tour en cours, ou le dernier : ce que l’agent confie retient d’où vient la demande (AP-80).
-    turn: Mutex<Option<String>>,
-    /// Ce que l’agent sait de l’utilisateur (`memory::facts`) ; `None` : appel unique, page, passage ou tâche confiée, où
-    /// l’utilisateur ne parle pas.
-    memory: Option<Memory>,
-    /// Dossiers de la fiche changés depuis que l’agent les a appris : dits avec le prochain message.
-    folders: Mutex<Option<FolderNews>>,
-}
-
-/// Dossiers d’une fiche à dire à une session reprise : ses consignes, données à sa création, citent les anciens.
-struct FolderNews {
-    conversation: String,
-    line: String,
-}
-
-/// Ce que chaque conversation sait de ses dossiers.
-fn told_folders() -> &'static Mutex<HashMap<String, String>> {
-    static TOLD: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    TOLD.get_or_init(Default::default)
-}
-
-impl FolderNews {
-    /// Une session neuve a la liste dans ses consignes ; une session reprise l’apprend si elle a changé.
-    fn of(options: &StartOptions) -> Option<Self> {
-        let conversation = options.conversation.clone().filter(|_| options.fenced_agent.is_some())?;
-        let line = crate::agents::agent_folders::granted_line(&options.agent_folders)
-            .unwrap_or_else(|| "Aucun dossier de l’ordinateur n’est accordé sur ta fiche.".to_string());
-        let mut told = told_folders().lock().ok()?;
-        if options.resume_session_id.is_none() {
-            told.insert(conversation, line);
-            return None;
-        }
-        let news = match told.get(&conversation) {
-            Some(known) => *known != line,
-            None => !options.agent_folders.is_empty(),
-        };
-        news.then_some(Self { conversation, line })
-    }
-
-    /// Le texte du message, avec la liste ; une commande du harnais (`/compact`) reste seule.
-    fn with(pending: &Mutex<Option<Self>>, text: String) -> String {
-        if text.is_empty() || text.starts_with('/') {
-            return text;
-        }
-        let Some(news) = pending.lock().ok().and_then(|mut pending| pending.take()) else { return text };
-        let context = format!("{text}\n\n<contexte titre=\"Tes dossiers ; cette liste remplace la précédente\">\n{}\n</contexte>", news.line);
-        if let Ok(mut told) = told_folders().lock() {
-            told.insert(news.conversation, news.line);
-        }
-        context
-    }
-}
-
-impl Entry {
-    /// Conversation de la session, par le jeton de ses outils ; `None` : appel unique.
-    fn conversation(&self) -> Option<String> {
-        self.sink.state.agent_tokens.lock().ok()?.get(self.token.as_ref()?).cloned()
-    }
-}
-
-/// Session ouverte pour `conversation`, retrouvée par le jeton de ses outils.
-fn entry_of(state: &AppState, conversation: &str) -> Option<Arc<Entry>> {
-    let tokens = state.agent_tokens.lock().ok()?;
-    let all = sessions().lock().ok()?;
-    all.values()
-        .find(|entry| entry.token.as_ref().and_then(|token| tokens.get(token)).map(String::as_str) == Some(conversation))
-        .cloned()
-}
-
-/// Pose le plan de l’agent dans le tour en cours de la conversation, comme une liste de tâches du harnais. `false` :
-/// aucune session ouverte pour cette conversation.
-pub fn post_plan(state: &AppState, conversation: &str, steps: Vec<super::event::PlanStep>) -> bool {
-    let Some(entry) = entry_of(state, conversation) else { return false };
-    entry.sink.emit(HarnessEvent::Plan { steps });
-    true
-}
-
-/// Dossier de travail de la session ouverte pour `conversation`.
-pub fn cwd_of(state: &AppState, conversation: &str) -> Option<String> {
-    entry_of(state, conversation).map(|entry| entry.cwd.clone())
-}
-
-/// Autonomie de la session ouverte pour `conversation` ; `None` sans session.
-pub fn autonomy_of(state: &AppState, conversation: &str) -> Option<Autonomy> {
-    entry_of(state, conversation).map(|entry| entry.autonomy)
-}
-
-/// Harnais, modèle et effort de la session ouverte pour `conversation` : ceux que son CLI a reçus. `None` sans
-/// session.
-pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
-    entry_of(state, conversation).map(|entry| entry.harness.clone())
 }
 
 /// Gardes du shell de la session ouverte pour `conversation`, pour une commande de skill lancée depuis Code Mode
@@ -271,80 +105,6 @@ pub(crate) fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate
     }
     let watch = crate::agents::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?;
     Ok(crate::agents::agent_outside::gate_of(&watch, homes, crate::agents::agent_roster::passage_is_free(state, agent)))
-}
-
-/// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
-pub fn turn_of(state: &AppState, conversation: &str) -> Option<String> {
-    entry_of(state, conversation).and_then(|entry| entry.turn.lock().ok()?.clone())
-}
-
-/// Interface qui tient la session ouverte pour `conversation` ; `None` sans session ou sans interface connue.
-pub fn owner_of(state: &AppState, conversation: &str) -> Option<String> {
-    entry_of(state, conversation).and_then(|entry| entry.owner.clone())
-}
-
-fn sessions() -> &'static Mutex<HashMap<String, Arc<Entry>>> {
-    static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Entry>>>> = OnceLock::new();
-    SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn gone() -> AppError {
-    AppError::new("La session de l’agent n’est plus disponible.")
-}
-
-fn entry(handle: &str) -> AppResult<Arc<Entry>> {
-    sessions().lock().map_err(|_| gone())?.get(handle).cloned().ok_or_else(gone)
-}
-
-/// Texte remis au CLI : vide avec des pièces jointes, il devient la demande d’analyse.
-pub fn message_text(text: &str, files: &[InputFile]) -> String {
-    let text = text.trim();
-    if text.is_empty() && !files.is_empty() {
-        ATTACHMENTS_ONLY_TEXT.into()
-    } else {
-        text.into()
-    }
-}
-
-/// Fichiers joints cités par leur chemin, pour un harnais qui les lit lui-même.
-pub fn attached_list(files: &[&InputFile]) -> String {
-    if files.is_empty() {
-        return String::new();
-    }
-    let lines: Vec<String> = files.iter().map(|file| format!("- {}", file.path)).collect();
-    format!("\n\nFichiers joints :\n{}", lines.join("\n"))
-}
-
-pub fn prompt_file(state: &AppState, handle: &str) -> PathBuf {
-    state.data_dir.join("consignes").join(format!("{handle}.md"))
-}
-
-/// Consignes du début de la session Claude Code d’une conversation ; supprimées avec la conversation.
-fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
-    if conversation.is_empty() || !conversation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(AppError::new("Identifiant de conversation invalide."));
-    }
-    Ok(state.data_dir.join("consignes").join("conversations").join(format!("{conversation}.md")))
-}
-
-/// La conversation est supprimée : ses consignes aussi.
-pub fn forget_first_instructions(state: &AppState, conversation: &str) {
-    if let Ok(path) = first_instructions_file(state, conversation) {
-        instruction_files::forget(&path);
-    }
-}
-
-pub fn write_prompt(state: &AppState, handle: &str, prompt: &str) -> AppResult<PathBuf> {
-    let path = prompt_file(state, handle);
-    instruction_files::keep(&path, prompt)?;
-    Ok(path)
-}
-
-/// Réglages d’une session Claude Code (`--settings`), retirés avec elle.
-pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResult<PathBuf> {
-    let path = prompt_file(state, handle).with_extension("settings.json");
-    instruction_files::keep(&path, settings)?;
-    Ok(path)
 }
 
 fn forget(state: &AppState, handle: &str) {
@@ -509,7 +269,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let started = options.clone();
     let harness =
         Harness { provider: Some(provider.id().into()), model: options.model.clone(), effort: options.effort.clone() };
-    let launch = Launch { state: state.clone(), options, program, sink, token: token.clone(), port, handle: handle.clone() };
+    let launch = Launch { state: state.clone(), options, program, sink, token: token.clone(), port, handle: handle.clone(), forget };
     let opened = match provider {
         Provider::Claude => claude::Claude::start(launch).map(|claude| claude as Arc<dyn Driver>),
         Provider::Codex => codex::Codex::start(launch).await.map(|codex| codex as Arc<dyn Driver>),
@@ -759,6 +519,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 
 #[cfg(test)]
 mod tests {
+    use super::instructions::first_instructions_file;
     use super::*;
 
     /// Les souvenirs partent une fois, puis à chaque changement ; une lecture lente ou en panne ne retient jamais le message.

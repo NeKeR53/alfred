@@ -1,6 +1,22 @@
 //! Ce que l’interface prend et exécute : tâches prêtes, actions en attente, rattachement des délégués, sessions fermées.
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+
+use serde_json::{json, Value};
+
+use super::status::{STATUSES, MAX_RESUMES, CLOSED_REASON, STOPPED_REASON, ENDED_WITH_PASSAGE};
+use super::actions::Action;
+use super::stopping::end_passage_tasks;
+use super::batch::{autonomy_of, coordinator_harness, resolved, module_name, module_task_harness, goes_to_thread, open_passages, public_after_secret, inherited_autonomy};
+use super::reports::report;
+use crate::agents::adapters::delegation_store::{actions_of, is_delegate, open, set_actions};
+use crate::agents::session::Harness;
+use crate::kernel::app_db::{self, AgentScope};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::Base;
+use crate::agents::adapters::delegation_store as store;
 
 /// Tâches parties pendant cette exécution d’Alfred : une tâche « en cours » qui n’en est pas vient d’une exécution
 /// arrêtée, et plus aucune session ne la fait avancer.
@@ -27,22 +43,6 @@ pub fn closing(state: &AppState, conversation: &str, owner: &str) {
 pub(super) fn holders(db: &Base, coordinator: &str, live_owner: &dyn Fn(&str) -> Option<String>) -> AppResult<Vec<String>> {
     let delegates = store::running_delegates(db, coordinator)?;
     Ok(std::iter::once(coordinator.to_owned()).chain(delegates).filter_map(|conversation| live_owner(&conversation)).collect())
-}
-
-/// Action de la coordinatrice sur un délégué, gardée dans sa tâche jusqu’à ce qu’une interface l’exécute :
-/// `message` (précision à déposer dans sa conversation), `stop` (arrêter son tour), `archive` (archiver sa
-/// conversation).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub(in crate::agents) struct Action {
-    pub(in crate::agents) kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(in crate::agents) text: Option<String>,
-}
-
-pub(super) fn push_action(db: &Base, id: &str, action: Action) -> AppResult<()> {
-    let mut actions = actions_of(db, id)?;
-    actions.push(action);
-    set_actions(db, id, &actions)
 }
 
 /// Tâches que l’interface `owner` doit faire avancer (`launch`) : les tâches prêtes (`start`, ou `continue` pour une

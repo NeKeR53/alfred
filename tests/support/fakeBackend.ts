@@ -153,7 +153,7 @@ export class FakeBackend {
   readonly conversations = new Map<string, Json>();
   /** Fiches d’agents de l’espace (`agent_roster.rs`), sans Alfred ni Builder ; `rosterHang` laisse la liste sans réponse. */
   roster: Json[] = [];
-  /** Agents retirés, à rendre (`agent_trash.rs`). */
+  /** Agents retirés, à rendre (`agent_roster/trash.rs`). */
   removedAgents: Json[] = [];
   rosterHang = false;
   /** Conversations des questions `ask_user` en attente (`pill.state`) ; `pillHang` laisse la vue sans réponse. */

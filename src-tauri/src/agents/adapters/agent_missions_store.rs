@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::agents::agent_missions::Request;
+use crate::agents::mission_request::Request;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
 

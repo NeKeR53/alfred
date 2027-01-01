@@ -4,7 +4,7 @@
 //! dont le skill lit aussi l’agenda), il l’élargit et renomme la fiche au lieu de créer un doublon. Seuls le nom, la mission
 //! et l’icône changent : identifiant, fil, mémoire, automatisations, skills, capacités, dossiers, accords et consignes
 //! restent. Aucun droit n’est donné, donc aucune carte. `undo` annule la dernière modification de la fiche, quelle
-//! qu’elle soit (`agent_undo.rs`).
+//! qu’elle soit (`agent_roster/undo.rs`).
 //!
 //! Pendant une demande comme pendant une mission confiée (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`), sauf
 //! en « Accord à chaque action ».
@@ -12,10 +12,12 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::{
-    built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, undo, usable, write_files,
-    fingerprint, all, Definition, ALFRED, CHANGED,
-};
+use super::card::{built_in, lock_db, usable, write_files, fingerprint, all};
+use super::proposals::{checked_mission, checked_name};
+use super::icon::icon_names;
+use crate::agents::adapters::agent_roster_store::set_approval;
+use super::undo;
+use crate::agents::api::{Definition, ALFRED, CHANGED};
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -64,13 +66,13 @@ pub fn widen(state: &AppState, _conversation: &str, args: &Value) -> AppResult<V
     next.put(&mut definition);
     // Relues du disque avec leur dernier saut de ligne, que l’écriture remet.
     let instructions = agent.instructions.trim_end();
-    let before = undo::snapshot(state, &id)?;
+    let before = super::undo_log::snapshot(state, &id)?;
     {
         let db = lock_db(state)?;
         write_files(&space, &definition, instructions)?;
         set_approval(&db, &space, &id, Some(&fingerprint(&definition, instructions)), &agent.created_by)?;
     }
-    undo::record(state, &id, before)?;
+    super::undo_log::record(state, &id, before)?;
     let title = if now.name == next.name {
         crate::kernel::i18n::fr(format!("Mission de « {} » changée", next.name))
     } else {

@@ -1,6 +1,12 @@
 //! Les droits et les réglages donnés à Codex : bac à sable, profil des skills, configuration.
 
-use super::*;
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use crate::agents::adapters::{codex_files, folders};
+use crate::agents::session::{Autonomy, Launch, StartOptions};
+use crate::kernel::error::AppError;
 
 /// Conversation de page en « Accord à chaque action », avec des dossiers accordés à son module : elle y écrit sans
 /// demande, dans le bac à sable de Codex, et nulle part ailleurs (ni le dossier du module, ni `/tmp`). Une demande de
@@ -220,6 +226,6 @@ pub(super) fn imposed(detail: &str) -> Option<AppError> {
     let rule = detail.split_once("invalid value for ").map_or(detail, |(_, rule)| rule);
     Some(AppError::new(format!(
         "Une règle de ce poste interdit ce mode à Codex. Choisissez « Seulement dans son dossier », ou demandez à l’administrateur du poste de l’autoriser. Codex dit : {}",
-        super::super::event::redacted(rule)
+        crate::agents::event::redacted(rule)
     )))
 }

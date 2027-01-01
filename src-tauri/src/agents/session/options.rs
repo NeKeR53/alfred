@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{first_instructions_file, Autonomy, MAX_INSTRUCTIONS_BYTES};
+use super::instructions::{first_instructions_file, MAX_INSTRUCTIONS_BYTES};
+use super::Autonomy;
 use crate::agents::adapters::{folders, instruction_files};
 use super::super::Provider;
 use crate::kernel::error::{AppError, AppResult};
@@ -240,7 +241,7 @@ impl StartOptions {
             return;
         }
         // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agents::agent_outside::RULE, crate::agents::api::WHICH] {
+        for rule in [crate::agents::outside_rule::RULE, crate::agents::api::WHICH] {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) if text.contains(rule) => text,
                 Some(text) => format!("{text}\n\n{rule}"),

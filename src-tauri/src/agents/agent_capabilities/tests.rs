@@ -5,6 +5,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use std::sync::Arc;
+
 use super::*;
 use crate::agents::agent_roster::{bind, save_by_user};
 use crate::accounts::clients::testing::test_state;

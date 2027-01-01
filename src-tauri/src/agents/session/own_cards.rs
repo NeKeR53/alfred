@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use super::{entry_of, Sink};
+use super::registry::entry_of;
+use super::Sink;
 use super::super::event::HarnessEvent;
 use crate::kernel::state::AppState;
 

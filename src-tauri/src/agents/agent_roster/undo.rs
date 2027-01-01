@@ -3,61 +3,20 @@
 //! Réglages › Agents). La fiche d’avant est gardée entière : réglages, consignes, image, dossiers, mémoire.
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use super::undo_log::{forget, snapshot, Snapshot};
 use serde_json::{json, Value};
 
-use super::{agent_dir, find, fingerprint, lock_db, look, set_approval, write_files, Definition, ALFRED, CHANGED};
+use crate::agents::api::scripts::agent_dir;
+use super::card::{find, fingerprint, lock_db, write_files};
+use super::look;
+use crate::agents::adapters::agent_roster_store::set_approval;
+use crate::agents::api::{ALFRED, CHANGED};
 use crate::agents::adapters::agent_images as images;
 use crate::agents::adapters::agent_undo_store as store;
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{AppError, AppResult};
-use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::memory::api::Choices;
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct Snapshot {
-    definition: Definition,
-    instructions: String,
-    /// Image de la fiche (`icon.<ext>`) : son nom et son contenu en base64.
-    image: Option<(String, String)>,
-    folders: Vec<(String, bool)>,
-    /// Les notes de l’agent entrent-elles dans la mémoire ?
-    noted: bool,
-}
-
-/// La fiche telle qu’elle est ; `None` : pas de fiche lisible.
-pub(crate) fn snapshot(state: &AppState, id: &str) -> AppResult<Option<Snapshot>> {
-    let Some(agent) = find(state, id)?.filter(|agent| !agent.built_in && agent.error.is_none()) else { return Ok(None) };
-    let space = state.space()?;
-    let image = agent.definition.icon.as_deref().filter(|icon| look::is_image(icon)).and_then(|name| {
-        let content = images::kept(&agent_dir(&space, id), name)?;
-        Some((name.to_string(), base64::engine::general_purpose::STANDARD.encode(content)))
-    });
-    Ok(Some(Snapshot {
-        instructions: agent.instructions.trim_end().to_string(),
-        definition: agent.definition,
-        image,
-        folders: crate::agents::agent_folders::list(state, id)?.into_iter().map(|folder| (folder.path, folder.writable)).collect(),
-        noted: state.port::<dyn Choices>().noted(state, &super::memory_source(id))?,
-    }))
-}
-
-/// Garde la fiche d’avant (`before`, pris avant d’écrire) si quelque chose a changé. Une nouvelle fiche n’a pas d’avant.
-pub(crate) fn record(state: &AppState, id: &str, before: Option<Snapshot>) -> AppResult<()> {
-    let (Some(before), Some(after)) = (before, snapshot(state, id)?) else { return Ok(()) };
-    if before == after {
-        return Ok(());
-    }
-    let space = state.space()?;
-    let db = lock_db(state)?;
-    store::keep(&db, &space.key(), id, &serde_json::to_string(&before)?, &serde_json::to_string(&after)?)
-}
-
-/// La fiche est retirée : un agent du même identifiant, créé plus tard, ne reprend rien d’elle.
-pub(super) fn forget(db: &crate::kernel::Base, space: &Space, id: &str) -> AppResult<()> {
-    store::forget(db, &space.key(), id)
-}
 
 /// Rend la fiche d’avant la dernière modification, entière.
 pub(super) fn undo(state: &AppState, id: &str) -> AppResult<Value> {
@@ -84,7 +43,7 @@ pub(super) fn undo(state: &AppState, id: &str) -> AppResult<Value> {
     let folders: Vec<(std::path::PathBuf, bool)> = before.folders.iter().map(|(path, writable)| (path.into(), *writable)).collect();
     crate::agents::agent_folders::replace(state, id, &folders)?;
     if before.noted != now.noted {
-        state.port::<dyn Choices>().set_noted(state, &super::memory_source(id), before.noted)?;
+        state.port::<dyn Choices>().set_noted(state, &super::card::memory_source(id), before.noted)?;
     }
     {
         let db = lock_db(state)?;

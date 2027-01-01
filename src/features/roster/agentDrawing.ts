@@ -1,7 +1,7 @@
 import type { AgentDrawing } from "../../lib/types";
 
 /**
- * Le dessin d’une icône d’agent (AP-164) : ce que le cœur lit dans un SVG d’une seule couleur (`agent_glyph.rs`,
+ * Le dessin d’une icône d’agent (AP-164) : ce que le cœur lit dans un SVG d’une seule couleur (`agent_roster/glyph.rs`,
  * `glyph` de `roster.list`). Un agent qui en a un se montre comme avec une icône de la liste : à la couleur du texte ou
  * à sa teinte, jamais comme un logo. Sans React : la pastille le charge avec ses agents.
  */

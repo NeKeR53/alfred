@@ -1,6 +1,13 @@
 //! Le carnet privé d’un agent : ses notes et ses scripts.
 
-use super::*;
+use crate::agents::kept_scripts::{note_path, notes_of};
+use serde_json::{json, Value};
+
+use super::bindings::agent_of;
+use crate::agents::api::scripts::notebook_dir;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::space::Space;
 use crate::agents::adapters::agent_notebook_files as notes;
 
 pub(super) const MAX_NOTE: usize = 200 * 1024;

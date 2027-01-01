@@ -16,23 +16,18 @@ use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
 mod archives;
+mod exchange;
+mod header;
+
+pub(crate) use exchange::exchange_dir;
+use exchange::exchange_path;
+use header::header_of;
 
 /// Taille maximale d’une conversation enregistrée. Un refus perd ce qui suit : il reste loin de ce qu’on atteint en vrai.
 /// À 8 Mo, un fil de 2 400 échanges n’était plus gardé ; en écrire 17 prend 70 ms. Le fil d’un agent est rangé bien avant
 /// (`archives.rs`).
 const MAX_CONVERSATION_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
-
-/// En-tête d’une conversation : elle sans ses tours, ce que la liste montre.
-fn header_of(conversation: &Value) -> String {
-    match conversation.as_object() {
-        Some(fields) => Value::Object(
-            fields.iter().filter(|(key, _)| key.as_str() != "turns").map(|(key, value)| (key.clone(), value.clone())).collect(),
-        )
-        .to_string(),
-        None => conversation.to_string(),
-    }
-}
 
 /// Limite « Écrire dans son dossier » posée d’office, avant AP-68, par la case « Écrire dans son dossier » d’une fiche, un
 /// passage d’automatisation ou une délégation : ces conversations prennent une fois le mode d’Alfred, sans recréer
@@ -79,21 +74,6 @@ pub(crate) fn running(db: &crate::kernel::Base, space: &str) -> AppResult<Vec<Ru
         .into_iter()
         .filter_map(|(id, header, data)| Some(Running { id, header: serde_json::from_str(&header).ok()?, data: serde_json::from_str(&data).ok()? }))
         .collect())
-}
-
-/// Dossier d’échange d’une conversation : collages longs, images collées, fichiers déposés sans chemin.
-pub(crate) fn exchange_dir(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
-    let dir = exchange_path(state, conversation)?;
-    files::create_dir(&dir)?;
-    Ok(dir)
-}
-
-/// Le dossier des échanges d’une conversation, sans le créer (pour le supprimer).
-fn exchange_path(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
-    if !conversation.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') || conversation.is_empty() {
-        return Err(AppError::new("Identifiant de conversation invalide."));
-    }
-    Ok(state.data_dir.join("echanges").join(conversation))
 }
 
 /// Capture d’écran prise par l’agent (`page_screenshot`) : un fichier PNG par capture dans le dossier d’échange de

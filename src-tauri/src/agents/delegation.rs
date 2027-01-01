@@ -34,58 +34,46 @@
 //!   délégué ni un passage d’automatisation : il attend ses tâches dans son tour (`task_status` avec `wait`), et elles
 //!   s’arrêtent avec lui (`passage_ended`, `report`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
-
-use crate::kernel::Base;
 #[cfg(test)]
 use rusqlite::params;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::adapters::delegation_store as store;
 use super::session::Harness;
-use store::{actions_of, is_delegate, open, remember_harness, set_actions, tasks_of};
-use crate::kernel::app_db::{self, AgentScope};
+use store::{open, remember_harness, tasks_of};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 #[cfg(test)]
 use crate::kernel::space::Space;
+#[cfg(test)]
+use crate::kernel::app_db::AgentScope;
+#[cfg(test)]
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use store::actions_of;
 use crate::kernel::state::AppState;
 
+mod status;
+mod lineage;
+mod actions;
+mod stopping;
 mod coordinators;
 mod batch;
 mod sessions;
 mod reports;
 mod pilot;
 
+pub use lineage::*;
 pub use coordinators::*;
 pub use batch::*;
 pub use sessions::*;
-pub(in crate::agents) use sessions::Action;
+pub(in crate::agents) use actions::Action;
 pub use reports::*;
 pub use pilot::*;
+use status::*;
 
-const SUMMARY_CHARS: usize = 600;
-const REPORT_PAGE: usize = 4000;
-/// Réponse d’un délégué jointe à son rapport (AP-54) : dix mails y tiennent ; au-delà, `read_report`.
-const ANSWER_CHARS: usize = 8000;
-const STATUSES: &[&str] = &["success", "partial", "failed", "needs_information", "cancelled"];
-/// Reprises automatiques d’une tâche interrompue ; à l’interruption suivante, elle passe en échec.
-const MAX_RESUMES: i64 = 2;
-const CLOSED_REASON: &str =
-    "Interrompue : la session du délégué s’est fermée avant son rapport (interface rechargée ou CLI arrêté).";
-const STOPPED_REASON: &str = "Interrompue : Alfred s’est arrêté pendant la tâche.";
-const STOPPED_BY_COORDINATOR: &str = "Arrêtée par la coordinatrice.";
-/// Statuts d’une tâche qui travaille ou va travailler.
-const WORKING: &[&str] = &["waiting", "ready", "running", "interrupted"];
 /// Attente la plus longue d’un appel `task_status` avec `wait`, en secondes : sous le délai d’une commande des
 /// harnais (deux minutes pour Claude Code), l’agent la répète.
 const MAX_WAIT_SECONDS: u64 = 90;
-const ENDED_WITH_PASSAGE: &str = "Arrêtée à la fin du passage de l’automatisation.";
-const ENDED_WITH_DELEGATE: &str = "Arrêtée à la fin de la tâche du délégué qui l’a confiée.";
-/// Début de `passage` pour les tâches qu’un délégué confie : elles vivent le temps de sa propre tâche.
-const BY_DELEGATE: &str = "tache:";
 
 /// Délégués d’une coordinatrice et coordinatrice d’un délégué, pour la liste des conversations.
 pub fn links(state: &AppState) -> AppResult<Value> {
