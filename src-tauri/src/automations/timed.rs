@@ -9,20 +9,27 @@
 //!   de lancer : ni double départ, ni départ rejoué. Une automatisation occupée garde la ligne pour après son passage.
 //! - **Une erreur n’est jamais une absence** : une lecture en échec garde la dernière lecture réussie.
 
+use super::adapters::store::{claim_once, clear_done, load_all, lock_db, set_armed, set_done, set_running_outcome, set_target, set_unseen_failure, slug};
+use super::agenda_event::{Departed, Event, Seen, SourceRow, read_events};
+use super::agent_turn::space_scope;
+use super::calendar::{AFTER_END_HOURS, Calendar, On};
+use super::definition::{Automation, Trigger, existing};
+use super::execution::run_held;
+use super::instant::{iso, parsed};
+use super::journal::log_line;
+use super::origin::Origin;
+use super::slot::{Slot, is_running};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, Duration, Local, Utc};
 use crate::kernel::Base;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{claim_once, clear_done, existing, load_all, lock_db, log_line, set_armed, set_done, set_running_outcome, set_target, set_unseen_failure, Automation, Origin, Slot, Trigger};
-use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
-pub(super) use super::adapters::timed_store::tables;
 use super::adapters::timed_store::*;
 
 /// Une source est relue à cet intervalle.
@@ -31,228 +38,10 @@ const READ_EVERY: i64 = 5;
 const FRESH_SECONDS: i64 = 60;
 /// Une panne de source se voit après cette durée, en minutes.
 const FAILING_SHOWN: i64 = 30;
-/// Retard toléré d’un départ prévu après la fin du rendez-vous, en heures.
-const AFTER_END_HOURS: i64 = 12;
 /// Une ligne de départ est gardée ce temps après la fin de son rendez-vous, en jours.
 const KEPT_DAYS: i64 = 7;
 /// Fenêtre large, en jours : un rendez-vous disparu s’y cherche avant de passer pour annulé.
 const WIDE_DAYS: i64 = 366;
-/// Délai le plus long avant ou après un rendez-vous : 30 jours.
-pub const MAX_OFFSET_MINUTES: i32 = 30 * 24 * 60;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Définition
-// ---------------------------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum On {
-    /// Un délai avant ou après le début ou la fin d’un rendez-vous.
-    #[default]
-    Time,
-    /// Un rendez-vous ajouté, déplacé, modifié ou annulé.
-    Change,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Anchor {
-    #[default]
-    Start,
-    End,
-}
-
-fn is_false(value: &bool) -> bool {
-    !value
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Calendar {
-    /// Script gardé d’un agent : « courrier/scripts/agenda.ts ».
-    pub source: String,
-    #[serde(default)]
-    pub on: On,
-    /// Négatif : avant ; positif : après.
-    #[serde(default)]
-    pub minutes: i32,
-    #[serde(default)]
-    pub anchor: Anchor,
-    /// Un rendez-vous précis, par son `id`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event: Option<String>,
-    /// Le titre contient ce texte.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub with_guests: bool,
-    /// Les journées entières sont écartées sauf demande.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub all_day: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub late_minutes: Option<u32>,
-}
-
-impl Calendar {
-    pub fn check(&self) -> AppResult<()> {
-        if crate::agents::api::parse(&self.source).is_none() {
-            return Err(AppError::new(
-                "Source d’agenda : un script gardé d’un agent (« <agent>/scripts/agenda.ts » ou « scripts/agenda.ts »), qui rend { events: [...] }.",
-            ));
-        }
-        if self.minutes.unsigned_abs() > MAX_OFFSET_MINUTES as u32 {
-            return Err(AppError::new("« minutes » va de -43200 à 43200 (30 jours)."));
-        }
-        Ok(())
-    }
-
-    fn matches(&self, event: &Event) -> bool {
-        self.event.as_deref().is_none_or(|id| id == event.id)
-            && self.title.as_deref().is_none_or(|word| event.title.to_lowercase().contains(&word.trim().to_lowercase()))
-            && (!self.with_guests || event.guests)
-            && (self.all_day || !event.all_day || self.event.is_some())
-    }
-
-    /// Instant prévu d’un rendez-vous.
-    fn planned(&self, event: &Event) -> DateTime<Utc> {
-        let anchor = match self.anchor {
-            Anchor::Start => event.start,
-            Anchor::End => event.end,
-        };
-        anchor + Duration::minutes(i64::from(self.minutes))
-    }
-
-    /// Jusqu’à quand ce départ vaut encore : la fin du rendez-vous, ou 12 h pour un départ d’après la fin.
-    fn deadline(&self, planned: DateTime<Utc>, event: &Event) -> DateTime<Utc> {
-        let base = if planned >= event.end { planned + Duration::hours(AFTER_END_HOURS) } else { event.end };
-        match self.late_minutes {
-            Some(late) => base.min(planned + Duration::minutes(i64::from(late))),
-            None => base,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Heures
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Une heure locale du fuseau `zone`. Deux fois la même (retour à l’heure d’hiver) : la première. Sautée (passage à
-/// l’heure d’été) : une heure plus tard.
-pub fn instant_in<Z: TimeZone>(zone: &Z, local: NaiveDateTime) -> Option<DateTime<Utc>> {
-    zone.from_local_datetime(&local)
-        .earliest()
-        .or_else(|| zone.from_local_datetime(&(local + Duration::hours(1))).earliest())
-        .map(|date| date.with_timezone(&Utc))
-}
-
-/// Une heure écrite : avec un décalage (« …+01:00 », « …Z »), ou locale (« 2027-01-05T09:50 »).
-pub fn parse_instant(text: &str) -> Option<DateTime<Utc>> {
-    let text = text.trim();
-    if let Ok(date) = DateTime::parse_from_rfc3339(text) {
-        return Some(date.with_timezone(&Utc));
-    }
-    for format in ["%Y-%m-%dT%H:%M%:z", "%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M%z"] {
-        if let Ok(date) = DateTime::parse_from_str(text, format) {
-            return Some(date.with_timezone(&Utc));
-        }
-    }
-    let local = ["%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S%.f"]
-        .iter()
-        .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())?;
-    instant_in(&Local, local)
-}
-
-pub fn iso(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-pub(super) fn parsed(text: Option<String>) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(&text?).ok().map(|date| date.with_timezone(&Utc))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Rendez-vous
-// ---------------------------------------------------------------------------------------------------------------
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Event {
-    pub id: String,
-    pub title: String,
-    pub start: DateTime<Utc>,
-    pub end: DateTime<Utc>,
-    pub all_day: bool,
-    pub cancelled: bool,
-    pub guests: bool,
-    /// Tel que la source l’a rendu : ce que reçoit `$event`.
-    pub raw: Value,
-}
-
-impl Event {
-    fn read(raw: &Value) -> Result<Self, String> {
-        let text = |name: &str| raw.get(name).and_then(Value::as_str).map(str::to_string);
-        let id = text("id").filter(|id| !id.is_empty()).ok_or("un rendez-vous n’a pas d’« id » (texte)")?;
-        let moment = |name: &str| -> Result<Option<DateTime<Utc>>, String> {
-            let Some(written) = text(name) else { return Ok(None) };
-            // Une date seule : une journée entière, à minuit local.
-            if let Ok(day) = NaiveDate::parse_from_str(&written, "%Y-%m-%d") {
-                return Ok(day.and_hms_opt(0, 0, 0).and_then(|at| instant_in(&Local, at)));
-            }
-            parse_instant(&written).map(Some).ok_or_else(|| format!("« {name} » illisible dans le rendez-vous « {id} » : « {written} »"))
-        };
-        let start = moment("start")?.ok_or_else(|| format!("le rendez-vous « {id} » n’a pas de « start »"))?;
-        let end = moment("end")?.filter(|end| *end >= start).unwrap_or(start);
-        let flag = |name: &str| raw.get(name).and_then(Value::as_bool).unwrap_or(false);
-        let guests = match raw.get("guests") {
-            Some(Value::Array(guests)) => !guests.is_empty(),
-            Some(Value::Number(count)) => count.as_u64().is_some_and(|count| count > 0),
-            Some(Value::Bool(any)) => *any,
-            _ => false,
-        };
-        let all_day = flag("allDay") || text("start").is_some_and(|start| start.len() == 10);
-        Ok(Self { title: text("title").unwrap_or_default(), start, end, all_day, cancelled: flag("cancelled"), guests, raw: raw.clone(), id })
-    }
-}
-
-/// La réponse d’une source : `{ events: [...] }`. Un même `id` deux fois : le dernier.
-pub fn read_events(output: &Value) -> Result<Vec<Event>, String> {
-    let list = output.get("events").and_then(Value::as_array).ok_or("la source rend { events: [...] }")?;
-    let mut events = BTreeMap::new();
-    for raw in list {
-        let event = Event::read(raw)?;
-        events.insert(event.id.clone(), event);
-    }
-    let mut events: Vec<Event> = events.into_values().collect();
-    events.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
-    Ok(events)
-}
-
-/// Une lecture réussie : les rendez-vous et la fenêtre qu’elle couvre.
-#[derive(Debug, Clone)]
-pub(super) struct Seen {
-    pub(super) events: Vec<Event>,
-    pub(super) from: DateTime<Utc>,
-    pub(super) to: DateTime<Utc>,
-    pub(super) at: DateTime<Utc>,
-}
-
-pub(super) fn stored_events(text: &str) -> Vec<Event> {
-    serde_json::from_str::<Vec<Value>>(text).unwrap_or_default().iter().filter_map(|raw| Event::read(raw).ok()).collect()
-}
-
-pub(super) fn raw_events(events: &[Event]) -> String {
-    Value::Array(events.iter().map(|event| event.raw.clone()).collect()).to_string()
-}
-
-#[derive(Debug, Default, Clone)]
-pub(super) struct SourceRow {
-    pub(super) seen: Option<Seen>,
-    pub(super) tried: Option<DateTime<Utc>>,
-    pub(super) failing_since: Option<DateTime<Utc>>,
-    pub(super) error: Option<String>,
-    pub(super) told: bool,
-    /// Module secret lu par la source : ses données ne vont qu’à un modèle secret (A-24).
-    pub(super) secret: Option<String>,
-}
 
 /// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste (A-40 compris). `armed` : l’instant à
 /// partir duquel un départ d’agenda la concerne. `fresh` : son déclencheur a changé, elle n’est plus « faite » et son
@@ -362,7 +151,7 @@ fn once(state: &Arc<AppState>, key: &str, all: &[Automation], now: DateTime<Utc>
         launched.push(automation.id.clone());
         let (state, key, automation) = (state.clone(), key.to_string(), automation.clone());
         crate::kernel::blocking::spawn(async move {
-            let result = super::run_held(&state, &key, &automation, Origin::Once, None, slot, None).await;
+            let result = run_held(&state, &key, &automation, Origin::Once, None, slot, None).await;
             finish_once(&state, &key, &automation.id, result.is_ok());
         });
     }
@@ -424,8 +213,6 @@ fn misses(before: Option<&Seen>, events: &[Event], (from, to): (DateTime<Utc>, D
     })
 }
 
-pub(super) type Departed = HashSet<(String, String)>;
-
 /// Rendez-vous dont le départ est atteint et pas encore écrit.
 fn reached<'a>(automation: &Automation, calendar: &'a Calendar, events: &'a [Event], done: &'a Departed, now: DateTime<Utc>) -> impl Iterator<Item = (&'a Event, DateTime<Utc>)> + 'a {
     let armed = parsed(automation.armed_at.clone());
@@ -467,7 +254,7 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
         let (from, mut to) = window;
         // Ses lignes de Journal sont retenues, et écrites seulement si la lecture échoue : elle part 288 fois par jour.
         let pass = crate::kernel::listening_pass::ListeningPass::open(&format!("agenda-{key}-{source}"));
-        let scope = super::space_scope(&space, &format!("agenda-{}", super::slug(&source)));
+        let scope = space_scope(&space, &format!("agenda-{}", slug(&source)));
         let before = crate::kernel::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
         let wide = now + Duration::days(WIDE_DAYS);
         let runs = state.port::<dyn crate::agents::api::Runs>();
@@ -702,7 +489,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
         let payload = payload.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let (state, key) = (state.clone(), key.to_string());
         crate::kernel::blocking::spawn(async move {
-            let _ = super::run_held(&state, &key, &automation, Origin::Calendar, payload, slot, secret).await;
+            let _ = run_held(&state, &key, &automation, Origin::Calendar, payload, slot, secret).await;
             drain(&state, &key, &automation.id);
         });
         return;
@@ -756,7 +543,7 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
 }
 
 fn is_busy(key: &str, id: &str) -> bool {
-    super::is_running(key, id)
+    is_running(key, id)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

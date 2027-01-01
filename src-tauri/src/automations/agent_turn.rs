@@ -1,6 +1,20 @@
 //! Le tour d’agent d’un passage : conversation neuve, existante ou de page, ses consignes et son périmètre.
 
-use super::*;
+use crate::kernel::error::{AppError, AppResult, arg};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use super::adapters::store::{lock_db, set_last_conversation};
+use super::definition::{AgentPage, AgentRun, Automation, Purpose, existing};
+use super::slot::{halted, note_conversation, passage};
+use super::trace::Trace;
+use super::launch;
+use super::owners;
+use super::slot;
+use super::adapters::files;
 
 /// Lance la conversation d’un agent : conversation existante (A-18), agent d’une page (A-20), ou conversation neuve
 /// (A-14).
@@ -92,10 +106,10 @@ pub(super) async fn run_agent(
         note_conversation(space, &automation.id, &conversation);
     }
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
-    if net::dead() {
+    if slot::dead() {
         return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
     }
-    net::expect(wait);
+    slot::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, &conversation);
@@ -151,10 +165,10 @@ pub(super) async fn run_page_agent(
     let _activity = state.port::<dyn crate::kernel::contracts::user::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
     note_conversation(space, &automation.id, &conversation);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
-    if net::dead() {
+    if slot::dead() {
         return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
     }
-    net::expect(wait);
+    slot::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(state, answer, &conversation, max_minutes), Some(conversation))
 }
@@ -288,10 +302,10 @@ pub(super) async fn run_agent_in(
     let _activity = state.port::<dyn crate::kernel::contracts::user::Activity>().automation_running(state, &automation.id, &automation.name, target);
     note_conversation(space, &automation.id, target);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
-    if net::dead() {
+    if slot::dead() {
         return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
     }
-    net::expect(wait);
+    slot::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, target);
@@ -389,7 +403,7 @@ pub(super) async fn hand_over(
         }
     }
     trace.launching = Some(match (&wanted.agent, &wanted.page) {
-        (Some(agent), _) => supervision::owner_name(state, agent),
+        (Some(agent), _) => owners::owner_name(state, agent),
         (None, Some(page)) => crate::kernel::i18n::fr(format!("agent de la page {}", page.reference)),
         (None, None) => "Alfred".to_string(),
     });

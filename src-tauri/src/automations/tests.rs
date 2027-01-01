@@ -1,6 +1,36 @@
 //! Les essais des automatisations.
 
+use crate::automations::definition::Action;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+use crate::automations::cron::Cron;
+use std::time::Duration;
+use chrono::NaiveDateTime;
+use crate::automations::origin::Origin;
+use crate::kernel::space::Space;
+use crate::automations::definition::Step;
+use crate::automations::definition::Trigger;
+use serde_json::Value;
+use crate::automations::agent_turn::agent_outcome;
+use crate::automations::definition::existing;
+use crate::automations::slot::halted;
+use crate::automations::context::holds;
+use serde_json::json;
+use crate::automations::clock::listed;
+use crate::automations::adapters::store::load;
+use crate::automations::adapters::store::lock_db;
+use crate::automations::context::mixed_text;
+use crate::automations::clock::new_outage;
+use crate::automations::context::parse_condition;
+use crate::automations::adapters::store::record_run;
+use crate::automations::execution::run;
+use crate::automations::context::substitute;
+use crate::automations::clock::tick;
+use crate::kernel::space::valid_id;
 use rusqlite::{params, OptionalExtension};
+use crate::automations::context::Context;
+use super::reports;
 use super::*;
 use crate::functions::scripts::Runtime;
 use crate::space::{FunctionDecl, ModuleManifest};
@@ -1057,7 +1087,7 @@ fn listed_one(listed: &Value, id: &str) -> Value {
 #[cfg(unix)]
 pub(super) fn reports(state: &AppState, space: &Space, id: &str) -> Vec<Value> {
     let db = state.app_db.lock().unwrap();
-    supervision::read_reports_for_test(&db, &space.key(), id)
+    reports::read_reports_for_test(&db, &space.key(), id)
 }
 
 #[cfg(unix)]
@@ -1169,11 +1199,11 @@ fn a_report_reads_decisions_and_what_was_created() {
         json!({ "step": 2, "label": "jira/creer", "status": "ok", "output": { "key": "PROJ-12", "url": "https://jira.example/PROJ-12" } }),
         json!({ "step": 3, "label": "jira/creer", "status": "skipped" }),
     ];
-    let decisions = supervision::decisions_for_test(&steps);
+    let decisions = reports::decisions_for_test(&steps);
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0]["answer"], true);
     assert_eq!(decisions[0]["confidence"], 0.28);
-    let created = supervision::created_for_test(&steps);
+    let created = reports::created_for_test(&steps);
     assert_eq!(created, vec![json!({ "step": 2, "label": "jira/creer", "key": "PROJ-12", "url": "https://jira.example/PROJ-12" })]);
 }
 

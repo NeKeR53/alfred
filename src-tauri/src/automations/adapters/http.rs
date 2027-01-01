@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Json;
 
-use crate::automations::{incoming, BODY_LIMIT};
+use crate::automations::incoming::{self, BODY_LIMIT};
 use crate::kernel::state::AppState;
 
 /// Route HTTP locale des automatisations déclenchées par appel.

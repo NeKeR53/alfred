@@ -3,6 +3,9 @@
 // Sous Windows, les essais qui lancent un script shell sont absents : leurs aides le sont donc aussi.
 #![cfg_attr(windows, allow(dead_code))]
 
+use crate::automations::calendar::Anchor;
+use crate::automations::instant::instant_in;
+use crate::automations::instant::parse_instant;
 use std::sync::Arc;
 use std::time::Duration as Wait;
 
@@ -10,7 +13,9 @@ use chrono::{FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, TimeZone, U
 use serde_json::{json, Value};
 
 use super::super::tests::{call, journal, setup};
-use super::super::{agent_save, passage_key, running, tick_at};
+use super::super::agent_save;
+use super::super::clock::tick_at;
+use super::super::slot::{passage_key, running};
 use super::*;
 use crate::kernel::state::AppState;
 
@@ -646,7 +651,7 @@ async fn the_real_calendar_source() {
     desk.script(&code);
     let now = Utc::now();
     let input = json!({ "from": iso(now - Duration::days(1)), "to": iso(now + Duration::days(8)) });
-    let scope = super::super::space_scope(&desk.space, "agenda-reel");
+    let scope = super::super::agent_turn::space_scope(&desk.space, "agenda-reel");
     let (output, _) = crate::agents::agent_scripts::run(&desk.state, &desk.space, "agenda/scripts/agenda.ts", scope, input).await;
     let events = read_events(&output.expect("la source a échoué")).expect("réponse illisible");
     println!("{} rendez-vous lus", events.len());
@@ -673,7 +678,7 @@ async fn a_real_calendar_in_real_time() {
     let started = std::time::Instant::now();
     let mut told = 0;
     while started.elapsed() < Wait::from_secs(seconds) {
-        super::super::tick(&desk.state, chrono::Local::now().naive_local());
+        super::super::clock::tick(&desk.state, chrono::Local::now().naive_local());
         tokio::time::sleep(Wait::from_secs(5)).await;
         let lines: Vec<String> = [("une fois", &single), ("avant", &before), ("change", &changes)]
             .iter()

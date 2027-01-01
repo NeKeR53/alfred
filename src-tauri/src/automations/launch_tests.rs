@@ -1,5 +1,11 @@
 //! A-36 : le script décide, et `launch` fait partir l’agent. Les anciennes formes se lisent mais ne partent plus.
 
+use crate::kernel::state::AppState;
+use crate::kernel::space::Space;
+use crate::automations::commands::from_args;
+use crate::automations::adapters::store::lock_db;
+use crate::automations::adapters::store::store;
+use crate::automations::clock::tick;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

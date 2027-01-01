@@ -1,10 +1,37 @@
 //! Les commandes de la page et des agents.
 
-use super::*;
+use super::definition::{stop_reason, legacy_reason};
+use chrono::{Local, NaiveDateTime, Utc};
+use crate::accounts::api::Subject;
+use crate::agents::api::Runs;
+use crate::kernel::error::{AppError, AppResult, arg, opt_arg};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use super::adapters::store::{delete_automation, generate_secret, load, load_all, lock_db, slug, store};
+use super::agent_turn::agent_scope;
+use super::check::{check, page_problem};
+use super::context::mixed_text;
+use super::cron::Cron;
+use super::definition::{Action, Automation, MAX_AGENT_MINUTES, Step, Supervision, TIME_PASSED, Trigger, empty_object, existing};
+use super::execution::{refuse, run};
+use super::incoming::url_of;
+use super::journal::log_line;
+use super::origin::Origin;
+use super::slot::{is_running, passage, stop_passage};
+use super::launch;
+use super::listening;
+use super::timed;
+use super::owners;
+use super::reports;
+use super::unseen;
+use super::instant;
+use super::adapters::files;
 
 /// État lisible : `active`, `paused`, `invalid`.
 pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
-    let stopped = launch::stop_reason(automation).map(str::to_string);
+    let stopped = stop_reason(automation).map(str::to_string);
     let problem = stopped.or_else(|| check(state.port::<dyn Runs>().as_ref(), space, automation).err().map(|error| error.message)).or_else(|| page_problem(state, space, automation));
     let status = if automation.done_at.is_some() {
         "done"
@@ -27,7 +54,7 @@ pub(super) fn script_file(kept: &dyn Runs, space: &Space, automation: &Automatio
     Some(space.function_file(module, name).to_string_lossy().to_string())
 }
 
-pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime, owners: &supervision::Owners) -> Value {
+pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime, owners: &owners::Owners) -> Value {
     let key = space.key();
     let (status, problem) = status_of(state, space, automation);
     let listening = state.listening.of(&key, &automation.id);
@@ -41,7 +68,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         _ => None,
     };
     let ahead = ahead_of(state, &key, automation, status);
-    let next = next.or_else(|| ahead.next.map(timed::iso));
+    let next = next.or_else(|| ahead.next.map(instant::iso));
     json!({
         "id": automation.id,
         "name": automation.name,
@@ -54,7 +81,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "createdBy": automation.created_by,
         "createdAt": automation.created_at,
         // Illisible, ou d’une ancienne forme (A-36) : elle ne part plus, par aucun déclencheur.
-        "stopped": launch::stop_reason(automation).is_some(),
+        "stopped": stop_reason(automation).is_some(),
         "running": working,
         // En continu (A-35) : depuis quand l’écoute marche ; rien si elle est en pause ou en panne.
         "listeningSince": listening.flatten(),
@@ -72,7 +99,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "scriptFile": script_file(state.port::<dyn Runs>().as_ref(), space, automation),
         "url": (automation.trigger == Trigger::Webhook).then(|| url_of(state, &automation.id)).flatten(),
         // A-27 : le responsable en vigueur (donné, sinon l’agent lancé, sinon Alfred), et celui choisi s’il l’est.
-        "owner": supervision::owner_of(automation, owners),
+        "owner": owners::owner_of(automation, owners),
         "ownerSet": automation.owner,
         "supervision": automation.supervision,
         "unseenFailure": automation.unseen_failure,
@@ -251,7 +278,7 @@ pub(super) fn timing(automation: &mut Automation, previous: Option<&Automation>,
     automation.trigger.settle(kept, space, caller)?;
     let fresh = previous.is_none_or(|previous| previous.trigger != automation.trigger);
     if let Trigger::Once { at, .. } = &automation.trigger {
-        if fresh && timed::parse_instant(at).is_some_and(|at| at <= Utc::now()) {
+        if fresh && instant::parse_instant(at).is_some_and(|at| at <= Utc::now()) {
             return Err(AppError::new(TIME_PASSED));
         }
     }
@@ -265,16 +292,16 @@ pub(super) fn timing(automation: &mut Automation, previous: Option<&Automation>,
 /// « Reprendre » un « une fois » dont l’heure est passée ne le lance pas.
 pub(super) fn resumable(automation: &Automation) -> AppResult<()> {
     match &automation.trigger {
-        Trigger::Once { at, .. } if timed::parse_instant(at).is_some_and(|at| at <= Utc::now()) => Err(AppError::new(TIME_PASSED)),
+        Trigger::Once { at, .. } if instant::parse_instant(at).is_some_and(|at| at <= Utc::now()) => Err(AppError::new(TIME_PASSED)),
         _ => Ok(()),
     }
 }
 
 /// Conversion d’une ancienne forme (A-36) : son responsable reste, même s’il se déduisait de l’agent qu’elle lançait.
-pub(super) fn keep_owner(args: &Value, previous: Option<&Automation>, automation: &mut Automation, owners: &supervision::Owners) {
-    let Some(previous) = previous.filter(|previous| launch::legacy_reason(previous).is_some()) else { return };
+pub(super) fn keep_owner(args: &Value, previous: Option<&Automation>, automation: &mut Automation, owners: &owners::Owners) {
+    let Some(previous) = previous.filter(|previous| legacy_reason(previous).is_some()) else { return };
     if args.get("owner").is_none_or(Value::is_null) && previous.owner.is_none() {
-        automation.owner = Some(supervision::owner_of(previous, owners));
+        automation.owner = Some(owners::owner_of(previous, owners));
     }
 }
 
@@ -283,7 +310,7 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     let kept = state.port::<dyn Runs>();
     let space = state.space()?;
     let key = space.key();
-    let owners = supervision::trigger_owners(state);
+    let owners = owners::trigger_owners(state);
     let db = lock_db(state)?;
     let previous = match opt_arg::<String>(args, "id")? {
         Some(id) => load(&db, &key, &id)?,
@@ -322,7 +349,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let kept = state.port::<dyn Runs>();
     let space = state.space()?;
     let key = space.key();
-    let owners = supervision::trigger_owners(state);
+    let owners = owners::trigger_owners(state);
     let db = lock_db(state)?;
     let id: Option<String> = opt_arg(args, "id")?;
     let previous = match &id {
@@ -426,14 +453,14 @@ pub fn agent_list_of(state: &AppState, conversation: &str, args: &Value) -> AppR
 pub fn agent_list(state: &AppState) -> AppResult<Value> {
     let space = state.space()?;
     let key = space.key();
-    let owners = supervision::trigger_owners(state);
+    let owners = owners::trigger_owners(state);
     let all = load_all(&*lock_db(state)?, &key)?;
     Ok(Value::Array(
         all.iter()
             .map(|automation| {
                 let (status, problem) = status_of(state, &space, automation);
                 let ahead = ahead_of(state, &key, automation, status);
-                let hint = launch::legacy_reason(automation).map(|_| {
+                let hint = legacy_reason(automation).map(|_| {
                     format!("À convertir par `create_automation` avec `id` « {} » : action `script` (ou `steps` de fonctions). La consigne et l’agent de `action` passent dans `launch` : {}. Ne redonne ni `trigger`, ni `name`, ni `supervision` : ils restent. `scripts/x.ts` désigne ton carnet ; le script d’un autre agent : `<agent>/scripts/x.ts`.", automation.id, launch::FORM)
                 });
                 json!({
@@ -446,7 +473,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "hint": hint,
                     "createdBy": automation.created_by,
                     "listeningSince": state.listening.of(&key, &automation.id).flatten(),
-                    "nextRunAt": ahead.next.map(timed::iso).or_else(|| match &automation.trigger {
+                    "nextRunAt": ahead.next.map(instant::iso).or_else(|| match &automation.trigger {
                         Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(crate::kernel::clock::to_iso),
                         _ => None,
                     }),
@@ -458,7 +485,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "lastStatus": automation.last_status,
                     "lastError": automation.last_error,
                     "lastConversation": automation.last_conversation,
-                    "owner": supervision::owner_of(automation, &owners),
+                    "owner": owners::owner_of(automation, &owners),
                     "supervision": automation.supervision,
                 })
             })
@@ -479,7 +506,7 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
         }
         let names: Vec<String> = load_all(&db, &key)?
             .into_iter()
-            .filter(|automation| automation.enabled && launch::legacy_reason(automation).is_some())
+            .filter(|automation| automation.enabled && legacy_reason(automation).is_some())
             .map(|automation| automation.name)
             .collect();
         if names.is_empty() {
@@ -605,7 +632,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 "automations.list" => {
                     let now = Local::now().naive_local();
                     let items: Vec<Value> = crate::kernel::blocking::run(|| -> AppResult<Vec<Value>> {
-                        let owners = supervision::trigger_owners(&state);
+                        let owners = owners::trigger_owners(&state);
                         let all = load_all(&*lock_db(&state)?, &key)?;
                         Ok(all.iter().map(|a| describe(&state, &space, a, now, &owners)).collect())
                     })?;
@@ -629,7 +656,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     store(&db, &key, &automation)?;
                     // En pause, rien ne reste en attente ; reprise, l’agenda repart de maintenant.
                     if resumed || !enabled {
-                        let armed = automation.armed_at.as_deref().and_then(timed::parse_instant).filter(|_| !enabled);
+                        let armed = automation.armed_at.as_deref().and_then(instant::parse_instant).filter(|_| !enabled);
                         timed::arm(&db, &key, &automation.id, armed.unwrap_or_else(Utc::now), false)?;
                     }
                     drop(db);
@@ -686,8 +713,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     Ok(json!({ "secret": secret }))
                 }),
                 "automations.stoppedNotice" => crate::kernel::blocking::run(|| stopped_notice(&state)),
-                "automations.report" => crate::kernel::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
-                "automations.seen" => crate::kernel::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
+                "automations.report" => crate::kernel::blocking::run(|| reports::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
+                "automations.seen" => crate::kernel::blocking::run(|| unseen::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
                 "automations.newScript" => new_script(&state, args).await,
                 "automations.agentScope" => agent_scope(&state, &space, args),
                 "frame.automations.trigger" => trigger_from_script(&state, args).await,

@@ -1,8 +1,26 @@
 //! L’appel HTTP local qui déclenche une automatisation : ce qu’il faut pour le prouver, et ce qu’on lui répond.
 
+use crate::kernel::space::valid_id;
+use super::execution::run;
+use super::execution::refuse;
+use super::adapters::store::lock_db;
+use super::adapters::store::load;
+use super::slot::is_running;
+use serde_json::Value;
+use super::definition::Trigger;
+use super::origin::Origin;
+use std::sync::Arc;
+use serde_json::json;
+use super::definition::stop_reason;
+use crate::kernel::state::AppState;
+use std::time::Duration;
 use axum::http::StatusCode;
 
-use super::*;
+/// Taille maximale du corps d’un appel HTTP.
+pub(super) const BODY_LIMIT: usize = 2 * 1024 * 1024;
+
+/// Au-delà, l’appelant HTTP reçoit 202 et la fonction continue (comme les webhooks des modules).
+pub(super) const SYNC_WAIT: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(25) };
 
 /// Un appel reçu, en données simples.
 pub(super) struct Call {
@@ -40,7 +58,7 @@ pub(super) async fn receive(state: Arc<AppState>, id: &str, call: Call) -> (Stat
         let _ = refuse(&state, id, &Origin::Http, crate::kernel::i18n::fr("preuve du secret absente ou invalide"));
         return (StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
-    if let Some(reason) = launch::stop_reason(&automation) {
+    if let Some(reason) = stop_reason(&automation) {
         let _ = refuse(&state, id, &Origin::Http, reason.trim_end_matches('.'));
         return (StatusCode::FORBIDDEN, json!({ "error": reason }));
     }

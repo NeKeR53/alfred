@@ -1,8 +1,19 @@
 //! Les automatisations d’un agent qu’on retire (AP-165) : celles qui dépendent de lui, leur passage au repreneur ou leur
 //! mise en pause, et leur retour s’il est restauré. Jamais supprimées.
 
-use super::api::{Dependency, Moved};
-use super::*;
+use super::api::Moved;
+use super::api::Dependency;
+use crate::agents::api::Runs;
+use crate::kernel::error::AppResult;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::sync::Arc;
+use super::adapters::store::{load, load_all, lock_db, store};
+use super::definition::{Action, Automation, Trigger};
+use super::slot::{passage, stop_passage};
+use super::owners;
 
 fn row(automation: &Automation) -> Value {
     json!({ "enabled": automation.enabled, "owner": automation.owner, "action": automation.action, "trigger": automation.trigger })
@@ -27,14 +38,14 @@ fn launches(code: &str, agent: &str) -> bool {
 
 /// Automatisations de l’espace qui dépendent de `agent` ; `card` : celles que nomme sa fiche.
 pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String]) -> AppResult<Vec<Dependency>> {
-    let owners = supervision::trigger_owners(state);
+    let owners = owners::trigger_owners(state);
     let all = load_all(&*lock_db(state)?, &space.key())?;
     let script = format!("{agent}/scripts/");
     Ok(all
         .into_iter()
         .filter_map(|automation| {
             let mut because = Vec::new();
-            if supervision::owner_of(&automation, &owners) == agent {
+            if owners::owner_of(&automation, &owners) == agent {
                 because.push("owner");
             }
             let source = match &automation.trigger {

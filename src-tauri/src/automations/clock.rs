@@ -1,12 +1,25 @@
 //! L’horloge des plannings et les déclencheurs d’état.
 
-use super::*;
-
-/// Minute du dernier départ du planning, par automatisation : une minute ne part qu’une fois.
-pub(super) fn fired() -> &'static Mutex<HashMap<String, NaiveDateTime>> {
-    static FIRED: OnceLock<Mutex<HashMap<String, NaiveDateTime>>> = OnceLock::new();
-    FIRED.get_or_init(|| Mutex::new(HashMap::new()))
-}
+#[cfg(test)]
+use std::time::Duration;
+#[cfg(test)]
+use crate::automations::instant;
+use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, OnceLock};
+use super::adapters::store::{load_all, lock_db};
+use super::cron::{Cron, WAKE_EVERY, minute_of, to_local};
+use super::definition::{Automation, Trigger};
+use super::execution::run;
+use super::origin::Origin;
+use super::slot::{fired, is_running};
+use super::listening;
+use super::timed;
+use super::supervision;
+use super::catch_up;
+use super::net;
 
 /// Vrai quand la panne est neuve : une base qui reste illisible ne se note pas à chaque seconde. Une lecture réussie
 /// la referme.
@@ -37,7 +50,7 @@ pub(super) fn listed(state: &AppState, space: &str) -> Option<Vec<Automation>> {
 /// `tick_at` à une heure locale : l’horloge des essais.
 #[cfg(test)]
 pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
-    let instant = timed::instant_in(&Local, now).unwrap_or_else(Utc::now);
+    let instant = instant::instant_in(&Local, now).unwrap_or_else(Utc::now);
     tick_at(state, now, instant)
 }
 
