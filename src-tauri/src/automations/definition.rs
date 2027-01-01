@@ -1,6 +1,16 @@
 //! Ce qu’est une automatisation : déclencheur, action, étapes, supervision.
 
-use super::*;
+use crate::agents::api::Runs;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use super::adapters::store::load;
+use super::cron::Cron;
+use super::instant;
+use super::calendar;
+use super::adapters::files;
 
 /// Ce qui lance l’automatisation. L’exécution manuelle (« Exécuter maintenant ») vaut pour toutes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,7 +42,7 @@ pub enum Trigger {
         late_minutes: Option<u32>,
     },
     /// Selon l’agenda (A-38).
-    Calendar(timed::Calendar),
+    Calendar(calendar::Calendar),
     /// Ce que la base garde ne se lit pas : rien ne part, et la colonne reste telle quelle (`store`).
     #[serde(skip_deserializing)]
     Unreadable,
@@ -45,7 +55,7 @@ impl Trigger {
                 Cron::parse(cron)?;
             }
             Self::Once { at, .. } => {
-                timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?;
+                instant::parse_instant(at).ok_or_else(|| unreadable_time(at))?;
             }
             Self::Calendar(calendar) => calendar.check()?,
             _ => {}
@@ -62,7 +72,7 @@ impl Trigger {
     /// Écrit la forme rangée : l’instant exact d’un « une fois », la source en toutes lettres.
     pub(super) fn settle(&mut self, kept: &dyn Runs, space: &Space, caller: Option<&str>) -> AppResult<()> {
         match self {
-            Self::Once { at, .. } => *at = timed::iso(timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?),
+            Self::Once { at, .. } => *at = instant::iso(instant::parse_instant(at).ok_or_else(|| unreadable_time(at))?),
             Self::Calendar(calendar) => {
                 if let Some(caller) = caller {
                     calendar.source = kept.qualify_script(space, caller, &calendar.source);
@@ -511,8 +521,30 @@ impl Automation {
     /// Peut-elle partir d’elle-même ? Active, et pas d’une ancienne forme (A-36). Créée, elle l’est : aucune
     /// validation ne l’attend (2026-12-22).
     pub(super) fn is_active(&self) -> bool {
-        self.enabled && self.done_at.is_none() && launch::stop_reason(self).is_none()
+        self.enabled && self.done_at.is_none() && stop_reason(self).is_none()
     }
+}
+
+/// Une ancienne forme lance un agent d’elle-même (action « agent », ou étape agent). Elle se lit, avec sa consigne,
+/// mais elle ne part plus, par aucun déclencheur (A-36). La raison, sinon rien.
+pub fn legacy_reason(automation: &Automation) -> Option<&'static str> {
+    let direct = match &automation.action {
+        Action::Agent { .. } => true,
+        Action::Steps { steps } => steps.iter().any(|step| step.agent.is_some()),
+        Action::Script { .. } | Action::Unreadable => false,
+    };
+    direct.then_some("Elle lance un agent directement. Elle doit passer par un script.")
+}
+
+/// Pourquoi elle ne part plus, par aucun déclencheur : illisible, ou d’une ancienne forme. La raison, sinon rien.
+pub fn stop_reason(automation: &Automation) -> Option<&'static str> {
+    if automation.action == Action::Unreadable {
+        return Some(crate::kernel::i18n::fr("Action illisible : enregistrez-en une nouvelle."));
+    }
+    if automation.trigger == Trigger::Unreadable {
+        return Some(crate::kernel::i18n::fr("Déclencheur illisible : enregistrez-en un nouveau."));
+    }
+    legacy_reason(automation)
 }
 
 pub(super) fn existing(db: &crate::kernel::Base, space: &str, id: &str) -> AppResult<Automation> {

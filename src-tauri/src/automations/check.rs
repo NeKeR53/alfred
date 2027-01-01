@@ -1,6 +1,14 @@
 //! La vérification d’une automatisation avant son enregistrement.
 
-use super::*;
+use super::definition::stop_reason;
+use crate::agents::api::Runs;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::{Space, valid_id};
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use std::collections::HashSet;
+use super::context::{references, EVENT_KEY, is_reference, parse_condition, parse_reference};
+use super::definition::{Action, Automation, CAPABILITIES, MAX_ASK_MINUTES, StepAsk, Trigger};
 
 /// Ce qui empêche la fonction de partir, ou `None`.
 pub(super) fn function_problem(kept: &dyn Runs, space: &Space, reference: &str) -> Option<String> {
@@ -128,7 +136,7 @@ pub(super) fn check(kept: &dyn Runs, space: &Space, automation: &Automation) -> 
         }
         Action::Agent { .. } | Action::Unreadable => {}
     }
-    if let Some(reason) = launch::stop_reason(automation) {
+    if let Some(reason) = stop_reason(automation) {
         return Err(AppError::new(reason));
     }
     if let Some(owner) = &automation.owner {
@@ -186,31 +194,6 @@ pub(super) fn check_ask(ask: &StepAsk) -> AppResult<()> {
     }
     if !(1..=MAX_ASK_MINUTES).contains(&ask.max_minutes) {
         return Err(AppError::new(format!("L’attente de la réponse va de 1 à {MAX_ASK_MINUTES} minutes.")));
-    }
-    Ok(())
-}
-
-/// Consigne, durée, conversation et page d’un agent (action agentique ou étape agent).
-pub(super) fn check_agent(instruction: &str, max_minutes: u32, conversation: Option<&str>, page: Option<&AgentPage>) -> AppResult<()> {
-    if let Some(page) = page {
-        if page.document.as_ref().is_some_and(|document| document.id.is_empty() || document.id.chars().count() > 200) {
-            return Err(AppError::new("Document invalide : son identifiant va de 1 à 200 caractères."));
-        }
-        if page.document.is_some() && conversation.is_some() {
-            return Err(AppError::new("Un document se choisit pour une conversation neuve : la conversation existante a déjà le sien."));
-        }
-    }
-    if conversation.is_some_and(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) {
-        return Err(AppError::new("Conversation invalide : choisissez-en une dans la liste."));
-    }
-    if instruction.trim().is_empty() {
-        return Err(AppError::new("Donnez sa consigne à l’agent."));
-    }
-    if instruction.chars().count() > 8000 {
-        return Err(AppError::new("La consigne dépasse 8 000 caractères."));
-    }
-    if !(1..=MAX_AGENT_MINUTES).contains(&max_minutes) {
-        return Err(AppError::new(format!("La durée maximale va de 1 à {MAX_AGENT_MINUTES} minutes.")));
     }
     Ok(())
 }

@@ -1,6 +1,8 @@
 //! Le calcul des horaires : planning cron à cinq champs, en heure locale.
 
-use super::*;
+use chrono::{DateTime, Local, NaiveDateTime, Timelike};
+use crate::kernel::error::{AppError, AppResult};
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cron {
@@ -145,3 +147,6 @@ pub(super) fn minute_of(at: NaiveDateTime) -> NaiveDateTime {
 pub(super) fn to_local(iso: &str) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(iso).ok().map(|date| date.with_timezone(&Local).naive_local())
 }
+
+/// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
+pub(super) const WAKE_EVERY: Duration = Duration::from_secs(15);

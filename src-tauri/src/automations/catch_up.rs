@@ -5,13 +5,19 @@
 //! tours : la dernière prévue est retenue en base (`missed_at`). Elle part après `STEADY` d’éveil sans coupure : un
 //! réveil d’entretien de macOS (10 à 60 s, souvent sans réseau) ne lance rien.
 
+use super::adapters::store::{claim_missed, drop_missed, held_missed, hold_missed, load_all, lock_db};
+use super::cron::{Cron, WAKE_EVERY};
+use super::definition::{Automation, Trigger, existing};
+use super::execution::run_held;
+use super::origin::Origin;
+use super::slot::Slot;
+use super::instant;
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Duration as Span, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
 use serde_json::{json, Value};
 
-use super::{claim_missed, drop_missed, existing, held_missed, hold_missed, load_all, lock_db, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
@@ -104,11 +110,11 @@ fn hold<Z: TimeZone>(state: &AppState, key: &str, from: DateTime<Utc>, to: DateT
         let Ok(cron) = Cron::parse(cron) else { continue };
         let Some(missed) = latest_missed(&cron, from, to, zone) else { continue };
         // Prévue avant sa création ou sa reprise : elle ne la concerne pas.
-        let armed = automation.armed_at.as_deref().and_then(super::timed::parse_instant);
+        let armed = automation.armed_at.as_deref().and_then(instant::parse_instant);
         if armed.is_some_and(|armed| missed < whole_minute(armed)) {
             continue;
         }
-        hold_missed(&db, key, &automation.id, &super::timed::iso(missed))?;
+        hold_missed(&db, key, &automation.id, &instant::iso(missed))?;
     }
     Ok(())
 }
@@ -121,7 +127,7 @@ fn obsolete<Z: TimeZone>(automation: &Automation, missed: DateTime<Utc>, now: Da
         return true;
     }
     // Déjà tournée depuis, à la main comprise ; ou partie à la même heure locale, avant un retour à l’heure d’hiver.
-    let ran = automation.last_run_at.as_deref().and_then(super::timed::parse_instant).is_some_and(|last| {
+    let ran = automation.last_run_at.as_deref().and_then(instant::parse_instant).is_some_and(|last| {
         last >= missed || automation.last_trigger.as_deref() == Some("planning") && local_in(zone, whole_minute(last)) == local_in(zone, missed)
     });
     let soon = (0..=NEAR_MINUTES).any(|ahead| cron.matches(local_in(zone, whole_minute(now) + Span::minutes(ahead))));
@@ -140,7 +146,7 @@ where
     };
     let mut launched = Vec::new();
     for (automation, held) in held {
-        let missed = super::timed::parse_instant(&held).filter(|missed| !obsolete(&automation, *missed, now, zone));
+        let missed = instant::parse_instant(&held).filter(|missed| !obsolete(&automation, *missed, now, zone));
         let Some(missed) = missed else {
             drop_missed(&*lock_db(state)?, key, &automation.id, &held)?;
             continue;
@@ -157,7 +163,7 @@ where
         let event: Value = json!({ "missed": zone.from_utc_datetime(&missed.naive_utc()).to_rfc3339_opts(SecondsFormat::Secs, false) });
         let (state, key) = (state.clone(), key.to_string());
         crate::kernel::blocking::spawn(async move {
-            let _ = super::run_held(&state, &key, &automation, origin, Some(event), slot, None).await;
+            let _ = run_held(&state, &key, &automation, origin, Some(event), slot, None).await;
         });
     }
     Ok(launched)
@@ -165,18 +171,6 @@ where
 
 fn today<Z: TimeZone>(zone: &Z, now: DateTime<Utc>) -> NaiveDate {
     local_in(zone, now).date()
-}
-
-/// Le déclencheur d’un rattrapage, tel qu’il se lit : « rattrapage de 7 h 30 », avec le jour s’il n’est pas d’aujourd’hui.
-pub(super) fn label(missed: NaiveDateTime, today: NaiveDate) -> String {
-    use chrono::Datelike;
-    let (hour, minute) = (missed.hour(), format!("{:02}", missed.minute()));
-    if missed.date() == today {
-        crate::kernel::i18n::fr(format!("rattrapage de {hour} h {minute}"))
-    } else {
-        let (day, month) = (format!("{:02}", missed.day()), format!("{:02}", missed.month()));
-        crate::kernel::i18n::fr(format!("rattrapage du {day}/{month} à {hour} h {minute}"))
-    }
 }
 
 #[cfg(test)]

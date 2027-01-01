@@ -3,340 +3,34 @@
 //! son réveil sur exception ; sa revue régulière, qui applique sa correction ; les alertes de
 //! l’utilisateur. Les passages d’agent passent par le chemin de l’étape agent (`run_agent`), avec ses limites (A-15).
 
+use chrono::{NaiveDateTime, Timelike, Utc};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use super::adapters::store::{has_unseen_failure, lock_db, set_last_review, set_unseen_failure};
+use super::agent_turn::run_agent;
+use super::context::{holds, parse_condition};
+use super::cron::{minute_of, to_local};
+use super::definition::{Action, AgentRun, Automation, Purpose, Review};
+use super::journal::{kept_output, log_line};
+use super::owners::{owner_name, owner_of, trigger_owners};
+use super::reports::Report;
+use super::slot::{Slot, fired};
+use super::trace::Trace;
+use super::stuck;
 use chrono::Datelike;
-
-use super::*;
-use super::api::Responsible;
 
 use super::adapters::supervision_store::*;
 
-/// Comptes rendus gardés par automatisation.
-const REPORTS_KEPT: i64 = 200;
-/// Sortie d’une étape gardée dans un compte rendu, en caractères.
-const STEP_OUTPUT_KEPT: usize = 600;
 /// Heure des revues (A-29), en heure locale : chaque jour, ou chaque lundi.
 const REVIEW_AT: (u32, u32) = (8, 30);
 /// Durée d’un tour d’exception ou de revue, en minutes.
 const SUPERVISION_MINUTES: u32 = 15;
 /// Comptes rendus confiés à une revue, au plus.
 const REVIEW_REPORTS: i64 = 50;
-/// Champs d’une sortie de fonction qui disent ce qu’elle a créé (A-28) : un lien, une clé, un numéro.
-const CREATED_LINKS: [&str; 5] = ["url", "link", "href", "webUrl", "htmlUrl"];
-const CREATED_KEYS: [&str; 4] = ["key", "number", "ticket", "id"];
-
-// ---------------------------------------------------------------------------------------------------------------
-// Agent responsable (A-27)
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Ce qui décide du responsable en vigueur : les fiches valides et les automatisations qu’elles prennent pour
-/// déclencheurs (AP-6).
-#[derive(Debug, Default)]
-pub struct Owners {
-    triggers: HashMap<String, String>,
-    known: HashSet<String>,
-}
-
-impl Owners {
-    fn from_roster(roster: &[crate::agents::api::Agent]) -> Self {
-        let readable = roster.iter().filter(|agent| agent.error.is_none());
-        Self::from_sheets(&readable.map(|agent| Responsible { id: agent.definition.id.clone(), built_in: agent.built_in, triggers: agent.definition.triggers.clone() }).collect::<Vec<_>>())
-    }
-
-    fn from_sheets(agents: &[Responsible]) -> Self {
-        let mut owners = Self::default();
-        for agent in agents {
-            owners.known.insert(agent.id.clone());
-            if agent.built_in {
-                continue;
-            }
-            for trigger in &agent.triggers {
-                owners.triggers.entry(trigger.clone()).or_insert_with(|| agent.id.clone());
-            }
-        }
-        owners
-    }
-}
-
-/// Fiches de l’espace, lues sans tenir la base des automatisations (les fiches la prennent aussi).
-pub fn trigger_owners(state: &AppState) -> Owners {
-    state.port::<dyn crate::agents::api::Roster>().all(state).map(|roster| Owners::from_roster(&roster)).unwrap_or_default()
-}
-
-/// Responsable en vigueur : celui choisi, sinon (ancienne forme) l’agent que nommait son étape, sinon l’agent dont elle
-/// lance un script gardé (AP-97), sinon la fiche qui la nomme, sinon Alfred. Un agent qui n’existe plus rend la main à
-/// Alfred. L’agent qu’un script lance (A-36) se lit dans le compte rendu : il n’est connu qu’au passage.
-pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
-    let launched = automation.action.legacy_agent();
-    let chosen = automation
-        .owner
-        .as_deref()
-        .or(launched)
-        // A-38 : une automatisation d’agenda va à l’agent de sa source.
-        .or_else(|| automation.trigger.source_agent())
-        .map(str::to_string)
-        .or_else(|| automation.action.script_agent().map(str::to_string))
-        .or_else(|| owners.triggers.get(&automation.id).cloned());
-    match chosen {
-        Some(owner) if owners.known.contains(&owner) => owner,
-        _ => crate::agents::api::ALFRED.to_string(),
-    }
-}
-
-pub(super) fn owner_name(state: &AppState, owner: &str) -> String {
-    state.port::<dyn crate::agents::api::Roster>().find(state, owner).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| owner.to_string())
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Comptes rendus (A-28)
-// ---------------------------------------------------------------------------------------------------------------
-
-/// Compte rendu d’un passage, rangé chez son responsable.
-#[derive(Debug, Clone)]
-pub struct Report {
-    pub id: i64,
-    owner: String,
-    value: Value,
-}
-
-fn short(value: &Value) -> Value {
-    let text = value.to_string();
-    if text.chars().count() <= STEP_OUTPUT_KEPT {
-        value.clone()
-    } else {
-        json!({ "truncated": true, "preview": text.chars().take(STEP_OUTPUT_KEPT).collect::<String>() })
-    }
-}
-
-/// Décisions d’une étape `ai.decide` : sa réponse et sa certitude.
-fn decisions(steps: &[Value]) -> Vec<Value> {
-    steps
-        .iter()
-        .filter(|step| step["status"] == "ok")
-        .filter_map(|step| {
-            let output = step["output"].as_object()?;
-            let answer = output.get("answer")?;
-            let sure = output.get("confidence").or_else(|| output.get("probability"))?;
-            Some(json!({
-                "step": step["step"],
-                "label": step["label"],
-                "answer": answer,
-                "confidence": output.get("confidence"),
-                "probability": output.get("probability"),
-                "certainty": sure,
-            }))
-        })
-        .collect()
-}
-
-/// Ce que les fonctions ont créé, d’après leur sortie : un lien, une clé ou un numéro (heuristique, A-28).
-fn created(steps: &[Value]) -> Vec<Value> {
-    let mut found = Vec::new();
-    for step in steps.iter().filter(|step| step["status"] == "ok" && step["label"].as_str().is_some_and(|label| label.contains('/'))) {
-        let Some(output) = step["output"].as_object() else { continue };
-        let link = CREATED_LINKS.iter().find_map(|key| output.get(*key).and_then(Value::as_str).filter(|url| url.starts_with("http")));
-        let key = CREATED_KEYS.iter().find_map(|key| match output.get(*key) {
-            Some(Value::String(text)) if !text.is_empty() && text.chars().count() <= 80 => Some(json!(text)),
-            Some(Value::Number(number)) => Some(json!(number)),
-            _ => None,
-        });
-        if link.is_some() || key.is_some() {
-            found.push(json!({ "step": step["step"], "label": step["label"], "key": key, "url": link }));
-        }
-        if found.len() >= 10 {
-            break;
-        }
-    }
-    found
-}
-
-/// Le compte rendu en quelques lignes, pour l’agent et pour la conversation que « Reprendre avec » ouvre.
-fn text_of(report: &Value) -> String {
-    let mut lines = Vec::new();
-    let name = report["name"].as_str().unwrap_or_default();
-    let trigger = report["trigger"].as_str().unwrap_or_default();
-    let outcome = match report["status"].as_str() {
-        Some("error") => format!("échec : {}", report["error"].as_str().unwrap_or_default()),
-        Some("stopped") => "arrêté par l’utilisateur".to_string(),
-        Some("unanswered") => "arrêté, la question à l’utilisateur est restée sans réponse".to_string(),
-        _ => "réussi".to_string(),
-    };
-    lines.push(format!("Passage de l’automatisation « {name} » ({}), le {} : {outcome}.", report["automation"].as_str().unwrap_or_default(), report["at"].as_str().unwrap_or_default()));
-    lines.push(format!("Déclencheur : {trigger}."));
-    if let Some(said) = report["agent"].as_str() {
-        lines.push(said.to_string());
-    }
-    for step in report["steps"].as_array().into_iter().flatten() {
-        let label = step["label"].as_str().unwrap_or_default();
-        let n = &step["step"];
-        let line = match step["status"].as_str() {
-            Some("skipped") => format!("Étape {n} ({label}) : passée, {}.", step["why"].as_str().unwrap_or_default()),
-            Some("error") => format!("Étape {n} ({label}) : échec, {}.", step["error"].as_str().unwrap_or_default()),
-            Some("unanswered") => format!("Étape {n} ({label}) : sans réponse."),
-            _ => format!("Étape {n} ({label}) : réussie, sortie {}.", step["output"]),
-        };
-        lines.push(line);
-        if let Some(stopped) = step["stopped"].as_str() {
-            lines.push(format!("Arrêt après l’étape {n} : {stopped}."));
-        }
-    }
-    for decision in report["decisions"].as_array().into_iter().flatten() {
-        lines.push(format!("Décision de l’étape {} : {} (certitude {}).", decision["step"], decision["answer"], decision["certainty"]));
-    }
-    for item in report["created"].as_array().into_iter().flatten() {
-        let what = [item["key"].as_str().map(str::to_string).or_else(|| item["key"].as_i64().map(|n| n.to_string())), item["url"].as_str().map(str::to_string)]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .join(" ");
-        lines.push(format!("Créé par l’étape {} : {what}.", item["step"]));
-    }
-    if let Some(output) = report.get("output").filter(|output| !output.is_null()) {
-        lines.push(format!("Sortie : {output}."));
-    }
-    if let Some(conversation) = report["conversation"].as_str() {
-        lines.push(format!("Conversation de l’agent : {conversation}."));
-    }
-    lines.join("\n")
-}
-
-/// Range le compte rendu du passage chez son responsable. Aucun tour d’agent ne part (A-28).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn report(
-    state: &AppState,
-    space: &Space,
-    automation: &Automation,
-    trigger: &str,
-    result: &AppResult<Value>,
-    trace: &Trace,
-    conversation: Option<&str>,
-    duration: Option<u64>,
-) -> Option<Report> {
-    let owner = owner_of(automation, &trigger_owners(state));
-    let steps: Vec<Value> = trace
-        .steps
-        .iter()
-        .map(|step| {
-            let mut step = step.clone();
-            if let Some(output) = step.get("output").cloned() {
-                step["output"] = short(&output);
-            }
-            step
-        })
-        .collect();
-    let status = match result {
-        Err(_) => "error",
-        Ok(_) if trace.stopped => "stopped",
-        Ok(_) if trace.unanswered => "unanswered",
-        Ok(_) => "ok",
-    };
-    let mut value = json!({
-        "automation": automation.id,
-        "name": automation.name,
-        "owner": owner,
-        "at": crate::kernel::app_db::now(),
-        "trigger": trigger,
-        "status": status,
-        "durationMs": duration,
-        "steps": steps,
-        "decisions": decisions(&trace.steps),
-        "created": created(&trace.steps),
-        "conversation": conversation,
-        "agent": trace.said,
-    });
-    match result {
-        Ok(output) if !matches!(automation.action, Action::Steps { .. }) => value["output"] = short(output),
-        Err(error) => value["error"] = json!(error.message),
-        _ => {}
-    }
-    value["text"] = json!(text_of(&value));
-    let stored = (|| -> AppResult<i64> {
-        let db = lock_db(state)?;
-        reports_table(&db)?;
-        let key = space.key();
-        let id = add_report(&db, &key, &automation.id, &owner, value["at"].as_str(), status, &value.to_string())?;
-        prune_reports(&db, &key, &automation.id, REPORTS_KEPT)?;
-        Ok(id)
-    })();
-    match stored {
-        Ok(id) => {
-            value["id"] = json!(id);
-            Some(Report { id, owner, value })
-        }
-        Err(error) => {
-            log::warn!("compte rendu de l’automatisation {} non rangé : {}", automation.id, error.message);
-            None
-        }
-    }
-}
-
-/// Outil `automation_reports` : un agent à fiche lit les comptes rendus des automatisations dont il est responsable,
-/// Alfred ceux de toutes. Rien n’est lancé.
-pub fn reports_for_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    let space = state.space()?;
-    let agent = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
-    let automation: Option<String> = opt_arg(args, "automation")?;
-    let limit = opt_arg::<i64>(args, "limit")?.unwrap_or(10).clamp(1, 50);
-    let owner = (agent != crate::agents::api::ALFRED).then_some(agent.as_str());
-    let db = lock_db(state)?;
-    let reports = read_reports(&db, &space.key(), automation.as_deref(), owner, None, limit)?;
-    Ok(json!({
-        "reports": reports.iter().map(|report| json!({
-            "id": report["id"],
-            "automation": report["automation"],
-            "at": report["at"],
-            "status": report["status"],
-            "text": report["text"],
-        })).collect::<Vec<_>>(),
-        "next": if reports.is_empty() {
-            "Aucun compte rendu : aucune automatisation dont tu es responsable n’a tourné, ou celle-ci n’existe pas (`alfred list_automations`)."
-        } else {
-            "Chaque compte rendu dit le déclencheur, les étapes, les décisions et leur certitude, et ce qui a été créé."
-        },
-    }))
-}
-
-/// Compte rendu d’un passage pour « Reprendre avec <agent> » (A-31) : le dernier, ou celui demandé. Sans compte
-/// rendu (passage d’avant A-28), un résumé du dernier passage connu.
-pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option<i64>) -> AppResult<Value> {
-    let owners = trigger_owners(state);
-    let db = lock_db(state)?;
-    let key = space.key();
-    let automation = existing(&db, &key, id)?;
-    let owner = owner_of(&automation, &owners);
-    let found = match report {
-        Some(report) => one_report(&db, &key, id, report)?,
-        None => read_reports(&db, &key, Some(id), None, None, 1)?.into_iter().next(),
-    };
-    drop(db);
-    let text = match &found {
-        Some(report) => report["text"].as_str().unwrap_or_default().to_string(),
-        None => {
-            let status = match automation.last_status.as_deref() {
-                Some("error") => format!("échec : {}", automation.last_error.as_deref().unwrap_or_default()),
-                Some("ok") => "réussi".into(),
-                Some("stopped" | "running") => "arrêté".into(),
-                Some(other) => other.to_string(),
-                None => "aucun passage".into(),
-            };
-            format!(
-                "Automatisation « {} » ({id}) : {}. Dernier passage : {}, {status}. Pas de compte rendu détaillé.",
-                automation.name,
-                automation.action.label(),
-                automation.last_run_at.as_deref().unwrap_or("jamais"),
-            )
-        }
-    };
-    Ok(json!({
-        "automation": id,
-        "name": automation.name,
-        "owner": owner,
-        "ownerName": owner_name(state, &owner),
-        "report": found.as_ref().map(|report| report["id"].clone()),
-        "at": found.as_ref().map(|report| report["at"].clone()),
-        "status": found.as_ref().map(|report| report["status"].clone()).unwrap_or_else(|| json!(automation.last_status)),
-        "text": text,
-    }))
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Après un passage : alertes (A-32) et exception confiée au responsable (A-28)
@@ -395,7 +89,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             },
         );
     };
-    if result.is_ok() && super::net::mended(state, &key, &automation.id) {
+    if result.is_ok() && stuck::mended(state, &key, &automation.id) {
         tell(crate::kernel::i18n::fr(format!("« {} » a repris", automation.name)), None, false);
         alert("recovered", None);
     }
@@ -577,97 +271,4 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
         let report = Report { id: reports[0]["id"].as_i64().unwrap_or_default(), owner, value: context };
         wake(state, automation, report, period.to_string(), Purpose::Review);
     }
-}
-
-/// Correction de la revue (outil `create_automation` dans le périmètre `automatisation:<id>:revue`) : vérifiée comme
-/// une création, puis appliquée tout de suite dans tout mode (2026-12-22, `docs/garde-fous.md`). La version d’avant
-/// reste au Journal.
-pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: &Value) -> AppResult<Value> {
-    // La raison va au Journal ; absente, elle ne retient pas la correction.
-    let reason: String = opt_arg::<String>(args, "reason")?.unwrap_or_default().trim().chars().take(300).collect();
-    let kept = state.port::<dyn Runs>();
-    let space = state.space()?;
-    let (previous, candidate) = {
-        let db = lock_db(state)?;
-        let previous = existing(&db, &space.key(), reviewed)?;
-        let mut candidate = from_args(args, Some(&previous), "agent", &[])?;
-        candidate.action.qualify_scripts(kept.as_ref(), &space, reviewer);
-        (previous, candidate)
-    };
-    if candidate.fingerprint(kept.as_ref(), &space) == previous.fingerprint(kept.as_ref(), &space) && candidate.name == previous.name && candidate.supervision == previous.supervision {
-        return Ok(json!({ "status": "unchanged", "next": "La correction ne change rien : l’automatisation garde son état." }));
-    }
-    save(state, &json!({
-        "id": reviewed,
-        "name": candidate.name,
-        "action": candidate.action,
-        "trigger": candidate.trigger,
-        "owner": candidate.owner,
-        "supervision": candidate.supervision,
-    }))?;
-    let before = json!({ "name": previous.name, "action": previous.action, "trigger": previous.trigger, "supervision": previous.supervision });
-    let title = crate::kernel::i18n::fr(format!("Correction appliquée à « {} »", previous.name));
-    log_line(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason, "before": before })));
-    state.emit(
-        "agent:notice",
-        json!({ "title": crate::kernel::i18n::tr(&title), "description": crate::kernel::i18n::tr("La version d’avant reste au Journal.") }),
-    );
-    Ok(json!({
-        "status": "applied",
-        "id": reviewed,
-        "next": "La correction est appliquée ; la version d’avant reste au Journal. Dis-le dans ton compte rendu.",
-    }))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Échecs pas encore vus (A-32)
-// ---------------------------------------------------------------------------------------------------------------
-
-pub fn unseen_failures_of(state: &AppState, agents: &[Responsible]) -> HashMap<String, usize> {
-    counted(state, &Owners::from_sheets(agents))
-}
-
-fn counted(state: &AppState, owners: &Owners) -> HashMap<String, usize> {
-    let mut counts = HashMap::new();
-    let Some(space) = state.try_space() else { return counts };
-    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space.key())) else { return counts };
-    for automation in all.iter().filter(|automation| automation.unseen_failure) {
-        *counts.entry(owner_of(automation, owners)).or_insert(0) += 1;
-    }
-    counts
-}
-
-/// L’utilisateur a vu les échecs : tous, ou ceux d’un responsable.
-pub fn seen(state: &AppState, space: &Space, owner: Option<&str>) -> AppResult<Value> {
-    let owners = trigger_owners(state);
-    let db = lock_db(state)?;
-    let key = space.key();
-    let mut cleared = 0;
-    for automation in load_all(&db, &key)?.iter().filter(|automation| automation.unseen_failure) {
-        if owner.is_some_and(|owner| owner != owner_of(automation, &owners)) {
-            continue;
-        }
-        cleared += clear_unseen_failure(&db, &key, &automation.id)?;
-    }
-    drop(db);
-    if cleared > 0 {
-        state.emit(crate::agents::api::CHANGED, Value::Null);
-        state.emit("automations:changed", Value::Null);
-    }
-    Ok(json!({ "cleared": cleared }))
-}
-
-#[cfg(all(test, unix))]
-pub(super) fn read_reports_for_test(db: &crate::kernel::Base, space: &str, automation: &str) -> Vec<Value> {
-    read_reports(db, space, Some(automation), None, None, 100).unwrap()
-}
-
-#[cfg(test)]
-pub(super) fn decisions_for_test(steps: &[Value]) -> Vec<Value> {
-    decisions(steps)
-}
-
-#[cfg(test)]
-pub(super) fn created_for_test(steps: &[Value]) -> Vec<Value> {
-    created(steps)
 }

@@ -3,9 +3,9 @@
 //! Ici : la lecture de cette réponse, la phrase écrite à chaque passage, et les anciennes formes, qui se lisent encore
 //! mais ne partent plus.
 
+use super::definition::{Action, AgentPage, Automation, MAX_AGENT_MINUTES, PageDocument, legacy_reason};
 use serde_json::{Map, Value};
 
-use super::{check_agent, Action, AgentPage, Automation, PageDocument, Trigger, MAX_AGENT_MINUTES};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::valid_id;
 
@@ -83,6 +83,36 @@ fn page(value: Option<&Value>) -> AppResult<Option<AgentPage>> {
     Ok(Some(AgentPage { reference, document }))
 }
 
+/// Le script le dit lui-même : ce passage n’a rien reçu et n’a rien fait.
+pub(super) fn is_idle(output: &Value) -> bool {
+    output.get("idle") == Some(&Value::Bool(true))
+}
+
+/// Consigne, durée, conversation et page d’un agent (action agentique ou étape agent).
+pub(super) fn check_agent(instruction: &str, max_minutes: u32, conversation: Option<&str>, page: Option<&AgentPage>) -> AppResult<()> {
+    if let Some(page) = page {
+        if page.document.as_ref().is_some_and(|document| document.id.is_empty() || document.id.chars().count() > 200) {
+            return Err(AppError::new("Document invalide : son identifiant va de 1 à 200 caractères."));
+        }
+        if page.document.is_some() && conversation.is_some() {
+            return Err(AppError::new("Un document se choisit pour une conversation neuve : la conversation existante a déjà le sien."));
+        }
+    }
+    if conversation.is_some_and(|id| id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')) {
+        return Err(AppError::new("Conversation invalide : choisissez-en une dans la liste."));
+    }
+    if instruction.trim().is_empty() {
+        return Err(AppError::new("Donnez sa consigne à l’agent."));
+    }
+    if instruction.chars().count() > 8000 {
+        return Err(AppError::new("La consigne dépasse 8 000 caractères."));
+    }
+    if !(1..=MAX_AGENT_MINUTES).contains(&max_minutes) {
+        return Err(AppError::new(format!("La durée maximale va de 1 à {MAX_AGENT_MINUTES} minutes.")));
+    }
+    Ok(())
+}
+
 /// Lit la demande d’une sortie ; rien sans `launch`.
 pub fn read(output: &Value) -> AppResult<Option<Launch>> {
     let Some(launch) = output.get("launch").filter(|launch| !launch.is_null()) else { return Ok(None) };
@@ -143,28 +173,6 @@ pub fn line(why: Option<&str>, launched: Option<&str>) -> String {
         }
         (None, None) => crate::kernel::i18n::fr("Aucun agent lancé.").into(),
     }
-}
-
-/// Une ancienne forme lance un agent d’elle-même (action « agent », ou étape agent). Elle se lit, avec sa consigne,
-/// mais elle ne part plus, par aucun déclencheur (A-36). La raison, sinon rien.
-pub fn legacy_reason(automation: &Automation) -> Option<&'static str> {
-    let direct = match &automation.action {
-        Action::Agent { .. } => true,
-        Action::Steps { steps } => steps.iter().any(|step| step.agent.is_some()),
-        Action::Script { .. } | Action::Unreadable => false,
-    };
-    direct.then_some("Elle lance un agent directement. Elle doit passer par un script.")
-}
-
-/// Pourquoi elle ne part plus, par aucun déclencheur : illisible, ou d’une ancienne forme. La raison, sinon rien.
-pub fn stop_reason(automation: &Automation) -> Option<&'static str> {
-    if automation.action == Action::Unreadable {
-        return Some(crate::kernel::i18n::fr("Action illisible : enregistrez-en une nouvelle."));
-    }
-    if automation.trigger == Trigger::Unreadable {
-        return Some(crate::kernel::i18n::fr("Déclencheur illisible : enregistrez-en un nouveau."));
-    }
-    legacy_reason(automation)
 }
 
 /// Refus à l’enregistrement (A-36, demandé par Alexandre, `docs/garde-fous.md`) : un agent lancé directement, ou une

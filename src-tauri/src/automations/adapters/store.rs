@@ -1,8 +1,10 @@
 //! La lecture et l’enregistrement des automatisations dans la base d’Alfred.
 
+use super::timed_store::tables;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use crate::automations::definition::{Action, Automation, Step, Trigger};
 use rusqlite::{params, Connection, OptionalExtension};
-
-use crate::automations::*;
 
 #[track_caller]
 
@@ -29,7 +31,7 @@ pub(in crate::automations) fn lock_db(state: &AppState) -> AppResult<crate::kern
             db.execute(&format!("ALTER TABLE automations ADD COLUMN {column} TEXT"), [])?;
         }
     }
-    timed::tables(&db)?;
+    tables(&db)?;
     Ok(db)
 }
 

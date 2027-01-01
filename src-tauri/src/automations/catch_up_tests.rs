@@ -3,6 +3,7 @@
 // Sous Windows, les essais qui lancent un script shell sont absents : leurs aides le sont donc aussi.
 #![cfg_attr(windows, allow(dead_code, unused_imports))]
 
+
 use rusqlite::params;
 use std::time::Duration as Wait;
 
@@ -10,12 +11,15 @@ use chrono::Utc;
 
 use super::super::tests::{call, journal, setup};
 use super::super::timed::tests::Paris2027;
-use super::super::{agent_save, passage_key, running, tick_at};
+use super::super::agent_save;
+use super::super::clock::tick_at;
+use super::super::slot::{passage_key, running};
+use super::super::origin::catch_up_label;
 use super::*;
 use crate::space::Space;
 
 fn utc(text: &str) -> DateTime<Utc> {
-    super::super::timed::parse_instant(text).unwrap_or_else(|| panic!("heure illisible : {text}"))
+    super::super::instant::parse_instant(text).unwrap_or_else(|| panic!("heure illisible : {text}"))
 }
 
 /// Le poste de l’essai : son horloge du mur, son temps d’éveil et la boucle.
@@ -341,6 +345,6 @@ async fn a_pass_before_the_repeated_hour_is_not_played_again() {
 fn the_label_says_the_day_when_it_is_not_today() {
     let day = |text| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
     let missed = day("2027-01-05").and_hms_opt(7, 30, 0).unwrap();
-    assert_eq!(label(missed, day("2027-01-05")), "rattrapage de 7 h 30");
-    assert_eq!(label(missed, day("2027-01-06")), "rattrapage du 05/01 à 7 h 30");
+    assert_eq!(catch_up_label(missed, day("2027-01-05")), "rattrapage de 7 h 30");
+    assert_eq!(catch_up_label(missed, day("2027-01-06")), "rattrapage du 05/01 à 7 h 30");
 }

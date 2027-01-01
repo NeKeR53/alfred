@@ -1,227 +1,29 @@
 //! L’exécution d’un passage, de son départ à son compte rendu.
 
-use super::*;
-
-/// Ce qui a lancé un passage.
-#[derive(Debug, Clone)]
-pub enum Origin {
-    Cron,
-    Http,
-    /// Le demandeur : `module/fonction` ou `module/page`.
-    Script(String),
-    /// L’état partagé qui a changé : « module/etat ».
-    State(String),
-    /// Le passage d’avant vient de finir.
-    Continuous,
-    /// L’heure dite d’un « une fois ».
-    Once,
-    /// Un rendez-vous de la source d’agenda.
-    Calendar,
-    /// Une heure de planning passée pendant la veille (A-40). `missed` : à l’heure locale.
-    CatchUp { missed: NaiveDateTime, today: NaiveDate },
-    Manual,
-}
-
-impl Origin {
-    pub(super) fn label(&self) -> String {
-        match self {
-            Self::Cron => crate::kernel::i18n::fr("planning").into(),
-            Self::Http => crate::kernel::i18n::fr("appel HTTP").into(),
-            Self::Script(by) => crate::kernel::i18n::fr(format!("script {by}")),
-            Self::State(name) => crate::kernel::i18n::fr(format!("état {name}")),
-            Self::Continuous => crate::kernel::i18n::fr("en continu").into(),
-            Self::Once => crate::kernel::i18n::fr("heure dite").into(),
-            Self::Calendar => crate::kernel::i18n::fr("agenda").into(),
-            Self::CatchUp { missed, today } => catch_up::label(*missed, *today),
-            Self::Manual => crate::kernel::i18n::fr("exécution manuelle").into(),
-        }
-    }
-}
-
-/// Un passage en cours, et de quoi l’arrêter (AP-66).
-pub(super) struct Passage {
-    /// Début, à l’horloge du mur : « depuis quand », pour l’utilisateur.
-    pub(super) since: String,
-    /// En temps d’éveil (AP-185) : dernier progrès, et échéance.
-    pub(super) beat: Mutex<(Duration, Duration)>,
-    /// Libéré par le filet : sa place est à un autre, il n’écrit plus rien.
-    pub(super) dead: std::sync::atomic::AtomicBool,
-    /// Arrête les programmes qu’il a lancés.
-    pub(super) halt: Arc<std::sync::atomic::AtomicBool>,
-    /// Conversation de l’agent qui y travaille, si une est lancée.
-    pub(super) conversation: Mutex<Option<String>>,
-    /// L’utilisateur a demandé l’arrêt.
-    pub(super) stopped: std::sync::atomic::AtomicBool,
-    /// Coupe le passage là où il en est.
-    pub(super) cut: tokio::sync::Notify,
-}
-
-impl Default for Passage {
-    fn default() -> Self {
-        let now = crate::kernel::awake::now();
-        Self {
-            since: crate::kernel::app_db::now(),
-            beat: Mutex::new((now, now + net::MARGIN)),
-            dead: Default::default(),
-            halt: Default::default(),
-            conversation: Default::default(),
-            stopped: Default::default(),
-            cut: Default::default(),
-        }
-    }
-}
-
-impl Passage {
-    /// Il entreprend quelque chose qui dure `limit` au plus : son échéance recule d’autant.
-    pub(super) fn expect(&self, limit: Duration) {
-        let now = crate::kernel::awake::now();
-        if let Ok(mut beat) = self.beat.lock() {
-            *beat = (now, now + limit + net::MARGIN);
-        }
-    }
-
-    pub(super) fn beat(&self) -> Duration {
-        self.beat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0
-    }
-
-    pub(super) fn due(&self) -> Duration {
-        self.beat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1
-    }
-
-    pub(super) fn is_dead(&self) -> bool {
-        self.dead.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    pub(super) fn is_stopped(&self) -> bool {
-        self.stopped.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-pub(super) fn running() -> &'static Mutex<HashMap<String, Arc<Passage>>> {
-    static RUNNING: OnceLock<Mutex<HashMap<String, Arc<Passage>>>> = OnceLock::new();
-    RUNNING.get_or_init(Default::default)
-}
-
-pub(super) fn passage_key(space: &str, id: &str) -> String {
-    format!("{space}\u{0}{id}")
-}
-
-pub(super) fn passage(space: &str, id: &str) -> Option<Arc<Passage>> {
-    running().lock().ok()?.get(&passage_key(space, id)).cloned()
-}
-
-/// L’agent de ce passage travaille dans cette conversation : « Arrêter » sait laquelle couper.
-pub(super) fn note_conversation(space: &Space, id: &str, conversation: &str) {
-    // Le sien d’abord : un passage libéré qui se réveille n’écrit pas dans le suivant.
-    if let Some(mut known) = net::current().or_else(|| passage(&space.key(), id)).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
-        *known = Some(conversation.to_string());
-    }
-}
-
-/// Conversations dont l’utilisateur a arrêté le tour pendant un passage : le passage est arrêté, il n’a pas échoué.
-pub(super) fn halted() -> &'static Mutex<HashSet<String>> {
-    static HALTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    HALTED.get_or_init(Default::default)
-}
-
-/// Nom de l’automatisation dont le passage parle à l’utilisateur (AP-66) ; rien si elle n’existe plus.
-pub fn name_of(state: &AppState, id: &str) -> Option<String> {
-    let space = state.try_space()?;
-    let db = lock_db(state).ok()?;
-    existing(&db, &space.key(), id).ok().map(|automation| automation.name)
-}
-
-/// Ce que la coquille écoute pour arrêter l’agent d’un passage.
-pub(super) const STOP_EVENT: &str = "automation:stop";
-/// Attente au plus que l’agent d’un passage arrêté rende la main ; au-delà, le passage est coupé sans lui.
-pub(super) const STOP_GRACE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 8 });
-
-/// « Arrêter » un passage en cours (AP-66). L’agent qui y travaille est arrêté par la coquille, puis le passage finit
-/// comme arrêté : ni échec, ni alerte, ni reprise par son responsable. Une fonction déjà partie peut finir ; aucune
-/// étape ne part après elle. Rend `false` si rien ne tournait.
-/// `aimed` : la conversation montrée à l’utilisateur ; celle d’une revue n’arrête pas le passage du moment.
-pub(super) async fn stop_passage(state: &Arc<AppState>, space: &str, id: &str, aimed: Option<&str>) -> bool {
-    let Some(passage) = passage(space, id) else { return false };
-    let conversation = passage.conversation.lock().ok().and_then(|known| known.clone());
-    if aimed.is_some() && aimed != conversation.as_deref() {
-        return false;
-    }
-    passage.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
-    let ended = || running().lock().is_ok_and(|running| !running.get(&passage_key(space, id)).is_some_and(|now| Arc::ptr_eq(now, &passage)));
-    let wait = |limit: Duration| async move {
-        let started = Instant::now();
-        while !ended() && started.elapsed() < limit {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    };
-    if let Some(conversation) = conversation {
-        state.emit(STOP_EVENT, json!({ "automation": id, "conversation": conversation }));
-        wait(STOP_GRACE).await;
-    }
-    if !ended() {
-        passage.cut.notify_one();
-        wait(STOP_GRACE).await;
-    }
-    // Ce que ce passage demandait n’a plus d’objet (AP-158).
-    state.port::<dyn crate::kernel::contracts::user::Attention>().withdraw(state, crate::kernel::contracts::user::Gone::Automation(id));
-    true
-}
-
-/// Place d’une automatisation en cours : une même automatisation ne tourne jamais deux fois à la fois.
-pub(super) struct Slot(pub(super) String, pub(super) Arc<Passage>, Arc<dyn crate::kernel::contracts::user::Activity>);
-
-impl Slot {
-    pub(super) fn take(state: &AppState, space: &str, id: &str) -> Option<Self> {
-        let activity = state.port::<dyn crate::kernel::contracts::user::Activity>();
-        let key = passage_key(space, id);
-        let mut running = running().lock().ok()?;
-        if running.contains_key(&key) {
-            return None;
-        }
-        let passage = Arc::new(Passage::default());
-        running.insert(key.clone(), passage.clone());
-        net::taken(&key);
-        Some(Self(key, passage, activity))
-    }
-}
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        // Libéré par le filet : la place est peut-être déjà à un autre.
-        if self.1.is_dead() {
-            return;
-        }
-        // Avant de rendre la place : le passage suivant fait sa propre nouvelle. Sans attendre la pastille (AP-185).
-        self.2.passage_ended(self.0.split('\u{0}').next_back().unwrap_or_default());
-        if let Ok(mut running) = running().lock() {
-            if running.get(&self.0).is_some_and(|held| Arc::ptr_eq(held, &self.1)) {
-                running.remove(&self.0);
-            }
-        }
-    }
-}
-
-/// Automatisations de l’espace en cours, pour le redémarrage du gardien (AP-185). Sans verrou de la pastille ni base.
-pub fn running_ids() -> Vec<String> {
-    running()
-        .lock()
-        .map(|running| running.keys().filter_map(|key| key.split_once('\u{0}')).map(|(_, id)| id.to_string()).filter(|id| !id.ends_with(":superviser")).collect())
-        .unwrap_or_default()
-}
-
-pub(super) fn is_running(space: &str, id: &str) -> bool {
-    passage(space, id).is_some()
-}
-
-/// Sortie gardée au Journal : entière si elle est courte, sinon son début.
-pub(super) fn kept_output(output: &Value) -> Value {
-    let text = output.to_string();
-    if text.chars().count() <= OUTPUT_KEPT {
-        output.clone()
-    } else {
-        json!({ "truncated": true, "preview": text.chars().take(OUTPUT_KEPT).collect::<String>() })
-    }
-}
+use super::definition::stop_reason;
+use crate::accounts::api::Subject;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use super::adapters::store::record_run;
+use super::agent_turn::{hand_over, space_scope};
+use super::context::{references, Context, EVENT_KEY, holds, is_reference, parse_condition, resolve, substitute};
+use super::definition::{Action, Automation, CAPABILITIES, OnError, Step, StepAsk, Trigger};
+use super::journal::{kept_output, log_line};
+use super::limits::{NOTIFY_WAIT, ONE_SHOT_WAIT};
+use super::origin::Origin;
+use super::slot::{Passage, Slot, halted};
+use super::trace::Trace;
+use super::launch;
+use super::owners;
+use super::reports;
+use super::slot;
+use super::limits;
+use super::stuck;
+use super::supervision;
 
 /// Refus d’un passage : noté au Journal, pour que l’utilisateur comprenne pourquoi rien ne s’est passé.
 pub(super) fn refuse(state: &AppState, id: &str, origin: &Origin, reason: &str) -> AppError {
@@ -239,32 +41,6 @@ pub(super) fn input_for(context: &Context, input: &Value, instance: Option<&Stri
         object.insert(EVENT_KEY.into(), context.event.clone());
     }
     Value::Object(object)
-}
-
-/// Ce qu’un passage laisse pour son compte rendu (A-28) : chaque étape, le contexte final (lu par la condition
-/// d’exception), et l’arrêt faute de réponse à une question (A-30).
-#[derive(Debug, Default)]
-pub(super) struct Trace {
-    pub(super) steps: Vec<Value>,
-    pub(super) context: Context,
-    /// Une question est restée sans réponse : le passage s’est arrêté là, sans échec.
-    pub(super) unanswered: bool,
-    /// L’utilisateur a arrêté le passage (AP-66) : ni réussi, ni en échec.
-    pub(super) stopped: bool,
-    /// La dernière étape a tourné (ni passée, ni coupée avant) : le passage « agit » (A-32).
-    pub(super) acted: bool,
-    /// Passage vide d’une écoute (A-35) : il n’a rien reçu et n’a rien fait.
-    pub(super) idle: bool,
-    /// Sortie de la dernière étape lancée, si c’est une fonction ou un script : la seule où `launch` se lit (A-36),
-    /// avec son rang.
-    pub(super) decider: Option<(usize, Value)>,
-    /// A-24 : un module secret dont une fonction a tourné ; ses données ne vont qu’à un modèle secret.
-    pub(super) secret: Option<String>,
-    /// Le cas que dit le script (`why`), et l’agent que le passage lance.
-    pub(super) why: Option<String>,
-    pub(super) launching: Option<String>,
-    /// La phrase du passage : agent lancé ou non, et pourquoi.
-    pub(super) said: Option<String>,
 }
 
 /// Action déterministe : chaque étape au Journal, puis la sortie de la dernière étape lancée.
@@ -306,10 +82,10 @@ pub(super) async fn run_steps(
             )));
         }
         trace.decider = None;
-        if net::dead() {
+        if slot::dead() {
             break;
         }
-        net::expect(net::step_limit(space, step));
+        slot::expect(limits::step_limit(space, step));
         let started = Instant::now();
         let result = if let Some(ask) = &step.ask {
             match ask_user(state, automation, ask, &trace.context).await {
@@ -345,7 +121,7 @@ pub(super) async fn run_steps(
                 let detail = json!({ "step": n, "output": kept_output(&output) });
                 journal(true, duration, &crate::kernel::i18n::fr(format!("{head} : réussie")), Some(&detail));
                 // Une écoute qui n’a rien reçu : les étapes d’après n’ont rien à traiter (A-35).
-                let idle = automation.trigger == Trigger::Continuous && listening::is_idle(&output);
+                let idle = automation.trigger == Trigger::Continuous && launch::is_idle(&output);
                 trace.idle = idle && !launch::wants(&output) && !trace.steps.iter().any(|step| step["status"] == "ok");
                 if !step.function.is_empty() {
                     trace.decider = Some((n, output.clone()));
@@ -468,11 +244,6 @@ pub(super) async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask
     Ok(Some(json!({ "answer": answer, "choice": choice })))
 }
 
-/// Attente de la notification d’une étape (comme `alfred notify`) et d’un appel unique au modèle (deux essais de
-/// 3 minutes, et le modèle de l’agent en relais).
-pub(super) const NOTIFY_WAIT: Duration = Duration::from_secs(10);
-pub(super) const ONE_SHOT_WAIT: Duration = Duration::from_secs(10 * 60);
-
 /// Texte d’une valeur lue par référence : une chaîne telle quelle, le reste en JSON.
 pub(super) fn as_text(value: &Value) -> Option<String> {
     match value {
@@ -536,7 +307,7 @@ pub(super) async fn call_capability(
                 return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
             }
             // AP-51 : la nouvelle d’une automatisation, Alfred la montre, au nom de son responsable, sans voix (AP-134).
-            let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
+            let owner = owners::owner_of(automation, &owners::trigger_owners(state));
             let shows = args.get("show").is_some_and(|show| !show.is_null());
             let target = format!("{}{owner}", crate::kernel::contracts::user::AGENT_TARGET);
             let show = if shows { Some(state.port::<dyn crate::kernel::contracts::user::Showing>().prepare(state, &target, &automation.name, &title, &Value::Object(args.clone()), None)?) } else { None };
@@ -568,7 +339,7 @@ pub async fn run(
 ) -> AppResult<Value> {
     let id = automation.id.as_str();
     // Illisible, ou d’une ancienne forme (A-36) : aucun déclencheur ne la lance, « Lancer » non plus.
-    if let Some(reason) = launch::stop_reason(automation) {
+    if let Some(reason) = stop_reason(automation) {
         return Err(refuse(state, id, &origin, reason.trim_end_matches('.')));
     }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
@@ -576,7 +347,7 @@ pub async fn run(
     }
     let Some(slot) = Slot::take(&state, space, id) else {
         if !matches!(origin, Origin::Manual) {
-            net::refused(state, space, automation);
+            stuck::refused(state, space, automation);
         }
         return Err(refuse(state, id, &origin, crate::kernel::i18n::fr("le passage précédent n’est pas fini")));
     };
@@ -632,7 +403,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
         let result = match &automation.action {
             Action::Steps { steps } => run_steps(state, opened, automation, steps, event, &mut trace).await,
             Action::Script { function, input } => {
-                net::expect(net::function_limit(opened, function));
+                slot::expect(limits::function_limit(opened, function));
                 let context = Context { event, ..Context::default() };
                 let (result, modules) = call_step(state, opened, automation, function, input_for(&context, input, None)).await;
                 let result = result.and_then(|output| match unreadable(automation, 0, &output) {
@@ -643,7 +414,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
                 trace.secret = trace.secret.take().or_else(|| crate::kernel::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module))));
                 trace.context = context;
                 if let Ok(output) = &result {
-                    trace.idle = automation.trigger == Trigger::Continuous && listening::is_idle(output) && !launch::wants(output);
+                    trace.idle = automation.trigger == Trigger::Continuous && launch::is_idle(output) && !launch::wants(output);
                     // `$prev` et `$steps.1` pour la condition d’exception.
                     trace.context.prev = output.clone();
                     trace.context.steps = vec![output.clone()];
@@ -652,10 +423,10 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
                 result
             }
             // Ancienne forme : `run` l’a déjà refusée.
-            Action::Agent { .. } | Action::Unreadable => Err(AppError::new(launch::stop_reason(automation).unwrap_or_default())),
+            Action::Agent { .. } | Action::Unreadable => Err(AppError::new(stop_reason(automation).unwrap_or_default())),
         };
         // La fin s’écrit : il ne lui reste que la marge, sauf s’il lance un agent.
-        net::expect(Duration::ZERO);
+        slot::expect(Duration::ZERO);
         let Ok(output) = result else { return (result, None) };
         let Some((_, decided)) = trace.decider.clone() else { return (Ok(output), None) };
         trace.why = launch::why_of(&decided);
@@ -669,7 +440,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
             Err(error) => (Err(error), None),
         }
     };
-    let work = net::within(passage.clone(), work);
+    let work = slot::within(passage.clone(), work);
     // Un passage d’écoute a déjà son signal d’arrêt ; les autres reçoivent le leur, pour le filet (AP-185).
     let work = async {
         match crate::kernel::listening_pass::current() {
@@ -717,7 +488,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
 }
 
 /// Écrit l’issue d’un passage : l’état de l’automatisation, son compte rendu et sa ligne au Journal.
-pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automation: &Automation, origin: &Origin, ended: &Ended) -> Option<supervision::Report> {
+pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automation: &Automation, origin: &Origin, ended: &Ended) -> Option<reports::Report> {
     let id = automation.id.as_str();
     let Ended { result, conversation, trace, duration } = ended;
     let duration = *duration;
@@ -740,7 +511,7 @@ pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automatio
         detail["conversation"] = json!(conversation);
     }
     // A-28 : le compte rendu du passage, déposé chez l’agent responsable, sans lancer de tour.
-    let report = supervision::report(state, opened, automation, &origin.label(), result, trace, conversation.as_deref(), duration);
+    let report = reports::report(state, opened, automation, &origin.label(), result, trace, conversation.as_deref(), duration);
     if let Some(report) = &report {
         detail["report"] = json!(report.id);
     }

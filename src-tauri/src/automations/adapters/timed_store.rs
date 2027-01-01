@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
-use crate::automations::timed::{iso, parsed, raw_events, stored_events, Departed, Event, Seen, SourceRow};
+use crate::automations::agenda_event::{raw_events, stored_events, Departed, Event, Seen, SourceRow};
+use crate::automations::instant::{iso, parsed};
 use crate::kernel::error::AppResult;
 
 pub(in crate::automations) fn source_row(db: &Connection, space: &str, source: &str) -> AppResult<SourceRow> {

@@ -13,93 +13,53 @@ mod adapters;
 pub mod api;
 pub mod provide;
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
-
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike, Utc};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
-
-use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::accounts::api::Subject;
-use crate::agents::api::Runs;
-use crate::kernel::space::{valid_id, Space};
-use crate::kernel::state::AppState;
-
-mod supervision;
-pub use supervision::{apply_correction, reports_for_agent, unseen_failures_of};
-
-mod launch;
-
-mod listening;
-pub mod handover;
-
-mod timed;
-
+mod agenda_event;
+mod agent_turn;
+pub use self::agent_turn::reviewed;
+mod calendar;
 /// Le rattrapage d’un planning au réveil (A-40).
 mod catch_up;
-
-/// Le filet des passages qui n’avancent plus (AP-185).
-mod net;
-
-mod cron;
-use self::cron::*;
-
-mod definition;
-use self::definition::*;
-
-use self::adapters::files;
-use self::adapters::store::*;
-pub use self::adapters::store::agent_automations;
-pub(crate) use self::adapters::store::slug;
-
-mod context;
-use self::context::*;
-
 mod check;
-use self::check::*;
-
-mod execution;
-use self::execution::*;
-pub use self::execution::{name_of, running_ids};
-
-mod agent_turn;
-use self::agent_turn::*;
-pub use self::agent_turn::reviewed;
-
 mod clock;
-use self::clock::*;
 pub use self::clock::{shutdown, start, state_changed, state_watchers};
 #[cfg(test)]
 pub use self::clock::{testing_reap, testing_tick};
-
-mod incoming;
-use self::incoming::*;
-pub use self::adapters::http::routes;
-
 mod commands;
-use self::commands::*;
 pub use self::commands::{agent_list, agent_list_of, agent_remove, handle, save_from};
 #[cfg(test)]
 pub use self::commands::agent_save;
+mod context;
+mod correction;
+pub use self::correction::apply_correction;
+mod cron;
+mod definition;
+mod execution;
+pub mod handover;
+mod incoming;
+mod instant;
+mod journal;
+mod launch;
+mod limits;
+mod listening;
+/// Le filet des passages qui n’avancent plus (AP-185).
+mod net;
+mod origin;
+mod owners;
+mod reports;
+pub use self::reports::reports_for_agent;
+mod slot;
+pub use self::slot::{name_of, running_ids};
+mod stuck;
+mod supervision;
+mod timed;
+mod trace;
+mod unseen;
+pub use self::unseen::unseen_failures_of;
 
-/// Une ligne au journal d’exécution de l’espace.
-fn log_line(state: &AppState, kind: &str, subject: &str, ok: bool, duration_ms: Option<u64>, summary: &str, detail: Option<&Value>) {
-    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind, subject, ok, duration_ms, summary, detail });
-}
-
-/// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
-const WAKE_EVERY: Duration = Duration::from_secs(15);
-/// Taille maximale du corps d’un appel HTTP.
-const BODY_LIMIT: usize = 2 * 1024 * 1024;
-/// Au-delà, l’appelant HTTP reçoit 202 et la fonction continue (comme les webhooks des modules).
-const SYNC_WAIT: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(25) };
-/// Sortie gardée au Journal pour un passage, en caractères.
-const OUTPUT_KEPT: usize = 4000;
-/// Clé de l’entrée réservée à ce que le déclencheur apporte (corps d’un appel HTTP, données d’un script).
-pub const EVENT_KEY: &str = "event";
+pub use self::adapters::http::routes;
+pub use self::adapters::store::agent_automations;
+#[cfg(test)]
+pub(crate) use self::adapters::store::slug;
 
 #[cfg(all(test, unix))]
 mod launch_tests;

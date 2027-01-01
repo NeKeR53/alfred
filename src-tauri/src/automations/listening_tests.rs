@@ -3,6 +3,10 @@
 // Une partie du banc ne sert qu’aux essais en bash et `curl`, sous macOS et Linux.
 #![cfg_attr(not(unix), allow(dead_code))]
 
+use crate::automations::commands::agent_list;
+use crate::automations::commands::handle;
+use crate::automations::launch::is_idle;
+use crate::automations::commands::save_from;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

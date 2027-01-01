@@ -1,6 +1,10 @@
 //! Les références et les conditions des étapes.
 
-use super::*;
+use crate::kernel::error::{AppError, AppResult};
+use serde_json::Value;
+
+/// Clé de l’entrée réservée à ce que le déclencheur apporte (corps d’un appel HTTP, données d’un script).
+pub const EVENT_KEY: &str = "event";
 
 /// Ce que les références d’une étape lisent : les données du déclencheur, les sorties des étapes déjà passées.
 #[derive(Debug, Default, Clone)]

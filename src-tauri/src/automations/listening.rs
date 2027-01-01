@@ -6,12 +6,29 @@
 //! une fois, et l’écoute reprend seule. Arrêtée (pause, retrait, autre espace, fermeture), elle emporte le programme
 //! qui attend.
 
+use crate::agents::api::Runs;
+use crate::kernel::error::AppResult;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use super::adapters::store::{clear_unseen_failure, load, load_all, lock_db, record_run, store};
+use super::definition::{Automation, Trigger};
+use super::execution::{Ended, perform, write_end};
+use super::journal::log_line;
+use super::origin::Origin;
+use super::slot::{Passage, STOP_EVENT, Slot, passage_key};
+use super::reports;
+use super::slot;
+use super::stuck;
+use super::supervision;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use super::*;
 use crate::kernel::parts::Listening;
 use crate::kernel::listening_pass::ListeningPass;
 
@@ -38,11 +55,6 @@ const STOPPED: Duration = Duration::from_secs(3);
 /// encore au passage suivant, et se dit (AP-185).
 fn slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) >= Duration::from_secs(10)
-}
-
-/// Le script le dit lui-même : ce passage n’a rien reçu et n’a rien fait.
-pub(super) fn is_idle(output: &Value) -> bool {
-    output.get("idle") == Some(&Value::Bool(true))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -94,7 +106,7 @@ struct Outage {
     causes: HashSet<String>,
     /// L’utilisateur a été prévenu.
     told: bool,
-    report: Option<supervision::Report>,
+    report: Option<reports::Report>,
 }
 
 impl Outage {
@@ -116,7 +128,7 @@ impl Outage {
 // Une écoute
 // ---------------------------------------------------------------------------------------------------------------
 
-type Current = (Arc<super::Passage>, Arc<ListeningPass>);
+type Current = (Arc<Passage>, Arc<ListeningPass>);
 
 struct Listener {
     /// Identifiant de l’écoute : le cadre de ses fonctions TypeScript le garde d’un passage à l’autre.
@@ -143,7 +155,7 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Listener {
     fn expect(&self, limit: Duration) {
-        self.due.store((crate::kernel::awake::now() + limit + super::net::MARGIN).as_millis() as u64, Ordering::SeqCst);
+        self.due.store((crate::kernel::awake::now() + limit + slot::MARGIN).as_millis() as u64, Ordering::SeqCst);
     }
 
     fn is_over(&self) -> bool {
@@ -213,7 +225,7 @@ impl Listening {
 
     /// Le fil d’une écoute ne répond plus (AP-185) : elle finit, et une neuve la remplace. L’ancienne, finie, ne fait
     /// plus rien si elle se réveille.
-    pub(super) fn reap(&self, state: &AppState, now: Duration, dead: &[Arc<super::Passage>]) {
+    pub(super) fn reap(&self, state: &AppState, now: Duration, dead: &[Arc<Passage>]) {
         let gone: Vec<_> = {
             let held = self.all();
             let mut all = locked(&held);
@@ -419,7 +431,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         if !outage.told && outage.since.elapsed() >= OUTAGE_SHOWN {
             outage.told = true;
             let report = outage.report.take().or_else(|| {
-                supervision::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, ended.conversation.as_deref(), ended.duration)
+                reports::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, ended.conversation.as_deref(), ended.duration)
             });
             if let Some(report) = report {
                 supervision::after_run(state, space, automation, &ended.result, &ended.trace, report);
@@ -444,17 +456,17 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
 }
 
 /// L’écoute remarche : cela s’écrit une fois, et se dit à l’utilisateur s’il avait été prévenu de la panne.
-fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Automation, outage: &Outage, ended: &Ended, report: &mut Option<supervision::Report>) {
+fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Automation, outage: &Outage, ended: &Ended, report: &mut Option<reports::Report>) {
     let origin = Origin::Continuous;
     record_run(state, &listener.space, &automation.id, "ok", None, None);
     if report.is_none() {
         // Sans lui, la panne suivante passerait pour la même : le dernier compte rendu dirait encore « échec ».
-        *report = supervision::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, None, ended.duration);
+        *report = reports::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, None, ended.duration);
     }
     let summary = crate::kernel::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
     let detail = json!({ "trigger": origin.label(), "outageMs": outage.since.elapsed().as_millis() as u64 });
     log_line(state, "automation", &automation.id, true, None, &summary, Some(&detail));
-    if super::net::mended(state, &listener.space, &automation.id) || outage.told {
+    if stuck::mended(state, &listener.space, &automation.id) || outage.told {
         if let Some(report) = report {
             supervision::alert(state, automation, report, "recovered", None);
         }
