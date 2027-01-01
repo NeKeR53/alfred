@@ -7,7 +7,7 @@ use axum::extract::{Query, State};
 use axum::http::{header, HeaderValue};
 use axum::response::Response;
 
-use crate::accounts::oauth;
+use crate::accounts::oauth_return;
 use crate::kernel::state::AppState;
 
 pub fn routes() -> axum::Router<Arc<AppState>> {
@@ -16,7 +16,7 @@ pub fn routes() -> axum::Router<Arc<AppState>> {
 
 /// `GET /oauth/callback` : la page HTML que le métier rend, sans cache ni script.
 async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<HashMap<String, String>>) -> Response {
-    let page = oauth::finish(&state, &params).await;
+    let page = oauth_return::finish(&state, &params).await;
     let mut response = Response::new(page.html.into());
     *response.status_mut() = page.status;
     let headers = response.headers_mut();

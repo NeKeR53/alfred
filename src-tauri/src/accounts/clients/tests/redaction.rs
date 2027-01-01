@@ -1,5 +1,6 @@
 //! Un secret renvoyé en écho ne ressort pas.
 
+use base64::Engine;
 use crate::accounts::clients::*;
 
 /// Un service qui renvoie la requête en écho, sous une forme transformée, ne livre pas le secret à la page.

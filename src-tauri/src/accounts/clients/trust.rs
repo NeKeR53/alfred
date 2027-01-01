@@ -4,7 +4,17 @@
 //! déjà autorisé suffirait à faire partir son secret ailleurs. Alfred garde donc, hors de l’espace, l’empreinte de ce
 //! que l’utilisateur a validé dans les Réglages, et n’injecte un secret que si le fichier lui correspond encore.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
+use url::Url;
+
+use super::{AuthKind, Client, ClientDef, describe_session};
+use crate::accounts::adapters::clients_store as store;
+use crate::kernel::app_db;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 /// Champs de l’empreinte : tout ce qui décide où part le secret et ce qu’il permet d’obtenir. Chaque valeur est un
 /// texte ou `null`, pour pouvoir montrer l’avant et l’après à l’utilisateur.
@@ -77,7 +87,7 @@ pub fn fingerprint(client: &Client) -> Value {
         print["params"] = json!(params.join(", "));
     }
     if auth.kind == AuthKind::Session {
-        print["login"] = json!(crate::accounts::sessions::describe(auth));
+        print["login"] = json!(describe_session(auth.login.as_ref(), auth.apply.as_ref()));
     }
     if !client.sealed.is_empty() {
         print["sealed"] = json!(crate::accounts::secret_refs::describe_rules(&client.sealed));

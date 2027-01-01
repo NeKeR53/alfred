@@ -1,6 +1,16 @@
 //! Les clients dans les Réglages : leur état, leur enregistrement et leur validation.
 
-use super::*;
+use std::sync::Arc;
+
+use serde_json::{json, Map, Value};
+
+use super::{AuthKind, Client, ClientDef, DEFAULT_INSTANCE, Instance, fingerprint, forget, forget_trust, last_test, load, load_all, record_trust, require, store, trust_changes, trust_key, trusted_fingerprint, trusted_instances};
+use crate::accounts::adapters::client_files;
+use crate::accounts::api::{PageFeeds, ReservedKeys};
+use crate::accounts::{oauth, vault};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::space::valid_id;
+use crate::kernel::state::AppState;
 
 /// État d’une instance : `ready`, `toValidate`, `missingSecret`, `toConnect` ou `invalid`, avec le détail qui
 /// l’explique.

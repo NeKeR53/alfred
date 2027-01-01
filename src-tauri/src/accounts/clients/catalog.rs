@@ -1,6 +1,17 @@
 //! Les clients de l’espace : les lire, les écrire, les retirer, et trouver celui qui répond à un besoin.
 
-use super::*;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::{Client, ClientDef, forget_tests, record_trust, trusted_instances};
+use crate::accounts::adapters::client_files;
+use crate::accounts::adapters::clients_store as store;
+use crate::accounts::api::PageFeeds;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::space::{valid_id, Space};
+use crate::kernel::state::AppState;
 
 /// Lit un client ; `None` s’il n’existe pas. L’identifiant est validé avant de toucher au disque : il vient d’une
 /// page et ne doit pas pouvoir désigner un autre fichier.

@@ -15,94 +15,13 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use url::Url;
 
-use crate::accounts::clients::{self, Auth, Client, SessionApply, SessionLogin};
+use crate::accounts::clients::{self, applied, Client, SessionLogin};
 use crate::kernel::clock::EXPIRY_MARGIN;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 use crate::accounts::vault;
 
 pub use crate::accounts::api::url_secrets;
-
-/// Un jeton est redemandé un peu avant son échéance, pour ne pas expirer pendant la requête.
-/// Champs du coffre que la session y range, à côté de l’identifiant et du mot de passe.
-pub const SESSION_FIELDS: [&str; 3] = ["accessToken", "expiresAt", "sessionKey"];
-
-// ---------------------------------------------------------------------------------------------------------------
-// Déclaration
-// ---------------------------------------------------------------------------------------------------------------
-
-pub fn normalize(auth: &mut Auth) {
-    if let Some(login) = &mut auth.login {
-        login.method = login.method.trim().to_ascii_uppercase();
-        if login.method.is_empty() {
-            login.method = "POST".to_string();
-        }
-        login.path = login.path.trim().to_string();
-        login.token = login.token.trim().to_string();
-        login.expires_in = login.expires_in.take().map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
-        if login.body.as_ref().is_some_and(Value::is_null) {
-            login.body = None;
-        }
-    }
-    if let Some(apply) = &mut auth.apply {
-        apply.header = apply.header.trim().to_string();
-        apply.prefix = apply.prefix.take().filter(|prefix| !prefix.is_empty());
-    }
-}
-
-/// En-tête et préfixe du jeton : `Authorization: Bearer` à défaut.
-fn applied(auth: &Auth) -> (String, String) {
-    match &auth.apply {
-        Some(SessionApply { header, prefix }) if !header.is_empty() => {
-            (header.clone(), prefix.clone().unwrap_or_default())
-        }
-        _ => ("Authorization".to_string(), "Bearer ".to_string()),
-    }
-}
-
-pub fn validate(auth: &Auth) -> AppResult<()> {
-    let login = auth.login.as_ref().ok_or_else(|| {
-        AppError::new("Une méthode `session` décrit sa connexion dans `login` (`path`, `body`, `token`).")
-    })?;
-    if !login.path.starts_with('/') {
-        return Err(AppError::new(format!(
-            "Chemin de connexion invalide : « {} ». Il commence par « / », sous l’adresse du compte.",
-            login.path
-        )));
-    }
-    if !matches!(login.method.as_str(), "POST" | "PUT" | "GET") {
-        return Err(AppError::new(format!("Méthode de connexion non prise en charge : {}.", login.method)));
-    }
-    let token_header = login.token.strip_prefix("header:").map(str::trim);
-    if login.token.is_empty() || token_header.is_some_and(|name| HeaderName::from_bytes(name.as_bytes()).is_err()) {
-        return Err(AppError::new(
-            "Indiquer où lire le jeton dans `login.token` : un chemin pointé de la réponse (`jwt`, `auth.client_token`) ou `header:<nom>`.",
-        ));
-    }
-    let (header, _) = applied(auth);
-    let lower = header.to_ascii_lowercase();
-    if HeaderName::from_bytes(header.as_bytes()).is_err()
-        || (lower != "authorization" && matches!(lower.as_str(), "cookie" | "host" | "content-length" | "transfer-encoding"))
-    {
-        return Err(AppError::new(format!("En-tête du jeton invalide : « {header} ».")));
-    }
-    Ok(())
-}
-
-/// Résumé pour l’empreinte validée : où part le mot de passe, où va le jeton.
-pub fn describe(auth: &Auth) -> String {
-    let Some(login) = &auth.login else { return String::new() };
-    let (header, prefix) = applied(auth);
-    let body = login.body.as_ref().map(Value::to_string).unwrap_or_default();
-    format!(
-        "{} {}{} {body} → {} ; {header}: {}",
-        login.method,
-        login.path,
-        if login.form { " (formulaire)" } else { "" },
-        login.token,
-        prefix.trim()
-    )
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Connexion
@@ -256,14 +175,14 @@ pub async fn token(state: &Arc<AppState>, client: &Client, stale: Option<&str>) 
     clients::ensure_trusted(state, client)?;
     let login_def = client.auth.login.clone().ok_or_else(|| AppError::new("La méthode `session` n’a pas de `login`."))?;
     let (entry, _) = clients::secret_of(state, client).await?;
-    let lock = crate::accounts::oauth::entry_lock(&entry.id);
+    let lock = vault::entry_lock(&entry.id);
     let _guard = lock.lock().await;
     // Relu sous le verrou : une requête concurrente a peut-être déjà ouvert la session.
     let mut secret = vault::read_secret_async(&entry.id).await?.filter(Value::is_object).unwrap_or_else(|| json!({}));
     let username = entry.meta_text("username").ok_or_else(|| missing(client))?.to_string();
     let password = vault::field(Some(&secret), "password").ok_or_else(|| missing(client))?.to_string();
     let key = session_key(client, &username);
-    let (header, prefix) = applied(&client.auth);
+    let (header, prefix) = applied(client.auth.apply.as_ref());
     let header = HeaderName::from_bytes(header.as_bytes())
         .map_err(|_| AppError::new(format!("En-tête du jeton invalide : « {header} ».")))?;
     let mut secrets = vec![password.clone()];
@@ -286,25 +205,15 @@ pub async fn token(state: &Arc<AppState>, client: &Client, stale: Option<&str>) 
 /// Oublie le jeton de session ; l’identifiant et le mot de passe restent.
 pub async fn forget(state: &Arc<AppState>, client: &Client) -> AppResult<Value> {
     let (entry, _) = clients::secret_of(state, client).await?;
-    let lock = crate::accounts::oauth::entry_lock(&entry.id);
+    let lock = vault::entry_lock(&entry.id);
     let _guard = lock.lock().await;
     if let Some(mut secret) = vault::read_secret_async(&entry.id).await?.filter(Value::is_object) {
-        if clear(&mut secret) {
+        if vault::clear_session(&mut secret) {
             vault::write_secret_async(&entry.id, secret).await?;
         }
     }
     state.emit("clients:changed", json!({ "client": client.id, "instance": client.instance }));
     Ok(Value::Null)
-}
-
-/// Retire les champs de session d’un secret ; vrai s’il y en avait.
-pub fn clear(secret: &mut Value) -> bool {
-    let Some(fields) = secret.as_object_mut() else { return false };
-    let mut removed = false;
-    for name in SESSION_FIELDS {
-        removed |= fields.remove(name).is_some();
-    }
-    removed
 }
 
 // ---------------------------------------------------------------------------------------------------------------

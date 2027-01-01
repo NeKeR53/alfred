@@ -1,6 +1,13 @@
 //! Ce qu’un client doit déclarer pour être accepté.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use axum::http::HeaderName;
+use url::Url;
+
+use super::{Auth, AuthKind, AuthMethod, Client, ClientDef, account_url, build_url, check_url, valid_headers, valid_redirect_host, validate_session};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::valid_id;
 
 impl Auth {
     pub(super) fn validate(&self) -> AppResult<()> {
@@ -30,7 +37,7 @@ impl Auth {
                     .ok_or_else(|| AppError::new("Saisir l’adresse d’autorisation."))?;
                 check_url(url, crate::kernel::i18n::fr("L’adresse d’autorisation"), true)?;
             }
-            AuthKind::Session => crate::accounts::sessions::validate(self)?,
+            AuthKind::Session => validate_session(self.login.as_ref(), self.apply.as_ref())?,
             _ => {}
         }
         if self.kind.uses_token_endpoint() {

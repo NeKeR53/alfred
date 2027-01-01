@@ -1,6 +1,14 @@
 //! Le client tel qu’il est écrit et tel qu’une requête s’en sert : formes du fichier, mise au propre, compte résolu.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use super::{SessionApply, SessionLogin, account_url, clean_headers};
+use crate::accounts::api::{KIND_BASIC, KIND_CLIENT_CREDENTIALS, KIND_OAUTH2, KIND_TOKEN};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::slug;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,10 +32,10 @@ impl AuthKind {
     pub fn vault_kind(self) -> Option<&'static str> {
         match self {
             Self::None => None,
-            Self::Bearer | Self::ApiKey | Self::SecretUrl => Some(vault::KIND_TOKEN),
-            Self::Basic | Self::Session => Some(vault::KIND_BASIC),
-            Self::Oauth2 => Some(vault::KIND_OAUTH2),
-            Self::ClientCredentials => Some(vault::KIND_CLIENT_CREDENTIALS),
+            Self::Bearer | Self::ApiKey | Self::SecretUrl => Some(KIND_TOKEN),
+            Self::Basic | Self::Session => Some(KIND_BASIC),
+            Self::Oauth2 => Some(KIND_OAUTH2),
+            Self::ClientCredentials => Some(KIND_CLIENT_CREDENTIALS),
         }
     }
 
@@ -66,36 +74,6 @@ pub struct Auth {
     /// `session` : où poser le jeton obtenu ; à défaut, `Authorization: Bearer <jeton>`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apply: Option<SessionApply>,
-}
-
-/// Requête de connexion d’une méthode `session`. Dans `path` et dans les textes de `body`, `{username}`,
-/// `{password}` et les paramètres du compte (`{realm}`…) sont remplacés au moment de la connexion, jamais ailleurs.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct SessionLogin {
-    /// `POST` par défaut.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub method: String,
-    /// Chemin sous l’adresse du compte (`/api/auth`, `/v1/auth/userpass/login/{username}`).
-    pub path: String,
-    /// Corps envoyé en JSON (ou en formulaire avec `form`), modèle des champs à remplir.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<Value>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub form: bool,
-    /// Où lire le jeton : chemin pointé dans la réponse JSON (`jwt`, `auth.client_token`), ou `header:<nom>`.
-    pub token: String,
-    /// Chemin pointé de la durée de vie du jeton, en secondes (`auth.lease_duration`) ; 0 ou absent : sans échéance.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_in: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct SessionApply {
-    pub header: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<String>,
 }
 
 /// Paramètre non secret d’un compte, déclaré par sa méthode (royaume Keycloak, montage OpenBao, endpoint
@@ -310,7 +288,12 @@ impl Auth {
             self.secret = None;
         }
         if self.kind == AuthKind::Session {
-            crate::accounts::sessions::normalize(self);
+            if let Some(login) = &mut self.login {
+                login.normalize();
+            }
+            if let Some(apply) = &mut self.apply {
+                apply.normalize();
+            }
         } else {
             (self.login, self.apply) = (None, None);
         }
