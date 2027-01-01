@@ -27,602 +27,24 @@
 //!   l’état ou de l’entité), d’un module retiré ou d’un compte supprimé est oubliée. Sans lecture, un état ne change
 //!   pas.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
 use serde_json::{json, Map, Value};
 
-use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::space::api::{EntityDecl, ModuleManifest, StateDecl};
+use crate::functions::refresh_registry::status_of;
+use crate::functions::state_age::provider_max_age;
+use crate::functions::state_feeding::feed;
+use crate::functions::state_store::{listed, valid_entry, Changes};
+use crate::functions::state_targets::{
+    entity_key, entity_version, id_text, request_sub, state_key, state_version, subject_scope, target, visible, Target,
+};
+use crate::functions::state_writing::{announce, upsert_all, write_state};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
-/// Événement reçu par les coquilles à chaque changement : `{ keys: [...] }`.
-pub const CHANGED: &str = "states:changed";
-/// Une valeur plus grosse n’est pas rangée.
-const MAX_VALUE: usize = 4 * 1024 * 1024;
-const MAX_ENTRIES: usize = 20_000;
-/// Taille totale du magasin (et de sa copie sur le disque) : au-delà, les valeurs les plus anciennes partent.
-const MAX_TOTAL: usize = 64 * 1024 * 1024;
-
-struct Stored {
-    value: Value,
-    /// Dernier changement de la valeur.
-    at: u64,
-    /// Dernière lecture réussie (ou publication), même sans changement : l’âge de la valeur.
-    checked: Option<u64>,
-    /// Taille de la valeur en JSON.
-    size: usize,
-    module: String,
-    /// Client du compte (vide sans compte) : un compte supprimé oublie ses valeurs.
-    client: String,
-    /// Version du contrat (état, entité) au moment de l’écriture.
-    version: String,
-    /// La valeur se garde sur le disque (ni secret, ni état `persist: false`).
-    persist: bool,
-}
-
-#[derive(Default)]
-struct Store {
-    entries: HashMap<String, Stored>,
-    total: usize,
-}
-
-fn store() -> std::sync::MutexGuard<'static, Store> {
-    static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
-    STORE.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Portée d’une donnée : espace, mode exemple, compte.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Scope {
-    pub space: String,
-    pub examples: bool,
-    pub instance: String,
-    /// Client du compte (vide sans compte) : n’entre pas dans les clés.
-    pub client: String,
-}
-
-pub(crate) fn state_key(scope: &Scope, owner: &str, id: &str, sub: &str) -> String {
-    format!("etat\u{1f}{}\u{1f}{}\u{1f}{owner}/{id}\u{1f}{}\u{1f}{sub}", scope.space, scope.examples, scope.instance)
-}
-
-fn entity_key(scope: &Scope, owner: &str, entity: &str, id: &str) -> String {
-    format!("entite\u{1f}{}\u{1f}{}\u{1f}{owner}/{entity}\u{1f}{}\u{1f}{id}", scope.space, scope.examples, scope.instance)
-}
-
-/// Paramètres normalisés d’un état : les seuls paramètres déclarés, non nuls, en JSON aux clés triées (`""` pour un
-/// état sans paramètres). Deux abonnés avec les mêmes valeurs ont la même sous-clé, quel que soit l’ordre.
-pub(crate) fn params_key(declared: &StateDecl, source: &Value) -> String {
-    crate::functions::api::params_key(&declared.param_names(), source)
-}
-
-/// Paramètres d’une sous-clé, pour les rendre aux abonnés et à la fonction de rafraîchissement.
-pub(crate) fn params_of(sub: &str) -> Value {
-    serde_json::from_str::<Value>(sub).ok().filter(Value::is_object).unwrap_or_else(|| json!({}))
-}
-
-/// Sous-clé demandée par un abonné : `params`, ou `key` pour un état à un seul paramètre.
-fn request_sub(declared: &StateDecl, args: &Value) -> String {
-    match args.get("params").filter(|params| params.is_object()) {
-        Some(params) => params_key(declared, params),
-        None => match (args.get("key").and_then(id_text), declared.param_names().as_slice()) {
-            (Some(key), [only]) => params_key(declared, &json!({ *only: key })),
-            _ => params_key(declared, &json!({})),
-        },
-    }
-}
-
-/// Texte d’un identifiant ou d’une sous-clé : une chaîne, ou un nombre.
-fn id_text(value: &Value) -> Option<String> {
-    match value {
-        Value::String(text) if !text.is_empty() => Some(text.clone()),
-        Value::Number(number) => Some(number.to_string()),
-        _ => None,
-    }
-}
-
-/// Besoin dont le compte entre dans la portée : celui déclaré, sinon le seul besoin du module.
-fn need_of(manifest: &ModuleManifest, declared: Option<&str>) -> Option<String> {
-    match declared {
-        Some(need) => Some(need.to_string()),
-        None if manifest.clients.len() == 1 => Some(manifest.clients[0].id.clone()),
-        None => None,
-    }
-}
-
-/// Client et instance réelle du compte : celle demandée, sinon celle par défaut du client relié au besoin.
-fn resolve_instance(state: &AppState, space: &Space, owner: &str, need: Option<&str>, wanted: Option<String>) -> (String, String) {
-    let Some(need) = need else { return (String::new(), String::new()) };
-    state
-        .port::<dyn crate::accounts::api::Services>()
-        .account_of(space, owner, need, wanted.as_deref())
-        .unwrap_or_else(|| (String::new(), wanted.unwrap_or_default()))
-}
-
-/// Version du contrat d’un état : la sienne, et celle de son entité pour une liste.
-pub(crate) fn state_version(manifest: &ModuleManifest, declared: &StateDecl) -> String {
-    let entity = declared
-        .entity
-        .as_ref()
-        .and_then(|id| manifest.entities.iter().find(|entity| &entity.id == id))
-        .map(|entity| format!("/e{}", entity.version))
-        .unwrap_or_default();
-    format!("s{}{entity}", declared.version)
-}
-
-pub(crate) fn entity_version(entity: &EntityDecl) -> String {
-    format!("e{}", entity.version)
-}
-
-/// Ce qu’une écriture range avec la valeur : son module, son compte, sa version, et si elle se garde sur le disque.
-pub(crate) struct Meta<'a> {
-    module: &'a str,
-    client: &'a str,
-    version: String,
-    persist: bool,
-}
-
-impl<'a> Meta<'a> {
-    fn state(manifest: &'a ModuleManifest, scope: &'a Scope, declared: &StateDecl) -> Self {
-        Self { module: &manifest.id, client: &scope.client, version: state_version(manifest, declared), persist: declared.persist != Some(false) }
-    }
-
-    fn entity(module: &'a str, scope: &'a Scope, entity: &EntityDecl) -> Self {
-        Self { module, client: &scope.client, version: entity_version(entity), persist: true }
-    }
-}
-
-/// Ce que désigne un nom : un état ou un type d’entité du module.
-pub(crate) enum Target<'a> {
-    State(&'a StateDecl),
-    Entity(&'a EntityDecl),
-}
-
-pub(crate) fn target<'a>(manifest: &'a ModuleManifest, id: &str) -> Option<Target<'a>> {
-    if let Some(state) = manifest.states.iter().find(|state| state.id == id) {
-        return Some(Target::State(state));
-    }
-    manifest.entities.iter().find(|entity| entity.id == id).map(Target::Entity)
-}
-
-/// Changements d’une opération : clés touchées, et événements du bus.
-#[derive(Default)]
-pub(crate) struct Changes {
-    keys: Vec<String>,
-    events: Vec<(String, Value)>,
-}
-
-fn set(changes: &mut Changes, key: String, value: Value, event: Option<(String, Value)>, meta: &Meta) {
-    let text = value.to_string();
-    let size = text.len();
-    if size > MAX_VALUE {
-        return;
-    }
-    let now = crate::kernel::clock::now_ms();
-    let mut store = store();
-    crate::functions::states_disk::mark(&key);
-    if let Some(stored) = store.entries.get_mut(&key).filter(|stored| stored.value == value) {
-        // Même valeur : rien ne change pour les abonnés, mais elle vient d’être lue.
-        stored.checked = Some(now);
-        stored.version = meta.version.clone();
-        return;
-    }
-    // Une réponse scellée (référence de secret) ne se garde jamais sur le disque.
-    let persist = meta.persist && !crate::accounts::api::contains_reference(&text);
-    if let Some(old) = store.entries.remove(&key) {
-        store.total -= old.size;
-    }
-    while (store.entries.len() >= MAX_ENTRIES || store.total + size > MAX_TOTAL) && !store.entries.is_empty() {
-        let Some(oldest) = store.entries.iter().min_by_key(|(_, stored)| stored.at).map(|(key, _)| key.clone()) else { break };
-        if let Some(old) = store.entries.remove(&oldest) {
-            store.total -= old.size;
-        }
-        crate::functions::states_disk::mark(&oldest);
-    }
-    store.total += size;
-    store.entries.insert(
-        key.clone(),
-        Stored {
-            value,
-            at: now,
-            checked: Some(now),
-            size,
-            module: meta.module.to_string(),
-            client: meta.client.to_string(),
-            version: meta.version.clone(),
-            persist,
-        },
-    );
-    changes.keys.push(key);
-    if let Some(event) = event {
-        changes.events.push(event);
-    }
-}
-
-/// Ligne du disque d’une clé du magasin : à garder, ou à effacer (absente, ou qui ne se garde pas).
-fn disk_row(key: &str) -> Option<Option<crate::functions::states_disk::Row>> {
-    let store = store();
-    Some(store.entries.get(key).filter(|stored| stored.persist).map(|stored| crate::functions::states_disk::Row {
-        key: key.to_string(),
-        module: stored.module.clone(),
-        client: stored.client.clone(),
-        version: stored.version.clone(),
-        value: stored.value.to_string(),
-        at: stored.at,
-        checked: stored.checked,
-    }))
-}
-
-/// Écrit sur le disque ce qui a changé.
-pub(crate) fn flush() {
-    crate::functions::states_disk::flush(disk_row);
-}
-
-/// Ouvre la mémoire de l’espace sur le disque et la charge dans le magasin : appelé quand l’espace s’ouvre. Une
-/// valeur d’un module retiré, d’un état ou d’une entité qui n’existe plus, ou d’une autre version, est oubliée.
-pub fn open_space(space: &Space) {
-    let root = space.root.to_string_lossy().to_string();
-    let manifests: HashMap<String, ModuleManifest> =
-        space.module_ids().into_iter().filter_map(|id| space.module(&id).ok().map(|manifest| (id, manifest))).collect();
-    let keep = |row: &crate::functions::states_disk::Row| expected_version(&manifests, &row.key).is_some_and(|version| version == row.version);
-    let rows = match crate::functions::states_disk::open(&root, &space.local_dir(), keep) {
-        Ok(rows) => rows,
-        Err(error) => {
-            log::error!("états gardés sur le disque, {root} : {}", error.message);
-            return;
-        }
-    };
-    let mut store = store();
-    for row in rows {
-        let Ok(value) = serde_json::from_str::<Value>(&row.value) else { continue };
-        let size = row.value.len();
-        if store.entries.contains_key(&row.key) || store.total + size > MAX_TOTAL || store.entries.len() >= MAX_ENTRIES {
-            continue;
-        }
-        store.total += size;
-        store.entries.insert(
-            row.key,
-            Stored { value, at: row.at, checked: row.checked, size, module: row.module, client: row.client, version: row.version, persist: true },
-        );
-    }
-}
-
-/// Ferme la mémoire d’un espace sur le disque (un autre s’ouvre) : ce qui restait à écrire l’est.
-pub fn close_space(root: &str) {
-    crate::functions::states_disk::close(root, disk_row);
-}
-
-/// Version attendue d’une clé, d’après les manifestes : `None` si son module, son état ou son entité n’existe plus.
-fn expected_version(manifests: &HashMap<String, ModuleManifest>, key: &str) -> Option<String> {
-    let mut parts = key.split('\u{1f}');
-    let kind = parts.next()?;
-    let name = parts.nth(2)?;
-    let (owner, id) = name.split_once('/')?;
-    let manifest = manifests.get(owner)?;
-    match kind {
-        "etat" => manifest.states.iter().find(|state| state.id == id).map(|state| state_version(manifest, state)),
-        "entite" => manifest.entities.iter().find(|entity| entity.id == id).map(entity_version),
-        _ => None,
-    }
-}
-
-/// Oublie les valeurs du magasin d’un espace qui répondent à `matches`, et prévient leurs abonnés.
-fn forget(state: &AppState, root: &str, matches: impl Fn(&str, &Stored) -> bool) {
-    let gone: Vec<String> = {
-        let mut store = store();
-        let gone: Vec<String> = store
-            .entries
-            .iter()
-            .filter(|(key, stored)| crate::functions::states_disk::space_of(key) == Some(root) && matches(key, stored))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in &gone {
-            if let Some(old) = store.entries.remove(key) {
-                store.total -= old.size;
-            }
-        }
-        gone
-    };
-    if !gone.is_empty() {
-        state.emit(CHANGED, json!({ "keys": gone }));
-    }
-}
-
-/// Oublie les valeurs d’un module (retiré de l’espace), en mémoire et sur le disque.
-pub fn forget_module(state: &AppState, space: &Space, module: &str) {
-    let root = space.root.to_string_lossy().to_string();
-    crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Module(module));
-    forget(state, &root, |_, stored| stored.module == module);
-}
-
-/// Oublie les valeurs d’un compte supprimé (`instance`), ou de tous les comptes d’un client supprimé (`None`).
-pub fn forget_client(state: &AppState, space: &Space, client: &str, instance: Option<&str>) {
-    let root = space.root.to_string_lossy().to_string();
-    match instance {
-        Some(instance) => {
-            crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Account(client, instance));
-            forget(state, &root, |key, stored| stored.client == client && crate::functions::states_disk::instance_of(key) == Some(instance));
-        }
-        None => {
-            crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Client(client));
-            forget(state, &root, |_, stored| stored.client == client);
-        }
-    }
-}
-
-/// Dernière lecture réussie de la valeur d’une cible, si elle suit la version de son contrat.
-pub(crate) fn checked_of(target: &StateTarget) -> Option<u64> {
-    let version = match &target.entity {
-        Some(entity) => entity_version(entity),
-        None => state_version(&target.manifest, &target.declared),
-    };
-    store().entries.get(&target.key).filter(|stored| stored.version == version).and_then(|stored| stored.checked)
-}
-
-/// Une lecture du fournisseur a réussi : la valeur date de son départ (`at`), même si elle n’a pas changé.
-pub(crate) fn mark_checked(key: &str, at: u64) {
-    if let Some(stored) = store().entries.get_mut(key) {
-        stored.checked = Some(at);
-        crate::functions::states_disk::mark(key);
-    }
-    flush();
-}
-
-/// Range un objet sous sa clé d’entité, fusionné champ par champ avec celui déjà rangé (une liste qui rend moins de
-/// champs que le détail ne les efface pas). Rend son identifiant.
-fn upsert(changes: &mut Changes, scope: &Scope, owner: &str, entity: &EntityDecl, object: &Value) -> Option<String> {
-    let fields = object.as_object()?;
-    let id = id_text(fields.get(entity.key_field())?)?;
-    let key = entity_key(scope, owner, &entity.id, &id);
-    let merged = match valid_entry(&key, &entity_version(entity)).map(|(value, _, _)| value) {
-        Some(Value::Object(mut old)) => {
-            for (name, value) in fields {
-                old.insert(name.clone(), value.clone());
-            }
-            Value::Object(old)
-        }
-        _ => object.clone(),
-    };
-    let event = (
-        format!("{owner}/entite.{}", entity.id),
-        json!({ "entity": format!("{owner}/{}", entity.id), "id": id, "instance": scope.instance, "examples": scope.examples }),
-    );
-    set(changes, key, merged, Some(event), &Meta::entity(owner, scope, entity));
-    Some(id)
-}
-
-fn upsert_all(changes: &mut Changes, scope: &Scope, owner: &str, entity: &EntityDecl, value: &Value) -> Vec<String> {
-    match value {
-        Value::Array(items) => items.iter().filter_map(|item| upsert(changes, scope, owner, entity, item)).collect(),
-        Value::Object(_) => upsert(changes, scope, owner, entity, value).into_iter().collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Fusionne des changements dans un état (lecture incrémentale) : pour une liste d’entités, `changed` (ou la liste
-/// rendue) met à jour les objets et ajoute en tête les identifiants nouveaux, `removed` retire des identifiants ; pour
-/// une valeur objet, les champs rendus remplacent les anciens ; sinon la valeur rendue remplace l’état.
-pub(crate) fn merge_state(
-    changes: &mut Changes,
-    manifest: &ModuleManifest,
-    scope: &Scope,
-    declared: &StateDecl,
-    sub: &str,
-    output: &Value,
-) -> AppResult<()> {
-    let owner = manifest.id.as_str();
-    let key = state_key(scope, owner, &declared.id, sub);
-    let current = valid_entry(&key, &state_version(manifest, declared)).map(|(value, _, _)| value);
-    let merged = match &declared.entity {
-        Some(entity_id) => {
-            let entity = manifest.entities.iter().find(|entity| &entity.id == entity_id).ok_or_else(|| {
-                AppError::new(format!("L’état « {} » liste des « {entity_id} », type d’entité non déclaré.", declared.id))
-            })?;
-            let (changed, removed) = match output {
-                Value::Array(_) => (output.clone(), Value::Null),
-                Value::Object(fields) if fields.contains_key("changed") || fields.contains_key("removed") => (
-                    fields.get("changed").cloned().unwrap_or_else(|| json!([])),
-                    fields.get("removed").cloned().unwrap_or(Value::Null),
-                ),
-                _ => (declared.items.as_deref().and_then(|field| output.get(field)).cloned().unwrap_or_else(|| json!([])), Value::Null),
-            };
-            let fresh = upsert_all(changes, scope, owner, entity, &changed);
-            let removed: Vec<String> = removed.as_array().into_iter().flatten().filter_map(id_text).collect();
-            let mut ids: Vec<String> = current.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(id_text).collect();
-            let known: std::collections::HashSet<String> = ids.iter().cloned().collect();
-            let added: Vec<String> = fresh.into_iter().filter(|id| !known.contains(id)).collect();
-            ids.retain(|id| !removed.contains(id));
-            let mut next = added;
-            next.extend(ids);
-            Value::Array(next.into_iter().map(Value::String).collect())
-        }
-        None => match (current, output) {
-            (Some(Value::Object(mut old)), Value::Object(fields)) => {
-                for (name, value) in fields {
-                    old.insert(name.clone(), value.clone());
-                }
-                Value::Object(old)
-            }
-            _ => output.clone(),
-        },
-    };
-    let event = state_event(owner, declared, scope, sub);
-    set(changes, key, merged, Some(event), &Meta::state(manifest, scope, declared));
-    Ok(())
-}
-
-fn state_event(owner: &str, declared: &StateDecl, scope: &Scope, sub: &str) -> (String, Value) {
-    (
-        format!("{owner}/etat.{}", declared.id),
-        json!({ "state": format!("{owner}/{}", declared.id), "params": params_of(sub), "key": sub, "instance": scope.instance, "examples": scope.examples }),
-    )
-}
-
-/// Écrit la valeur d’un état : pour une liste d’entités, les objets vont au magasin et l’état garde leurs identifiants.
-pub(crate) fn write_state(
-    changes: &mut Changes,
-    manifest: &ModuleManifest,
-    scope: &Scope,
-    declared: &StateDecl,
-    sub: &str,
-    value: &Value,
-) -> AppResult<()> {
-    let owner = manifest.id.as_str();
-    let stored = match &declared.entity {
-        Some(entity_id) => {
-            let entity = manifest.entities.iter().find(|entity| &entity.id == entity_id).ok_or_else(|| {
-                AppError::new(format!("L’état « {} » liste des « {entity_id} », type d’entité non déclaré.", declared.id))
-            })?;
-            let list = match &declared.items {
-                Some(field) => value.get(field).unwrap_or(&Value::Null),
-                None => value,
-            };
-            if !list.is_array() {
-                return Err(AppError::new(format!(
-                    "L’état « {} » attend une liste d’objets{} : la valeur reçue n’en est pas une.",
-                    declared.id,
-                    declared.items.as_deref().map(|field| format!(" dans « {field} »")).unwrap_or_default()
-                )));
-            }
-            Value::Array(upsert_all(changes, scope, owner, entity, list).into_iter().map(Value::String).collect())
-        }
-        None => value.clone(),
-    };
-    let event = state_event(owner, declared, scope, sub);
-    set(changes, state_key(scope, owner, &declared.id, sub), stored, Some(event), &Meta::state(manifest, scope, declared));
-    Ok(())
-}
-
-/// Annonce les changements aux coquilles, au bus d’événements et aux automatisations déclenchées par un état.
-pub(crate) fn announce(state: &std::sync::Arc<AppState>, space: &Space, changes: Changes) {
-    flush();
-    if changes.keys.is_empty() {
-        return;
-    }
-    state.emit(CHANGED, json!({ "keys": changes.keys }));
-    for (event, payload) in changes.events {
-        if let Err(error) = crate::functions::module_events::publish_internal(space, &event, &payload) {
-            log::error!("bus d’événements, {event} : {}", error.message);
-        }
-        if event.contains("/etat.") {
-            state.port::<dyn crate::functions::api::StateWatchers>().state_changed(state, &payload);
-        }
-    }
-    crate::functions::module_events::kick();
-}
-
-/// La sortie d’une fonction met à jour l’état ou l’entité qu’elle déclare (`state`, `entity`, `param`). Appelé par
-/// le cœur après chaque fonction qu’il lance (`functions::call_in`) et par la coquille après une fonction TypeScript
-/// (`states.feed`). Une fonction qui ne déclare rien ne change rien.
-pub fn feed(
-    state: &std::sync::Arc<AppState>,
-    space: &Space,
-    reference: &str,
-    input: &Value,
-    accounts: Option<&Map<String, Value>>,
-    examples: bool,
-    output: &Value,
-) -> AppResult<()> {
-    let Some((owner, id)) = reference.split_once('/') else { return Ok(()) };
-    let manifest = space.module(owner)?;
-    let Some(declared) = manifest.functions.iter().find(|function| function.id == id) else { return Ok(()) };
-    if declared.state.is_none() && declared.entity.is_none() {
-        return Ok(());
-    }
-    let examples = examples || state.port::<dyn crate::functions::api::Examples>().examples_on(state, owner);
-    let wanted = |need: Option<&str>| -> Option<String> {
-        input
-            .get("instance")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| need.and_then(|need| accounts.and_then(|accounts| accounts.get(need))).and_then(Value::as_str).map(str::to_string))
-    };
-    let scope_for = |client: Option<&str>| {
-        let need = need_of(&manifest, client);
-        let (client, instance) = resolve_instance(state, space, owner, need.as_deref(), wanted(need.as_deref()));
-        Scope { space: space.root.to_string_lossy().to_string(), examples, instance, client }
-    };
-    let mut changes = Changes::default();
-    // Une liste (ou une valeur) : seulement une lecture la remplace.
-    if let (Some(state_id), Some(crate::space::api::Effect::Read)) = (&declared.state, declared.effect) {
-        let state_decl = manifest.states.iter().find(|candidate| &candidate.id == state_id).ok_or_else(|| {
-            AppError::new(format!("La fonction « {reference} » alimente « {state_id} », état non déclaré dans `states`."))
-        })?;
-        let sub = params_key(state_decl, input);
-        write_state(&mut changes, &manifest, &scope_for(state_decl.client.as_deref()), state_decl, &sub, output)?;
-    }
-    // Un objet, ou des objets : une lecture d’un seul ticket, ou une écriture qui rend le ticket modifié.
-    if let Some(entity_id) = &declared.entity {
-        let entity = manifest.entities.iter().find(|entity| &entity.id == entity_id).ok_or_else(|| {
-            AppError::new(format!("La fonction « {reference} » met à jour « {entity_id} », entité non déclarée dans `entities`."))
-        })?;
-        upsert_all(&mut changes, &scope_for(entity.client.as_deref()), owner, entity, output);
-    }
-    announce(state, space, changes);
-    Ok(())
-}
-
-/// Nom d’un état ou d’une entité, vu du module qui le demande : « module/id », ou « id » dans son module. Le
-/// module ne voit que les siens et ceux de ses dépendances (`requires`).
-pub(crate) fn visible(space: &Space, subject: &Subject, name: &str) -> AppResult<(ModuleManifest, String)> {
-    let (owner, id) = match name.split_once('/') {
-        Some((owner, id)) => (owner.to_string(), id.to_string()),
-        None => (subject.module.clone(), name.to_string()),
-    };
-    if owner != subject.module && !space.module(&subject.module).is_ok_and(|manifest| manifest.requires_module(&owner)) {
-        return Err(AppError::new(format!(
-            "« {owner}/{id} » est un état du module « {owner} » : déclare `requires: [{{ \"module\": \"{owner}\" }}]` pour t’y abonner."
-        )));
-    }
-    let manifest = space.module(&owner)?;
-    if target(&manifest, &id).is_none() {
-        return Err(AppError::new(format!(
-            "Le module « {owner} » ne déclare ni état ni entité « {id} » (`states`, `entities` de son module.json)."
-        )));
-    }
-    Ok((manifest, id))
-}
-
-/// Compte visé par un demandeur : celui qu’il nomme, sinon celui choisi pour le besoin (par la page, ou pour
-/// `dépendance/besoin`), sinon celui de sa page, sinon celui par défaut.
-pub(crate) fn subject_scope(state: &AppState, space: &Space, subject: &Subject, manifest: &ModuleManifest, client: Option<&str>, args: &Value) -> AppResult<Scope> {
-    let need = need_of(manifest, client);
-    let wanted = opt_arg::<String>(args, "instance")?.or_else(|| {
-        let need = need.as_deref()?;
-        let named = if manifest.id == subject.module { need.to_string() } else { format!("{}/{need}", manifest.id) };
-        subject.accounts.get(&named).cloned().or_else(|| subject.instance.clone())
-    });
-    let (client, instance) = resolve_instance(state, space, &manifest.id, need.as_deref(), wanted);
-    Ok(Scope {
-        space: space.root.to_string_lossy().to_string(),
-        examples: subject.examples || state.port::<dyn crate::functions::api::Examples>().examples_on(state, &manifest.id),
-        instance,
-        client,
-    })
-}
-
-/// Valeur d’une clé, si elle suit la version du contrat : `(valeur, dernier changement, dernière lecture)`. Une
-/// valeur d’une autre version est oubliée : elle sera relue.
-fn valid_entry(key: &str, version: &str) -> Option<(Value, u64, Option<u64>)> {
-    let mut store = store();
-    match store.entries.get(key) {
-        Some(stored) if stored.version == version => Some((stored.value.clone(), stored.at, stored.checked)),
-        Some(_) => {
-            if let Some(old) = store.entries.remove(key) {
-                store.total -= old.size;
-            }
-            crate::functions::states_disk::mark(key);
-            None
-        }
-        None => None,
-    }
-}
-
-/// Objets d’une liste d’entités, dans l’ordre de ses identifiants (un objet d’une autre version manque).
-fn listed(keys: &[String], version: &str) -> Vec<Value> {
-    keys.iter().filter_map(|key| valid_entry(key, version)).map(|(object, _, _)| object).collect()
-}
+pub use crate::functions::state_store::{close_space, forget_client, forget_module, open_space};
+#[cfg(test)]
+pub(crate) use crate::functions::state_targets::params_key;
 
 /// Valeur courante d’un état (liste rendue avec ses objets) ou d’une entité, avec les clés dont elle dépend.
 fn read(state: &AppState, args: &Value) -> AppResult<Value> {
@@ -636,7 +58,7 @@ fn read(state: &AppState, args: &Value) -> AppResult<Value> {
         Some(Target::State(declared)) => {
             let scope = subject_scope(state, &space, &subject, &manifest, declared.client.as_deref(), args)?;
             let key = state_key(&scope, &owner, &id, &request_sub(declared, args));
-            let refresh = crate::functions::state_refresh::status_of(&key);
+            let refresh = status_of(&key);
             let Some((stored, at, checked)) = valid_entry(&key, &state_version(&manifest, declared)) else {
                 return Ok(json!({ "value": null, "empty": true, "deps": [key], "refresh": refresh, "instance": scope.instance }));
             };
@@ -664,7 +86,7 @@ fn read(state: &AppState, args: &Value) -> AppResult<Value> {
             }
             let scope = subject_scope(state, &space, &subject, &manifest, entity.client.as_deref(), args)?;
             let key = entity_key(&scope, &owner, &id, &sub);
-            let refresh = crate::functions::state_refresh::status_of(&key);
+            let refresh = status_of(&key);
             let found = valid_entry(&key, &entity_version(entity));
             Ok(json!({
                 "value": found.as_ref().map(|(value, _, _)| value.clone()),
@@ -710,70 +132,6 @@ fn publish(state: &std::sync::Arc<AppState>, args: &Value) -> AppResult<Value> {
     Ok(json!({ "changed": changed }))
 }
 
-/// Valeur courante d’un état, telle que la lit un abonné (liste rendue avec ses objets) : la `current` d’une lecture
-/// incrémentale.
-pub(crate) fn current_value(manifest: &ModuleManifest, scope: &Scope, declared: &StateDecl, sub: &str) -> Value {
-    let Some((stored, _, _)) = valid_entry(&state_key(scope, &manifest.id, &declared.id, sub), &state_version(manifest, declared)) else {
-        return Value::Null;
-    };
-    match (&declared.entity, &stored) {
-        (Some(entity_id), Value::Array(ids)) => {
-            let version = manifest.entities.iter().find(|entity| &entity.id == entity_id).map(entity_version).unwrap_or_default();
-            let keys: Vec<String> = ids.iter().filter_map(id_text).map(|id| entity_key(scope, &manifest.id, entity_id, &id)).collect();
-            Value::Array(listed(&keys, &version))
-        }
-        (_, value) => value.clone(),
-    }
-}
-
-/// Un état visé par un abonné : son module, sa déclaration, sa portée, sa sous-clé et sa clé dans le magasin.
-#[derive(Debug, Clone)]
-pub(crate) struct StateTarget {
-    pub manifest: ModuleManifest,
-    /// L’état ; pour une entité suivie seule, un état sans politique au nom de l’entité.
-    pub declared: StateDecl,
-    pub scope: Scope,
-    /// Paramètres normalisés ; pour une entité, son identifiant.
-    pub sub: String,
-    pub key: String,
-    /// Entité suivie seule (`useAlfredState("jira/ticket", { key })`) : lue par la fonction qui la déclare avec
-    /// `param`, au premier abonnement et sur « Actualiser ».
-    pub entity: Option<EntityDecl>,
-}
-
-impl StateTarget {
-    pub fn name(&self) -> String {
-        format!("{}/{}", self.manifest.id, self.declared.id)
-    }
-}
-
-/// L’état que demande un abonné (`name`, `params` ou `key`, `instance`), avec son accord vérifié (module ou
-/// dépendance). Une entité n’est pas un état à rafraîchir : refus.
-pub(crate) fn state_target(state: &AppState, space: &Space, subject: &Subject, args: &Value) -> AppResult<StateTarget> {
-    let name: String = arg(args, "name")?;
-    let (manifest, id) = visible(space, subject, &name)?;
-    match target(&manifest, &id) {
-        Some(Target::State(declared)) => {
-            let declared = declared.clone();
-            let scope = subject_scope(state, space, subject, &manifest, declared.client.as_deref(), args)?;
-            let sub = request_sub(&declared, args);
-            let key = state_key(&scope, &manifest.id, &declared.id, &sub);
-            Ok(StateTarget { manifest, declared, scope, sub, key, entity: None })
-        }
-        Some(Target::Entity(entity)) => {
-            let entity = entity.clone();
-            let Some(sub) = args.get("key").and_then(id_text) else {
-                return Err(AppError::new(format!("« {name} » est une entité : donne son identifiant dans `key`.")));
-            };
-            let scope = subject_scope(state, space, subject, &manifest, entity.client.as_deref(), args)?;
-            let key = entity_key(&scope, &manifest.id, &entity.id, &sub);
-            let declared = StateDecl { id: entity.id.clone(), description: entity.description.clone(), ..Default::default() };
-            Ok(StateTarget { manifest, declared, scope, sub, key, entity: Some(entity) })
-        }
-        None => Err(AppError::new("État inconnu.")),
-    }
-}
-
 /// États et entités de l’espace, pour l’agent (`space_overview`) : de quoi s’abonner sans lire les manifestes. Pour
 /// chaque état : son fournisseur, sa description, ses paramètres décrits avec un exemple, sa politique, et l’appel à
 /// écrire dans une page.
@@ -813,7 +171,7 @@ pub fn agent_overview(space: &Space) -> Value {
                 "params": declared.params.iter().map(|param| json!({ "id": param.id(), "description": param.description() })).collect::<Vec<_>>(),
                 "entity": declared.entity.as_ref().map(|entity| format!("{module}/{entity}")),
                 "refresh": declared.refresh,
-                "maxAge": crate::functions::state_refresh::provider_max_age(declared).as_secs(),
+                "maxAge": provider_max_age(declared).as_secs(),
                 "subscribe": call,
             }));
         }
@@ -830,14 +188,6 @@ pub fn agent_overview(space: &Space) -> Value {
     json!({ "states": states, "entities": entities })
 }
 
-/// Redémarrage d’Alfred, pour les tests : le magasin d’un espace se vide (le disque reste).
-#[cfg(test)]
-pub(crate) fn drop_memory_for_tests(root: &str) {
-    let mut store = store();
-    store.entries.retain(|key, _| crate::functions::states_disk::space_of(key) != Some(root));
-    store.total = store.entries.values().map(|stored| stored.size).sum();
-}
-
 #[cfg(all(test, unix))]
 pub(crate) fn publish_for_tests(state: &std::sync::Arc<AppState>, args: &Value) -> Value {
     publish(state, args).unwrap()
@@ -847,7 +197,6 @@ pub(crate) fn publish_for_tests(state: &std::sync::Arc<AppState>, args: &Value) 
 pub(crate) fn read_for_tests(state: &AppState, args: &Value) -> Value {
     read(state, args).unwrap()
 }
-
 
 pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if let Some(result) = crate::functions::state_refresh::handle(state, command, args) {
@@ -867,7 +216,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
                         "description": declared.description,
                         "params": declared.params,
                         "refresh": declared.refresh,
-                        "maxAge": crate::functions::state_refresh::provider_max_age(declared).as_secs(),
+                        "maxAge": provider_max_age(declared).as_secs(),
                     }));
                 }
             }
@@ -892,6 +241,9 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::functions::state_store::{current_value, drop_memory_for_tests, store, CHANGED};
+    use crate::functions::state_targets::Scope;
+    use crate::space::api::ModuleManifest;
     use crate::space::{EntityDecl, FunctionDecl, StateDecl};
 
     fn jira(space: &Space) {

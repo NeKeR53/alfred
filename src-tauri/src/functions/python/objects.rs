@@ -16,10 +16,10 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::kernel::{self, Kernel, Launch, ObjectInfo};
+use super::kernel::{self, KeepAlive, Kernel, Launch, ObjectInfo};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::functions::scripts;
+use crate::functions::scripts::{self, Interpreter};
 use crate::kernel::state::AppState;
 
 /// Objets vivants d’un module, toutes pages confondues.
@@ -56,6 +56,29 @@ async fn explain_failure(state: &AppState, module: &str, error: AppError) -> App
     crate::functions::python::env::explain_failure(&space, &manifest, error).await
 }
 
+/// Interpréteur du noyau d’un module. Point d’entrée unique : celui de son environnement isolé s’il déclare
+/// `python.requirements` ou `python.version` (`python::env`, installé avec uv au premier usage), sinon le Python du
+/// PATH de connexion. Bloquant : appelé hors de la boucle asynchrone ; l’erreur dit à l’utilisateur quoi faire.
+fn interpreter(space: &crate::kernel::space::Space, module: &str) -> AppResult<Interpreter> {
+    crate::functions::python::env::interpreter(space, &space.module(module)?)
+}
+
+/// Variables d’environnement du noyau d’un module, ajoutées à l’environnement réduit des scripts
+/// (`scripts::base_env`), et ce qui doit vivre aussi longtemps que lui ([`Launch::keep`]). Point d’entrée unique :
+/// le pont du SDK Python (`import alfred`, `python::bridge`) y donne `ALFRED_MODULE`, `ALFRED_SDK_URL`, `PYTHONPATH`
+/// et un jeton propre au noyau, valable tant qu’il vit (le demandeur est « module/python »).
+fn environment(
+    state: &crate::kernel::state::AppState,
+    space: &crate::kernel::space::Space,
+    module: &str,
+) -> AppResult<(Vec<(String, String)>, KeepAlive)> {
+    let bridge = super::bridge::env(state, module, None, false)?;
+    let mut env = bridge.env.clone();
+    env.push(("ALFRED_SPACE".to_string(), space.root.to_string_lossy().to_string()));
+    env.push(("ALFRED_KERNEL".to_string(), "1".to_string()));
+    Ok((env, vec![Box::new(bridge)]))
+}
+
 /// Noyau du module, démarré si besoin.
 pub async fn kernel_for(state: &Arc<AppState>, module: &str) -> AppResult<Arc<Kernel>> {
     match start_kernel(state, module).await {
@@ -73,8 +96,8 @@ async fn start_kernel(state: &Arc<AppState>, module: &str) -> AppResult<Arc<Kern
         let result = kernel::kernels().get_or_start(&dir, || {
             launched = true;
             let space = state.space()?;
-            let interpreter = kernel::interpreter(&space, &module)?;
-            let (env, keep) = kernel::environment(&state, &space, &module)?;
+            let interpreter = interpreter(&space, &module)?;
+            let (env, keep) = environment(&state, &space, &module)?;
             Ok(Launch { module: module.clone(), module_dir: dir.clone(), interpreter, env, keep })
         });
         if launched {

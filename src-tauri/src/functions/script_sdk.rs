@@ -3,14 +3,14 @@
 //! (`ALFRED_SDK_TOKEN`), valable le temps de cet appel. Chaque requête `POST <adresse>/<méthode>` (corps JSON) est
 //! traitée comme celle d’une fonction TypeScript du même module : mêmes commandes, mêmes champs, même cloisonnement.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 use axum::http::{header, HeaderMap, StatusCode};
 use serde_json::{json, Map, Value};
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::accounts::api::Subject;
+use crate::functions::sdk_grants::holder_of;
 use crate::kernel::state::AppState;
 
 type Shared = Arc<AppState>;
@@ -141,79 +141,12 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     ("automations.trigger", "frame.automations.trigger", &["id", "event"]),
 ];
 
-/// Demandeur d’un jeton, et le passage d’écoute qui a lancé son script (A-35).
-type Holder = (Subject, Option<Arc<crate::kernel::listening_pass::ListeningPass>>);
-
-fn tokens() -> &'static Mutex<HashMap<String, Holder>> {
-    static TOKENS: OnceLock<Mutex<HashMap<String, Holder>>> = OnceLock::new();
-    TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Jeton d’un appel de script ; il cesse de valoir quand `Grant` est abandonné (fin du script).
-pub struct Grant {
-    pub token: String,
-}
-
-impl Drop for Grant {
-    fn drop(&mut self) {
-        if let Ok(mut all) = tokens().lock() {
-            all.remove(&self.token);
-        }
-    }
-}
-
-/// Ouvre le pont pour un appel de la fonction `module/fonction` ; `examples` : l’appel montre des données d’exemple,
-/// et ce que le script demande par le pont aussi (aucune requête vers un service).
-#[cfg(test)]
-pub fn grant(module: &str, function: &str, examples: bool) -> Grant {
-    grant_subject(Subject {
-        kind: "function".into(),
-        module: module.to_string(),
-        reference: format!("{module}/{function}"),
-        instance: None,
-        accounts: Default::default(),
-        examples,
-    })
-}
-
-/// Ouvre le pont pour un demandeur : un jeton aléatoire de 48 caractères, valable tant que `Grant` vit.
-pub fn grant_subject(subject: Subject) -> Grant {
-    use rand::Rng;
-    let token: String = rand::rng().sample_iter(rand::distr::Alphanumeric).take(48).map(char::from).collect();
-    if let Ok(mut all) = tokens().lock() {
-        all.insert(token.clone(), (subject, crate::kernel::listening_pass::current()));
-    }
-    Grant { token }
-}
-
-/// Remplace dans `text` tout jeton du pont encore valable par « [jeton] » : rien de ce qui part au journal ne
-/// le porte en clair.
-pub fn redact(text: &str) -> String {
-    let Ok(all) = tokens().lock() else { return text.to_string() };
-    all.keys().fold(text.to_string(), |text, token| if text.contains(token.as_str()) { text.replace(token.as_str(), "[jeton]") } else { text })
-}
-
-/// Adresse du pont, à passer au script.
-pub fn url(state: &AppState) -> Option<String> {
-    state.server().ok().map(|server| format!("http://127.0.0.1:{}/sdk", server.port))
-}
-
 /// En-tête du module appelant, envoyé par le SDK Python (`ALFRED_MODULE`).
 pub const MODULE_HEADER: &str = "x-alfred-module";
 
-fn holder_of(headers: &HeaderMap) -> Option<Holder> {
-    let token = headers.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")?.trim();
-    tokens().lock().ok()?.get(token).cloned()
-}
-
-#[cfg(test)]
-fn subject_of(headers: &HeaderMap) -> Option<Subject> {
-    holder_of(headers).map(|(subject, _)| subject)
-}
-
 /// Traite une méthode pour le module du jeton.
 pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Value) -> AppResult<Value> {
-    if let Some(result) = crate::functions::python::bridge::handle(state, subject, method, params) {
+    if let Some(result) = crate::functions::sdk_messages::handle(state, subject, method, params) {
         return result;
     }
     if method == "functions.call" {
@@ -226,7 +159,7 @@ pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Valu
         )
         .await?;
         let input = params.get("input").cloned().unwrap_or(json!({}));
-        return crate::functions::call_in(state, &reference, input, &subject.reference, subject.examples).await;
+        return crate::functions::function_call::call_in(state, &reference, input, &subject.reference, subject.examples).await;
     }
     let Some((_, command, fields)) = METHODS.iter().find(|(name, _, _)| *name == method) else {
         return Err(AppError::new(format!("Méthode inconnue du pont des scripts : « {method} ».")));
@@ -246,7 +179,7 @@ pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Valu
 pub use crate::functions::adapters::http::sdk_routes as routes;
 
 /// Une requête du pont : l’appelant est reconnu à son jeton. Rend le statut et le corps de la réponse.
-pub(in crate::functions) async fn answer(state: &Shared, headers: &HeaderMap, method: &str, body: Option<Value>) -> (StatusCode, Value) {
+pub(super) async fn answer(state: &Shared, headers: &HeaderMap, method: &str, body: Option<Value>) -> (StatusCode, Value) {
     // Ni navigateur ni page web : un script local n’envoie pas d’origine.
     if headers.contains_key(header::ORIGIN) {
         return (StatusCode::FORBIDDEN, json!({ "error": { "message": "Pont réservé aux fonctions en script." } }));
@@ -292,6 +225,7 @@ pub(in crate::functions) async fn answer(state: &Shared, headers: &HeaderMap, me
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::functions::sdk_grants::{grant, subject_of};
 
     /// De bout en bout : une fonction bash appelle le pont avec curl, écrit et lit les tables de son module, et ne
     /// peut ni lire celles d’un autre module ni réutiliser son jeton après coup.

@@ -12,13 +12,14 @@
 //! **Changement de modèle.** Les vecteurs portent le nom de leur modèle. Un autre modèle prépare le nouvel index à côté :
 //! l’ancien répond jusqu’à la fin, lignes modifiées entre-temps comprises, puis il est effacé ([`Stage`]).
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use crate::functions::adapters::module_semantic_store as store;
+use crate::functions::semantic_wake::wake;
 use crate::functions::semantic_models::{embedder, ensure_after_startup, model_status, rest, serving, download};
 pub use crate::functions::semantic_models::{focus, worker_main, WORKER_FLAG};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -30,6 +31,7 @@ use crate::kernel::space::{owned_tables, MigrationProblem};
 use crate::kernel::state::AppState;
 
 pub(crate) use crate::functions::api::Embedder;
+pub use crate::functions::semantic_wake::kick;
 
 const BATCH: usize = 32;
 const MAX_RESULTS: usize = 100;
@@ -384,15 +386,6 @@ pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize
 // ---------------------------------------------------------------------------------------------------------------
 // Boucle de fond et commandes
 // ---------------------------------------------------------------------------------------------------------------
-
-fn wake() -> &'static tokio::sync::Notify {
-    static WAKE: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    WAKE.get_or_init(tokio::sync::Notify::new)
-}
-
-pub fn kick() {
-    wake().notify_one();
-}
 
 /// Le fournisseur des vecteurs a changé (`ai_providers`) : l’index se recalcule si le modèle n’est plus le même.
 pub fn provider_changed() {

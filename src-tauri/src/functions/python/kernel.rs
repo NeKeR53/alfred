@@ -49,35 +49,10 @@ const SERVER: &str = include_str!("kernel_server.py");
 pub const RESTARTED: &str =
     "Le noyau Python du module a redémarré : un fichier .py a changé. Les objets créés avant sont perdus : recréez-les.";
 
-// --- Points d’entrée ---------------------------------------------------------------------------------------------
-
-/// Interpréteur du noyau d’un module. Point d’entrée unique : celui de son environnement isolé s’il déclare
-/// `python.requirements` ou `python.version` (`python::env`, installé avec uv au premier usage), sinon le Python du
-/// PATH de connexion. Bloquant : appelé hors de la boucle asynchrone ; l’erreur dit à l’utilisateur quoi faire.
-pub fn interpreter(space: &crate::kernel::space::Space, module: &str) -> AppResult<Interpreter> {
-    crate::functions::python::env::interpreter(space, &space.module(module)?)
-}
+// --- Lancement -------------------------------------------------------------------------------------------------
 
 /// Ce qui doit vivre aussi longtemps que le noyau (jeton du pont du SDK).
 pub type KeepAlive = Vec<Box<dyn std::any::Any + Send + Sync>>;
-
-/// Variables d’environnement du noyau d’un module, ajoutées à l’environnement réduit des scripts
-/// (`scripts::base_env`), et ce qui doit vivre aussi longtemps que lui ([`Launch::keep`]). Point d’entrée unique :
-/// le pont du SDK Python (`import alfred`, `python::bridge`) y donne `ALFRED_MODULE`, `ALFRED_SDK_URL`, `PYTHONPATH`
-/// et un jeton propre au noyau, valable tant qu’il vit (le demandeur est « module/python »).
-pub fn environment(
-    state: &crate::kernel::state::AppState,
-    space: &crate::kernel::space::Space,
-    module: &str,
-) -> AppResult<(Vec<(String, String)>, KeepAlive)> {
-    let bridge = super::bridge::env(state, module, None, false)?;
-    let mut env = bridge.env.clone();
-    env.push(("ALFRED_SPACE".to_string(), space.root.to_string_lossy().to_string()));
-    env.push(("ALFRED_KERNEL".to_string(), "1".to_string()));
-    Ok((env, vec![Box::new(bridge)]))
-}
-
-// --- Lancement -------------------------------------------------------------------------------------------------
 
 /// Ce qu’il faut pour lancer le noyau d’un module.
 pub struct Launch {
