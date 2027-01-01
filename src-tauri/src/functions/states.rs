@@ -43,8 +43,6 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 pub use crate::functions::state_store::{close_space, forget_client, forget_module, open_space};
-#[cfg(test)]
-pub(crate) use crate::functions::state_targets::params_key;
 
 /// Valeur courante d’un état (liste rendue avec ses objets) ou d’une entité, avec les clés dont elle dépend.
 fn read(state: &AppState, args: &Value) -> AppResult<Value> {
