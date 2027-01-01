@@ -6,7 +6,6 @@
 //! - **Démarrer à gauche** : au milieu, entre la dernière application et l’heure (ou la météo, si elle est là).
 //! - Trop étroit : les agents se serrent. Encore trop étroit, ou barre illisible : Alfred retourne près de l’heure.
 
-use super::stage::Rect;
 
 /// Cotes de `Companion`, en pixels CSS : le visage, et la distance entre deux agents, au large puis serrés.
 const FACE: f64 = 26.0;
@@ -293,6 +292,29 @@ impl Follower {
             Lives::Clock => "près de l’heure".into(),
         };
         Some(format!("Alfred vit {lives}. Lu : {read}. {agents} agents. Choix : {choice}."))
+    }
+}
+
+/// Rectangle dans l’unité du système : pixels sous Windows, points sur le Mac.
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    pub fn right(&self) -> f64 {
+        self.x + self.width
+    }
+
+    pub fn bottom(&self) -> f64 {
+        self.y + self.height
+    }
+
+    pub(super) fn holds(&self, (x, y): (f64, f64)) -> bool {
+        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }
 }
 

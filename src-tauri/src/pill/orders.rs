@@ -13,7 +13,7 @@ pub(super) mod carry;
 pub(super) mod decide;
 mod apply;
 pub(super) use super::orders::decide::{decide, learn_voices};
-pub(super) use super::orders::carry::{carry_out};
+
 
 pub(crate) use super::orders::carry::{told, said_aloud};
 use super::announcing;

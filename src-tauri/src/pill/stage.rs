@@ -10,6 +10,7 @@
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).
 
+pub use super::home::{Rect};
 use super::home_place;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -66,29 +67,6 @@ pub enum Side {
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     Bottom,
     Top,
-}
-
-/// Rectangle dans l’unité du système : pixels sous Windows, points sur le Mac.
-#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Deserialize)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl Rect {
-    pub fn right(&self) -> f64 {
-        self.x + self.width
-    }
-
-    pub fn bottom(&self) -> f64 {
-        self.y + self.height
-    }
-
-    fn holds(&self, (x, y): (f64, f64)) -> bool {
-        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
-    }
 }
 
 /// Ce que le système dit de sa barre.

@@ -3,6 +3,7 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use super::narrate::follow;
 use super::speak_later::say_later;
 use super::sound;
 use super::meeting_session;
@@ -19,7 +20,7 @@ use crate::kernel::state::AppState;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
-use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, icon, kept, now_ms, panels, pill, settled, shared, shortcut, shortcut_text, stage, tale, AGENTS_AFTER};
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, icon, kept, now_ms, panels, pill, settled, shared, shortcut, shortcut_text, stage, AGENTS_AFTER};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -64,7 +65,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
     rest_later();
     held_back::release(state, publish);
     if let Some(state) = shared() {
-        tale::follow(&state, publish);
+        follow(&state, publish);
     }
     sync_escape(view.hands_free);
     persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));

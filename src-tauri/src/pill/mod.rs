@@ -144,6 +144,7 @@ mod sound;
 mod home_place;
 mod presence;
 mod speak_later;
+mod narrate;
 mod agents_row;
 mod app_screen;
 mod channels;

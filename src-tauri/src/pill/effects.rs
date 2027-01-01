@@ -1,5 +1,6 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
+use super::orders::carry::carry_out;
 use super::targets;
 pub(super) use super::activities::{agent_works};
 pub(crate) use super::once::{news_of, first_aloud};
@@ -12,7 +13,7 @@ use crate::kernel::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
 use super::send::tell_closed;
-use super::{Effect, OPEN_EVENT, UNDO_MS, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, send, publish};
+use super::{Effect, OPEN_EVENT, UNDO_MS, background, hearing, now_ms, other_leader, perform, pill, speak_reply, voiced, voices, send, publish};
 
 /// Fait ce que le changement demande, hors du verrou.
 pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
@@ -43,7 +44,7 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
             Effect::Order(order) => {
                 publish(state, false);
-                orders::carry_out(state, order, run);
+                carry_out(state, order, run);
             }
             Effect::Closed { conversation, text } => tell_closed(state, conversation, text),
             Effect::Delay { id } => {

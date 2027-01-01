@@ -81,3 +81,5 @@ pub struct Telling {
     #[serde(rename = "voiceFailed", skip_serializing_if = "std::ops::Not::not")]
     pub voice_failed: bool,
 }
+
+pub(super) const GLANCE: f32 = 4.0;
