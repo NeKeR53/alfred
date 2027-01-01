@@ -4,16 +4,15 @@
 //! Une seule entrée : [`make`]. Elle ne retient jamais l’appelant plus de [`BUDGET`] : au-delà, le geste finit en
 //! arrière-plan et son résultat, ou sa panne, se montre près de l’heure. Rien ne tourne quand rien n’attend.
 //!
-//! Les appels au système passent par le trait [`Machine`] (`adapters/native/`) : les essais en prennent un faux.
+//! Les appels au système passent par le trait [`Machine`] (`machine.rs`, tenu dans `adapters/native/`) : les essais en
+//! prennent un faux.
 
 mod adapters;
 pub mod api;
 pub mod provide;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-
 
 use crate::kernel::contracts::user::Attention;
 use crate::kernel::error::{AppError, AppResult};
@@ -25,6 +24,7 @@ mod agenda;
 mod apps;
 mod clock;
 mod fault;
+mod machine;
 mod media;
 mod screen;
 pub mod silence;
@@ -34,74 +34,11 @@ mod tool;
 pub(crate) use api::slots;
 pub use api::{Desk, Done, ACTIONS};
 pub use fault::Fault;
+pub use machine::{App, Battery, Event, Machine, Playback, Sound};
 pub use tool::{agent_tool, definition};
 
 /// Ce qu’un geste peut retenir son appelant.
 const BUDGET: Duration = Duration::from_millis(250);
-
-/// La sortie son du système.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Sound {
-    pub level: u8,
-    pub muted: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Playback {
-    Play,
-    Pause,
-    Next,
-    Previous,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct App {
-    /// Ce que le système lance : un chemin `.app`, ou un identifiant du menu Démarrer.
-    pub id: String,
-    pub name: String,
-    /// Ses autres noms : celui du fichier et ses traductions.
-    pub names: Vec<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Battery {
-    pub level: u8,
-    pub plugged: bool,
-    pub charging: bool,
-    /// Temps restant sur batterie, quand le système le sait.
-    pub minutes: Option<u32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub title: String,
-    pub at: i64,
-    pub location: Option<String>,
-}
-
-/// Les appels au système. Chacun est bloquant : [`make`] les sort du fil appelant.
-pub trait Machine: Send + Sync + 'static {
-    fn sound(&self) -> Result<Sound, Fault>;
-    fn set_level(&self, level: u8) -> Result<(), Fault>;
-    fn set_muted(&self, muted: bool) -> Result<(), Fault>;
-    fn playback(&self, key: Playback) -> Result<(), Fault>;
-    fn apps(&self) -> Result<Vec<App>, Fault>;
-    fn open(&self, app: &App) -> Result<(), Fault>;
-    fn lock(&self) -> Result<(), Fault>;
-    fn brightness(&self) -> Result<u8, Fault>;
-    fn set_brightness(&self, level: u8) -> Result<(), Fault>;
-    /// L’autorisation de capturer, demandée au système si elle manque.
-    fn may_capture(&self) -> Result<(), Fault>;
-    /// Le dossier où le système range ses captures.
-    fn capture_folder(&self) -> Result<PathBuf, Fault>;
-    fn capture(&self, to: &std::path::Path) -> Result<(), Fault>;
-    /// `None` : pas de batterie.
-    fn battery(&self) -> Result<Option<Battery>, Fault>;
-    /// Le prochain rendez-vous à venir. `None` : aucun dans les deux semaines.
-    fn next_event(&self) -> Result<Option<Event>, Fault>;
-    /// Le son d’un minuteur qui sonne.
-    fn chime(&self);
-}
 
 #[cfg(not(test))]
 fn machine() -> Arc<dyn Machine> {

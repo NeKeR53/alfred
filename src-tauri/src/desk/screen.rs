@@ -2,7 +2,8 @@
 
 use super::adapters::files;
 use super::sound::STEP;
-use super::{Desk, Done, Machine};
+use super::{Desk, Done};
+use super::machine::Machine;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
 

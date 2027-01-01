@@ -3,6 +3,7 @@
 
 mod adapters;
 mod manifests;
+mod backup_copies;
 pub(crate) mod backups;
 pub(crate) mod badges;
 pub(crate) mod composants;
@@ -24,12 +25,6 @@ pub(crate) mod user_themes;
 pub mod api;
 pub mod provide;
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
-
-
-use crate::kernel::error::{AppError, AppResult};
-
 mod pages;
 mod snapshot;
 #[cfg(test)]
@@ -38,4 +33,3 @@ mod tests;
 pub use api::*;
 pub use manifests::forget_manifests;
 pub use crate::kernel::space::*;
-use crate::kernel::space::check_id;

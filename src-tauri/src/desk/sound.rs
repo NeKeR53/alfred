@@ -1,6 +1,7 @@
 //! Le son du système.
 
-use super::{Desk, Done, Machine, Sound};
+use super::{Desk, Done};
+use super::machine::{Machine, Sound};
 use crate::kernel::error::AppResult;
 use crate::kernel::i18n::tr;
 

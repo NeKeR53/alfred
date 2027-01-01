@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Datelike, Local, Timelike};
 
-use super::{Done, Machine};
+use super::Done;
+use super::machine::Machine;
 use crate::kernel::error::AppResult;
 use crate::kernel::i18n::{locale, tr};
 

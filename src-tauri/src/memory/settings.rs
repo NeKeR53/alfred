@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -182,6 +182,37 @@ fn stored(db: &crate::kernel::Base) -> AppResult<Settings> {
 pub fn load(state: &AppState) -> AppResult<Settings> {
     let db = state.app_db()?;
     stored(&db)
+}
+
+pub(super) fn folder_of(state: &AppState) -> AppResult<(Settings, PathBuf)> {
+    let settings = load(state)?;
+    let folder = self::folder(state, &settings);
+    Ok((settings, folder))
+}
+
+/// Pourquoi une source n’est pas notée.
+pub(super) fn why_not(settings: &Settings) -> &'static str {
+    if settings.paused {
+        "La mémoire est en pause."
+    } else if !settings.general() {
+        "La mémoire est coupée."
+    } else {
+        "La mémoire est coupée pour cette source."
+    }
+}
+
+/// Où l’utilisateur la rallume.
+pub(super) fn where_to_turn_on(settings: &Settings) -> &'static str {
+    if settings.paused { "Réglages › Mémoire, « Reprendre »" } else { "Réglages › Mémoire" }
+}
+
+/// Rien n’est noté : la réponse dit pourquoi, et à l’agent quoi dire. Jamais une erreur.
+pub(super) fn not_saved(settings: &Settings) -> Value {
+    json!({
+        "saved": false,
+        "reason": why_not(settings),
+        "hint": format!("Rien n’est noté. Dis-le à l’utilisateur en une phrase, et où l’activer : {}. Ne lui dis pas que c’est noté.", where_to_turn_on(settings)),
+    })
 }
 
 #[cfg(test)]

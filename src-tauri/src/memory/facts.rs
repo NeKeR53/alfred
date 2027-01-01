@@ -50,6 +50,14 @@ pub struct Fact {
     pub old: bool,
 }
 
+/// Un fait sans ce qu’un modèle change en le recopiant : puce, date, majuscules, accents, ponctuation. `None` s’il est
+/// vide.
+pub(super) fn same_fact(fact: &str) -> Option<String> {
+    let text = fact.trim().trim_start_matches("- ").trim_start_matches("[fait] ");
+    let text = text.split(" _(").next().unwrap_or(text);
+    text.chars().any(char::is_alphanumeric).then(|| crate::kernel::space::slug(text))
+}
+
 /// `_(<label> 2026-12-22)_` dans une ligne.
 fn dated(line: &str, label: &str) -> Option<String> {
     let after = line.split_once(&format!("_({label} "))?.1;
@@ -87,7 +95,7 @@ fn numbered(lines: &[String]) -> Vec<(usize, Fact)> {
         .enumerate()
         .filter_map(|(index, line)| {
             let mut fact = parse_line(line)?;
-            let digest = super::consolidate::digest(line.trim());
+            let digest = files::digest(line.trim());
             let count = seen.entry(digest.clone()).or_default();
             *count += 1;
             fact.id = if *count == 1 { digest } else { format!("{digest}-{count}") };
@@ -102,9 +110,9 @@ pub fn list(folder: &Path) -> AppResult<Vec<Fact>> {
 
 /// Le souvenir que désigne un texte recopié par un modèle : le même, sinon celui dont il n’a rendu que le début.
 fn find<'a>(facts: &'a [(usize, Fact)], text: &str, current_only: bool) -> Option<&'a (usize, Fact)> {
-    let wanted = super::consolidate::same_fact(text)?;
+    let wanted = same_fact(text)?;
     let named = |same: &dyn Fn(&str) -> bool| {
-        facts.iter().filter(|(_, fact)| !(current_only && fact.old)).find(|(_, fact)| super::consolidate::same_fact(&fact.text).is_some_and(|known| same(&known)))
+        facts.iter().filter(|(_, fact)| !(current_only && fact.old)).find(|(_, fact)| same_fact(&fact.text).is_some_and(|known| same(&known)))
     };
     named(&|known| known == wanted).or_else(|| named(&|known| known.starts_with(&wanted)))
 }
@@ -123,16 +131,16 @@ fn remember(folder: &Path, text: &str, replaces: Option<&str>, today: NaiveDate)
     let text = crate::kernel::text::shorten(text.trim().trim_start_matches("- ").trim_start_matches("[fait] ").trim(), MAX_FACT);
     // Une ligne de liste ne finit pas par un point.
     let text = text.strip_suffix('.').filter(|text| !text.ends_with("etc") && !text.ends_with('.')).unwrap_or(&text).to_string();
-    let Some(same) = super::consolidate::same_fact(&text) else {
+    let Some(same) = same_fact(&text) else {
         return Err(AppError::new("Un souvenir a besoin d’une phrase (`text`)."));
     };
     let _guard = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut lines = read_lines(folder)?;
     let day = files::day_id(today);
     let facts = numbered(&lines);
-    let known = facts.iter().any(|(_, fact)| !fact.old && super::consolidate::same_fact(&fact.text).as_ref() == Some(&same));
+    let known = facts.iter().any(|(_, fact)| !fact.old && same_fact(&fact.text).as_ref() == Some(&same));
     // Un souvenir ne se remplace pas lui-même.
-    let old = replaces.and_then(|old| find(&facts, old, true)).filter(|(_, fact)| super::consolidate::same_fact(&fact.text).as_ref() != Some(&same)).cloned();
+    let old = replaces.and_then(|old| find(&facts, old, true)).filter(|(_, fact)| same_fact(&fact.text).as_ref() != Some(&same)).cloned();
     if known && old.is_none() {
         return Ok(Remembered { text, known, replaced: None });
     }
@@ -148,7 +156,7 @@ fn remember(folder: &Path, text: &str, replaces: Option<&str>, today: NaiveDate)
     }
     let at = if known {
         // Le nouveau fait était déjà retenu : l’ancien se range dessous.
-        numbered(&lines).iter().find(|(_, fact)| !fact.old && super::consolidate::same_fact(&fact.text).as_ref() == Some(&same)).map_or(lines.len(), |(index, _)| index + 1)
+        numbered(&lines).iter().find(|(_, fact)| !fact.old && same_fact(&fact.text).as_ref() == Some(&same)).map_or(lines.len(), |(index, _)| index + 1)
     } else {
         moved.insert(0, format!("- [fait] {text} _(depuis le {day})_"));
         match numbered(&lines).first() {
@@ -201,12 +209,12 @@ fn restore(folder: &Path, line: &str, index: usize) -> AppResult<()> {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn changed(state: &AppState) {
-    super::kick();
+    super::upkeep::kick();
     state.emit(CHANGED, Value::Null);
 }
 
 pub fn command(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
-    let (_, folder) = super::folder_of(state)?;
+    let (_, folder) = super::settings::folder_of(state)?;
     match command {
         "memory.facts" => Ok(json!({ "facts": list(&folder)? })),
         "memory.facts.forget" => {
@@ -229,7 +237,7 @@ pub fn command(state: &AppState, command: &str, args: &Value) -> AppResult<Value
 /// Outil `memory_fact` : `text`, et `replaces` s’il contredit un souvenir ; ou `forget`. `source` : l’agent qui retient ;
 /// la mémoire doit être activée pour lui.
 pub fn agent_tool(state: &AppState, source: &str, args: &Value) -> AppResult<Value> {
-    let (settings, folder) = super::folder_of(state)?;
+    let (settings, folder) = super::settings::folder_of(state)?;
     if let Some(forget) = opt_arg::<String>(args, "forget")? {
         let removed = remove(&folder, |facts| find(facts, &forget, false).map(|(index, _)| *index))?;
         if removed.is_none() {
@@ -240,7 +248,7 @@ pub fn agent_tool(state: &AppState, source: &str, args: &Value) -> AppResult<Val
     }
     let text: String = arg(args, "text")?;
     if !settings.active(source) {
-        return Ok(super::not_saved(&settings));
+        return Ok(super::settings::not_saved(&settings));
     }
     let replaces: Option<String> = opt_arg(args, "replaces")?;
     let done = remember(&folder, &text, replaces.as_deref(), Local::now().date_naive())?;
@@ -255,19 +263,19 @@ pub fn agent_tool(state: &AppState, source: &str, args: &Value) -> AppResult<Val
 }
 
 /// Mémoire coupée : l’agent le sait avant qu’on lui demande de retenir. La même consigne pour tous les harnais.
-fn off(settings: &super::Settings) -> String {
+fn off(settings: &super::settings::Settings) -> String {
     format!(
         "{} Ne retiens rien de toi-même, et ne te sers d’aucun souvenir donné plus haut. Si l’utilisateur te demande de retenir ou \
 de noter quelque chose : dis-lui en une phrase que la mémoire est coupée, que ce n’est donc pas noté, et où l’activer ({}). Ne \
 réponds jamais que c’est noté, et ne le garde pas ailleurs à la place (mémoire du harnais, fichier, carnet).",
-        super::why_not(settings),
-        super::where_to_turn_on(settings)
+        super::settings::why_not(settings),
+        super::settings::where_to_turn_on(settings)
     )
 }
 
 /// Ce qu’un agent reçoit avec un message : quand retenir, et les souvenirs actuels ; ou que la mémoire est coupée.
 pub fn context(state: &AppState, source: &str) -> AppResult<String> {
-    let (settings, folder) = super::folder_of(state)?;
+    let (settings, folder) = super::settings::folder_of(state)?;
     if !settings.active(source) {
         return Ok(off(&settings));
     }

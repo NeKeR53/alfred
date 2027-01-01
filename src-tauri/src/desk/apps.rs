@@ -2,7 +2,8 @@
 //! un fichier, jamais une adresse.
 
 use super::slots::plain;
-use super::{App, Done, Machine};
+use super::Done;
+use super::machine::{App, Machine};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
 

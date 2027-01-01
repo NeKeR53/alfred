@@ -1,6 +1,7 @@
 //! Ajouter, retirer, masquer et habiller les pages.
 
-use super::*;
+use crate::kernel::error::{AppError, AppResult};
+use crate::space::{slug, valid_id, AgentPageDecl, InstancesAs, ModuleManifest, Override, PageDecl, PlaceTarget, PlacedPage, Placement, SectionDecl, Space, Uses};
 use super::adapters::page_files as files;
 
 impl Space {
