@@ -2,6 +2,6 @@
 
 use std::sync::OnceLock;
 
-use super::Screen;
+use super::adapters::screen::Screen;
 
 pub(super) static APP: OnceLock<Screen> = OnceLock::new();

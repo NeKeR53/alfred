@@ -1,13 +1,11 @@
 //! La question d’un agent, telle que la pastille la porte : ses éléments, ses réponses, ses limites.
 
-use super::voice_naming;
+use crate::meetings::api::{Guess, Moment};
 use super::shown_file;
 use super::plan;
 use serde::{Deserialize, Serialize};
 use super::shown_file::{ShownFile};
-use super::viewer::{self};
 use super::answer::{Answer, Browse};
-
 
 pub const MAX_DETAIL: usize = 70;
 
@@ -278,7 +276,7 @@ pub struct Question {
     pub plan: Option<plan::Plan>,
     /// Posée par Alfred lui-même, sur une voix de la réunion (AP-114, `voices.rs`). Ni gardée, ni envoyée à la fenêtre.
     #[serde(skip)]
-    pub own: Option<voice_naming::Own>,
+    pub own: Option<Own>,
     /// Écrite à la fin d’une réponse, sans `ask_user` (AP-150, `written.rs`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_reply: bool,
@@ -363,7 +361,7 @@ impl Question {
     /// Le seul contenu, s’il propose une action : la bulle le montre comme son objet, et ses réponses portent l’action.
     pub fn proposal(&self) -> Option<(&Item, &ShowAction)> {
         let [item] = self.items.as_slice() else { return None };
-        let show = item.show.as_ref().filter(|show| viewer::path_of(show).is_none())?;
+        let show = item.show.as_ref().filter(|show| path_of(show).is_none())?;
         show.action.as_ref().filter(|_| self.actions.is_empty()).map(|action| (item, action))
     }
 
@@ -424,4 +422,21 @@ impl Question {
 /// Le chemin du fichier que montre ce contenu : un document, une image.
 pub fn path_of(show: &Show) -> Option<&str> {
     show.file.as_ref().map(|file| file.path.as_str()).or(show.image.as_deref())
+}
+
+/// Ce que demande Alfred.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Own {
+    /// De qui est la voix de ce moment ?
+    Name { meeting: String, number: i64, at: Moment, guess: Option<Guess>, known: Vec<String> },
+    /// Garder la voix de cette personne ?
+    Keep { meeting: String, at: Moment, name: String },
+}
+
+impl Own {
+    pub fn meeting(&self) -> &str {
+        match self {
+            Own::Name { meeting, .. } | Own::Keep { meeting, .. } => meeting,
+        }
+    }
 }

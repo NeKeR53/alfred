@@ -17,7 +17,8 @@
 //!   partagent un environnement, qui refuse des arguments différents.
 
 use super::adapters::window;
-use super::{stage, veil, Screen};
+use super::adapters::screen::Screen;
+use super::{stage, veil};
 
 pub const PILL: &str = "pastille";
 pub const OVERLAY: &str = "calque";

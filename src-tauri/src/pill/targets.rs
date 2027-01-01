@@ -7,7 +7,6 @@ pub use crate::kernel::contracts::user::AGENT_TARGET;
 
 
 use serde_json::Value;
-use super::{tell};
 use serde_json::json;
 
 
@@ -29,10 +28,10 @@ pub const TOLD_EVENT: &str = "pill:told";
 
 /// Ce que la fenêtre principale ouvre : une conversation, ou le fil d’un agent.
 pub(super) fn open_target(target: &str) -> Value {
-    if let Some(page) = target.strip_prefix(tell::PAGE_TARGET) {
+    if let Some(page) = target.strip_prefix(PAGE_TARGET) {
         return json!({ "page": page });
     }
-    match target.strip_prefix(tell::AGENT_TARGET) {
+    match target.strip_prefix(AGENT_TARGET) {
         Some(agent) => json!({ "agent": agent }),
         None => json!({ "conversation": target }),
     }

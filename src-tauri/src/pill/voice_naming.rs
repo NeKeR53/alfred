@@ -5,28 +5,11 @@
 
 
 
+pub use super::question::{Own};
 use super::question::{Question};
 
 
-
-use crate::meetings::api::{Guess, Moment};
-
-/// Ce que demande Alfred.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Own {
-    /// De qui est la voix de ce moment ?
-    Name { meeting: String, number: i64, at: Moment, guess: Option<Guess>, known: Vec<String> },
-    /// Garder la voix de cette personne ?
-    Keep { meeting: String, at: Moment, name: String },
-}
-
-impl Own {
-    pub fn meeting(&self) -> &str {
-        match self {
-            Own::Name { meeting, .. } | Own::Keep { meeting, .. } => meeting,
-        }
-    }
-}
+use crate::meetings::api::{Moment};
 
 /// Ce qu’il reste à faire hors du verrou de la pastille.
 #[derive(Debug, Clone, PartialEq)]

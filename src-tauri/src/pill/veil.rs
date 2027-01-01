@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use super::adapters::veil as native;
 use super::adapters::window;
-use super::Screen;
+use super::adapters::screen::Screen;
 
 /// La durée du fondu des feuilles (`--dur-base` de socle-ui).
 const FADE: Duration = Duration::from_millis(200);

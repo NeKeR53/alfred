@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use super::adapters::hotkeys::{self, Hotkey};
-use super::Screen;
+use super::adapters::screen::Screen;
 use crate::kernel::error::{AppError, AppResult};
 
 /// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).

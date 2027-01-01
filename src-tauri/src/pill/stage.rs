@@ -19,7 +19,7 @@ use serde::Serialize;
 use super::home::{Button, Spot};
 use super::adapters::{bar as native, window};
 use super::adapters::window::PillWindow;
-use super::Screen;
+use super::adapters::screen::Screen;
 
 /// La place, vers la fenêtre de la pastille.
 pub const PLACE_EVENT: &str = "pill:place";

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::adapters::journal;
-use super::Screen;
+use super::adapters::screen::Screen;
 use super::home::{self, Away, Bar, Follower, Lives, Spot};
 use super::stage::{self, Glance};
 use crate::kernel::state::AppState;
