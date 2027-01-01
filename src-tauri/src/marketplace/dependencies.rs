@@ -6,7 +6,7 @@ use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use crate::space::api::ModuleManifest;
 use crate::kernel::space::Space;
-use super::catalog::{catalog_manifest, display_name};
+use super::manifests::{catalog_manifest, display_name};
 use super::sources::{Marketplace, same_url};
 use super::versions::{is_newer, same_major};
 

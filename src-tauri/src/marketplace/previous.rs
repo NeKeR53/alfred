@@ -11,7 +11,7 @@ use crate::kernel::space::Origin;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::marketplace::update_policy;
-use super::catalog::display_name;
+use super::manifests::display_name;
 use super::install::installed_module;
 use super::placement::{Placement, journal, replace_modules};
 use super::sources::{load, same_url};

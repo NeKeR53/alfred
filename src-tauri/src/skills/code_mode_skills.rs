@@ -277,9 +277,9 @@ fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
             return Ok(Some(launch));
         }
     }
-    let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
+    let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::scripts::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
     if names_a_program(name) && (packaged.is_some() || known()) {
-        if let Some(path) = resolve(name) {
+        if let Some(path) = programs::installed(name) {
             return Ok(Some((path, Vec::new(), gate.cwd.clone())));
         }
     }
@@ -304,7 +304,7 @@ fn raw(gate: &Gate, program: &str, dir: &Path) -> AppResult<Launch> {
         let (python, before) = skill_python::host(program)?;
         return Ok((python, before, start));
     }
-    match resolve(program) {
+    match programs::installed(program) {
         Some(path) => Ok((path, Vec::new(), start)),
         None => Err(absent(gate, program)),
     }
@@ -317,7 +317,7 @@ fn examples(gate: &Gate) -> String {
         let modules = skill_python::modules(home);
         let mut names: Vec<String> = modules.iter().filter_map(|module| module.rsplit('.').next()).map(str::to_string).collect();
         if names.is_empty() {
-            names = crate::skills::programs_of("", home);
+            names = crate::skills::scripts::programs_of("", home);
         }
         for name in names {
             let plain = name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_ascii_digit());
@@ -338,7 +338,7 @@ fn absent(gate: &Gate, program: &str) -> AppError {
 
 /// Mode limité : la commande d’un skill introuvable, ou une commande que seul le shell de l’agent sait lancer.
 fn unknown(gate: &Gate, program: &str) -> AppError {
-    if resolve(program).is_none() && !skill_python::is_python(program) && !program.contains(['/', '\\']) {
+    if programs::installed(program).is_none() && !skill_python::is_python(program) && !program.contains(['/', '\\']) {
         return absent(gate, program);
     }
     AppError::new(format!("Un script ne sait pas encore lancer « {program} » dans le bac à sable de ce mode : lance-le dans ton shell. En « Ne jamais demander », le script le lance.{}", examples(gate)))
@@ -347,7 +347,7 @@ fn unknown(gate: &Gate, program: &str) -> AppError {
 /// Un skill fait de scripts (`scripts/lire.py`) n’installe aucune commande : `lire` désigne alors ce script. Il part du
 /// dossier de son skill.
 fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
-    let own = gate.homes.iter().flat_map(|home| crate::skills::scripts_of(home));
+    let own = gate.homes.iter().flat_map(|home| crate::skills::scripts::scripts_of(home));
     let named: Vec<PathBuf> = own
         .chain(gate.granted.scripts.iter().map(PathBuf::from))
         .filter(|path| skill_dirs::has_file(path) && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
@@ -411,11 +411,6 @@ fn quoted(word: &str, shell: Shell) -> String {
         (false, Shell::Posix) => format!("'{}'", word.replace('\'', "'\\''")),
         (false, Shell::PowerShell) => format!("'{}'", word.replace('\'', "''")),
     }
-}
-
-/// Le programme du skill, installé sur ce poste.
-pub fn resolve(program: &str) -> Option<PathBuf> {
-    programs::installed(program)
 }
 
 /// Dossiers où les tests posent leurs faux programmes, cherchés d’abord.

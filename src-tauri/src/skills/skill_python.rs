@@ -148,7 +148,7 @@ pub fn of_skill(home: &Path, word: &str) -> AppResult<(PathBuf, Vec<String>)> {
         return Ok((found, Vec::new()));
     }
     if skill_dirs::has_file(&home.join("pyproject.toml")) && card(home).contains("uv run") {
-        if let Some(uv) = crate::skills::code_mode_skills::resolve("uv") {
+        if let Some(uv) = programs::installed("uv") {
             return Ok((uv, ["run", "--project", &home.to_string_lossy(), "python"].map(str::to_string).to_vec()));
         }
     }

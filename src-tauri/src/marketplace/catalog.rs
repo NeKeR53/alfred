@@ -1,68 +1,16 @@
 //! Le catalogue d’une source : ses modules, leur contenu et les accès qu’ils demandent.
 
-use super::adapters::module_files;
 use std::collections::BTreeSet;
-use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
-use serde_json::Map;
 use serde_json::json;
-use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use crate::space::api::ModuleManifest;
-use crate::kernel::space as types;
 use crate::kernel::state::AppState;
 use super::dependencies::dependency_plan;
 use super::sources::{clone_dir, find, same_url};
+use super::manifests::{catalog_ids, catalog_manifest, display_name};
 use super::versions::notes_since;
-
-/// Manifeste brut d’un dossier de module. Les copies passent par lui plutôt que par `ModuleManifest` pour ne
-/// perdre aucun champ qu’une version plus récente d’Alfred aurait ajouté.
-pub(super) fn read_manifest_map(dir: &Path) -> AppResult<Map<String, Value>> {
-    let text = module_files::manifest_text(dir)
-        .map_err(|_| AppError::new("Le manifeste du module (module.json) est introuvable."))?;
-    serde_json::from_str(&text)
-        .map_err(|error| AppError::new(format!("Le manifeste du module (module.json) est illisible : {error}")))
-}
-
-pub(super) fn typed_manifest(map: &Map<String, Value>, id: &str) -> AppResult<ModuleManifest> {
-    let mut manifest: ModuleManifest = serde_json::from_value(Value::Object(map.clone()))
-        .map_err(|error| AppError::new(format!("Le manifeste du module « {id} » est illisible : {error}")))?;
-    // Le dossier fait foi, comme dans l’espace.
-    manifest.id = id.to_string();
-    Ok(manifest)
-}
-
-pub(super) fn display_name(manifest: &ModuleManifest) -> &str {
-    if manifest.name.trim().is_empty() {
-        &manifest.id
-    } else {
-        manifest.name.trim()
-    }
-}
-
-pub(super) fn check_module_id(id: &str) -> AppResult<()> {
-    if types::valid_id(id) {
-        Ok(())
-    } else {
-        Err(AppError::new(format!("Identifiant de module invalide : « {id} ».")))
-    }
-}
-
-/// Modules proposés par un marketplace : chaque dossier de la racine du dépôt qui contient un `module.json`.
-pub(super) fn catalog_ids(clone: &Path) -> Vec<String> {
-    let mut ids: Vec<String> = module_files::with_manifest(clone).into_iter().filter(|id| types::valid_id(id)).collect();
-    ids.sort();
-    ids
-}
-
-pub(super) fn catalog_manifest(clone: &Path, id: &str) -> AppResult<ModuleManifest> {
-    typed_manifest(&read_manifest_map(&clone.join(id))?, id)
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Versions et notes
-
 
 /// Ce qu’un module demande au-delà de ses propres pages : l’utilisateur doit le voir avant d’installer, et de
 /// nouveau quand une mise à jour en ajoute.

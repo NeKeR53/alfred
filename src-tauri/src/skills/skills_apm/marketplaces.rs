@@ -1,6 +1,16 @@
 //! Les marketplaces de skills et les jetons des dépôts privés.
 
-use super::*;
+#[cfg(test)]
+use super::testing;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use crate::skills::adapters::{apm_files, apm_hosts};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::sync::Arc;
+use super::program::{HOSTS, failure, program, run, secret_id, space_home};
+use super::project::checked_source;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Marketplaces de skills
@@ -77,7 +87,7 @@ pub(super) fn add_marketplace(state: &AppState, space: &Space, source: &str) -> 
     if !result.ok {
         return Err(failure(&format!("Marketplace « {source} » impossible à ajouter"), &result));
     }
-    crate::skills::journal(state, "skills", &format!("apm/marketplace/{source}"), true, None, "Marketplace de skills ajouté", None);
+    crate::skills::notices::journal(state, "skills", &format!("apm/marketplace/{source}"), true, None, "Marketplace de skills ajouté", None);
     marketplaces(state, space, false)
 }
 
@@ -109,7 +119,7 @@ pub(super) async fn set_token(state: &Arc<AppState>, host: &str, token: &str) ->
     }
     test_token(host, token).await.map_err(|error| AppError::new(format!("Jeton {label} refusé : {}", error.message)))?;
     state.port::<dyn crate::accounts::api::Secrets>().write_async(&secret_id(host), json!({ "token": token })).await?;
-    crate::skills::journal(state, "skills", "apm/jeton", true, None, &format!("Jeton {label} pour APM enregistré"), None);
+    crate::skills::notices::journal(state, "skills", "apm/jeton", true, None, &format!("Jeton {label} pour APM enregistré"), None);
     Ok(json!({ "saved": true }))
 }
 

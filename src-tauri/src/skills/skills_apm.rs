@@ -20,72 +20,44 @@
 //! APM ne donne pas de sortie lisible par une machine pour ses marketplaces ni ses mises à jour : Alfred lit ses
 //! fichiers (`marketplaces.json`, le cache des catalogues, le verrou), et ne garde de sa sortie que le texte d’une erreur.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
 
-use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
-use crate::skills::adapters::apm_receipts::{pack_receipt, unpack_receipt, valid_receipt};
-use crate::skills::adapters::{apm_files, apm_hosts, apm_process, programs, skill_dirs};
-use crate::skills::adapters::apm_process::{cancel, cancels};
-#[cfg(test)]
-use crate::skills::adapters::apm_process::RUNNING;
-use crate::skills::api::{Policy, UpdatePolicies};
+use crate::skills::adapters::apm_process::{self, cancel, cancels};
+use crate::skills::notices::CHANGED;
 
-/// Version d’apm-cli installée par Alfred : celle qu’il connaît.
-pub const APM_VERSION: &str = "0.40.1";
-/// Dossiers de `.alfred/` : le projet APM, le projet où se prépare une mise à jour, la version d’avant.
-const PROJECT: &str = "apm";
-const STAGE: &str = "apm-stage";
-const PREVIOUS: &str = "apm-previous";
-/// Le projet remplacé par une installation, le temps de l’échange : ce n’est pas une version d’avant.
-const REPLACED: &str = "apm-replaced";
-/// Mises à jour en attente d’accord, et date de la dernière vérification.
-const UPDATES_FILE: &str = "apm-updates.json";
-/// Une commande d’APM qui ne finit pas (réseau bloqué) est arrêtée.
-const TIMEOUT: Duration = Duration::from_secs(600);
-/// L’installation d’APM par uv (téléchargement de Python et d’apm-cli) : arrêtée passé ce délai.
-const SETUP_TIMEOUT: Duration = Duration::from_secs(300);
-/// Vérification des mises à jour : une fois par jour au plus.
-const DAILY: Duration = Duration::from_secs(86_400);
-
-/// Hébergeurs dont Alfred garde un jeton pour APM : identifiant, variable d’APM, libellé, page de création.
-pub const HOSTS: [(&str, &str, &str, &str); 3] = [
-    ("github", "GITHUB_APM_PAT", "GitHub", "https://github.com/settings/personal-access-tokens/new"),
-    ("gitlab", "GITLAB_APM_PAT", "GitLab", "https://gitlab.com/-/user_settings/personal_access_tokens"),
-    ("ado", "ADO_APM_PAT", "Azure DevOps", "https://dev.azure.com/_usersSettings/tokens"),
-];
-
-fn secret_id(host: &str) -> String {
-    format!("apm-{host}")
-}
-
+mod manifest;
 mod marketplaces;
+mod packages;
+mod places;
+mod policies;
 mod program;
 mod project;
+mod queue;
+mod staging;
+mod status;
 mod updates;
+mod versions;
 
-use marketplaces::*;
-pub use program::*;
-pub use project::*;
-pub use updates::*;
+use marketplaces::{add_marketplace, host_entry, marketplaces, remove_marketplace, set_token};
+use program::{secret_id, set_path, setup};
+use project::install;
+use queue::exclusive;
+use status::status;
+use updates::{accept, check, rollback};
+
+pub use packages::{package_of, packages};
+pub use places::{project_dir, skill_dir, skills_root};
+pub use policies::retarget;
+pub use project::remove;
+pub use updates::check_in_background;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Commandes
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Un seul travail d’APM à la fois sur le projet : installation, retrait, vérification, mise à jour, retour.
-fn exclusive() -> std::sync::MutexGuard<'static, ()> {
-    static WORK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    WORK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !command.starts_with("skillsApm.") {
@@ -142,7 +114,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         .await
         .map_err(|_| AppError::new("La commande d’APM a été interrompue."))??;
         if changed {
-            state.emit(crate::skills::CHANGED, Value::Null);
+            state.emit(CHANGED, Value::Null);
         }
         Ok(value)
     }
@@ -154,6 +126,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 pub mod testing {
     //! Faux APM pour les tests : un script Python qui imite les commandes dont Alfred se sert, à partir de dépôts
     //! locaux (`<remote>/<owner>/<repo>/`, dont chaque dossier `skills/<nom>/` est un skill).
+
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -435,8 +408,19 @@ mod tests {
     #[cfg(unix)]
     use std::fs;
     use std::time::Instant;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use super::manifest::{manifest_refs, text};
+    use super::places::{PREVIOUS, REPLACED, STAGE};
+    use super::program::*;
+    use super::project::checked_source;
     use super::testing::{fake, publish, tag};
+    use super::updates::is_script;
+    use super::versions::{compatibility, semver};
     use super::*;
+    use crate::kernel::space::Space;
+    use crate::skills::adapters::apm_process::RUNNING;
     use crate::accounts::clients::testing::{invoke, test_state};
 
     const SKILL: &str = "---\nname: pdf\ndescription: Lit les PDF.\n---\n# PDF\n";
