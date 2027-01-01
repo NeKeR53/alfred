@@ -4,204 +4,54 @@
 //! L’identifiant est fait par Alfred, jamais un chemin reçu. Un enregistrement ou un import va d’abord dans un
 //! brouillon `voices/draft-<id>.wav`, retiré à l’abandon et au démarrage. Tout reste sur cet ordinateur.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::adapters::disk;
+use super::api::{words, Gathering, SoundReading, Speaker, ALFRED};
+use super::chosen_voice::{COMPUTER, KOKORO};
+use super::failed_voices::told_with;
+use super::holder::{owner, LIBRARY_OWNER};
+use super::listening::{listen_cancel, listen_end, open_microphone};
+use super::preload::reload;
 use super::resample::read_wav;
-use super::tts::{VoiceRef, Voicing};
-use super::api::{Gathering, SoundReading};
+use super::running::EVENT;
+use super::settings::{backend_in_use, load_config};
+use super::shelf::{dir, file_of, free_name, locked, new_id, stop_play, write_wav, DRAFT, STOP_PLAY};
+use super::speaking::speak;
+use super::stored::{save_config, stored_config};
+use super::voice_sound::{best_passage, check, process, RATE};
 use super::{config, LibraryVoice, VoiceConfig};
 use crate::ai::api::{Capability, LocalModels};
 use crate::kernel::contracts::user::Presence;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
-pub const COMPUTER: &str = "computer";
-pub const KOKORO: &str = "kokoro";
+#[cfg(test)]
+pub use super::api::Wanted;
+#[cfg(test)]
+use super::api::USUAL;
+#[cfg(test)]
+use super::api::named;
+#[cfg(test)]
+use super::chosen_voice::{session_line, voicing, wanted};
+#[cfg(test)]
+use super::failed_voices::failed;
+#[cfg(test)]
+use super::voice_sound::{rms, LONGEST, MARGIN};
+#[cfg(test)]
+use super::voicing::Voicing;
 
-/// Échantillons par seconde d’une voix.
-pub(super) const RATE: u32 = 24_000;
-/// Sous cette durée utile, la voix est refusée ; sous la seconde, elle est un peu courte.
-const TOO_SHORT: f32 = 5.0;
-const SHORT: f32 = 10.0;
-/// Un import garde au plus ce passage.
-const LONGEST: f32 = 20.0;
 /// Un enregistrement s’arrête seul.
 const RECORD_AT_MOST: u64 = 30;
 /// Un fichier importé se lit au plus jusque-là.
 const IMPORT_AT_MOST: usize = 10 * 60 * RATE as usize;
-/// Une image d’analyse : 20 ms.
-const FRAME: usize = RATE as usize / 50;
-/// Gardé avant et après la parole : 200 ms.
-const MARGIN: usize = RATE as usize / 5;
-const MAX_NAME: usize = 40;
-const DRAFT: &str = "draft-";
-/// Propriétaire du micro pendant un enregistrement.
-pub(super) const OWNER: &str = "voice-library";
-
-fn dir(state: &AppState) -> PathBuf {
-    super::voice_dir(state).join("voices")
-}
-
-fn file_of(state: &AppState, id: &str) -> PathBuf {
-    dir(state).join(format!("{id}.wav"))
-}
-
-// --- Le son ----------------------------------------------------------------------------------------------------------
-
-/// Ce que vaut un enregistrement : sa durée utile, son verdict et ce qui le gêne. L’interface écrit les phrases.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Check {
-    pub seconds: f32,
-    /// `tooShort` (refusé), `short` ou `good`.
-    pub quality: &'static str,
-    /// `low`, `clipped`, `noisy` : des avis, l’ajout reste possible.
-    pub warnings: Vec<&'static str>,
-}
-
-struct Frames {
-    levels: Vec<f32>,
-    /// Bruit de fond : le niveau des images les plus calmes.
-    noise: f32,
-    /// Niveau de la parole : celui des images fortes.
-    loud: f32,
-    threshold: f32,
-}
-
-impl Frames {
-    fn of(samples: &[f32]) -> Self {
-        let levels: Vec<f32> = samples.chunks(FRAME).map(rms).collect();
-        let mut sorted = levels.clone();
-        sorted.sort_by(f32::total_cmp);
-        let at = |part: usize| sorted.get(sorted.len().saturating_sub(1) * part / 100).copied().unwrap_or(0.0);
-        let (noise, loud) = (at(5), at(95));
-        // Entre le bruit et la parole, sans dépasser la moitié de la parole : un son continu reste de la parole.
-        let threshold = (noise * 3.0).min(loud * 0.5).max(loud * 0.1).max(0.002);
-        Self { levels, noise, loud, threshold }
-    }
-
-    fn speaks(&self, frame: usize) -> bool {
-        self.levels[frame] > self.threshold
-    }
-
-    /// De la première à la dernière image de parole, en échantillons.
-    fn speech(&self, length: usize) -> Option<(usize, usize)> {
-        let first = (0..self.levels.len()).find(|frame| self.speaks(*frame))?;
-        let last = (0..self.levels.len()).rev().find(|frame| self.speaks(*frame))?;
-        Some((first * FRAME, ((last + 1) * FRAME).min(length)))
-    }
-
-    /// Niveau efficace des seules images de parole.
-    fn spoken_level(&self) -> f32 {
-        let spoken: Vec<f32> = (0..self.levels.len()).filter(|frame| self.speaks(*frame)).map(|frame| self.levels[frame]).collect();
-        rms(&spoken)
-    }
-}
-
-fn rms(samples: &[f32]) -> f32 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32).sqrt()
-}
-
-/// Contrôle un son mono à 24 kHz, tel qu’il vient du micro ou du fichier.
-pub fn check(samples: &[f32]) -> Check {
-    let frames = Frames::of(samples);
-    let seconds = frames.speech(samples.len()).map_or(0.0, |(from, to)| (to - from) as f32 / RATE as f32);
-    let quality = match seconds {
-        seconds if seconds < TOO_SHORT => "tooShort",
-        seconds if seconds < SHORT => "short",
-        _ => "good",
-    };
-    let mut warnings = Vec::new();
-    // −40 dBFS.
-    if seconds > 0.0 && frames.spoken_level() < 0.01 {
-        warnings.push("low");
-    }
-    if samples.iter().filter(|sample| sample.abs() >= 0.99).count() * 1000 > samples.len() {
-        warnings.push("clipped");
-    }
-    // Moins de 16 dB entre la parole et le silence.
-    if seconds > 0.0 && frames.noise > 0.0 && frames.loud / frames.noise < 6.0 {
-        warnings.push("noisy");
-    }
-    Check { seconds, quality, warnings }
-}
-
-/// Silences retirés au début et à la fin (200 ms gardées), niveau ramené vers −20 dBFS sans saturer.
-pub fn process(samples: &[f32]) -> Vec<f32> {
-    let frames = Frames::of(samples);
-    let Some((from, to)) = frames.speech(samples.len()) else { return Vec::new() };
-    let kept = &samples[from.saturating_sub(MARGIN)..(to + MARGIN).min(samples.len())];
-    let peak = kept.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-    let gain = (0.1 / frames.spoken_level().max(1e-6)).min(0.98 / peak.max(1e-6)).min(30.0);
-    kept.iter().map(|sample| sample * gain).collect()
-}
-
-/// Le meilleur passage continu de 20 s au plus : coupé au milieu d’un silence, jamais au milieu d’un mot.
-pub fn best_passage(samples: &[f32]) -> std::ops::Range<usize> {
-    let longest = (LONGEST * RATE as f32) as usize;
-    let frames = Frames::of(samples);
-    let Some((from, to)) = frames.speech(samples.len()) else { return 0..samples.len().min(longest) };
-    if to - from <= longest - 2 * MARGIN {
-        return from.saturating_sub(MARGIN)..(to + MARGIN).min(samples.len());
-    }
-    // Les milieux des silences d’au moins 160 ms, et les deux bords.
-    let mut cuts = vec![0];
-    let mut quiet = 0;
-    for frame in 0..frames.levels.len() {
-        if frames.speaks(frame) {
-            if quiet >= 8 {
-                cuts.push((frame - quiet / 2) * FRAME);
-            }
-            quiet = 0;
-        } else {
-            quiet += 1;
-        }
-    }
-    cuts.push(samples.len());
-    let mut spoken = vec![0usize];
-    for frame in 0..frames.levels.len() {
-        spoken.push(spoken[frame] + usize::from(frames.speaks(frame)));
-    }
-    let count = |at: usize| spoken[(at / FRAME).min(frames.levels.len())];
-    let mut best = (0, 0..0);
-    for (index, start) in cuts.iter().enumerate() {
-        for end in cuts[index + 1..].iter().take_while(|end| **end - *start <= longest) {
-            let said = count(*end) - count(*start);
-            if said > best.0 {
-                best = (said, *start..*end);
-            }
-        }
-    }
-    // Aucun silence utile (5 s de parole au moins) : l’image la plus calme des dernières secondes du passage.
-    if best.0 * FRAME < (TOO_SHORT * RATE as f32) as usize {
-        let start = from.saturating_sub(MARGIN);
-        let (low, high) = ((start + longest * 3 / 4) / FRAME, (start + longest) / FRAME);
-        let quietest = (low..high.min(frames.levels.len())).min_by(|a, b| frames.levels[*a].total_cmp(&frames.levels[*b]));
-        return start..quietest.map_or((start + longest).min(samples.len()), |frame| frame * FRAME);
-    }
-    best.1
-}
-
-fn write_wav(path: &Path, samples: &[f32]) -> AppResult<()> {
-    disk::write_wav(path, RATE, samples).map_err(|fault| match fault {
-        disk::WriteFault::Folder(error) => error.into(),
-        disk::WriteFault::Wav(error) => AppError::new(format!("La voix n’a pas été écrite : {error}.")),
-    })
-}
 
 // --- Le texte et le nom ----------------------------------------------------------------------------------------------
-
-/// Les mots, sans casse, accents ni ponctuation.
 
 /// Part des mots communs, dans l’ordre, entre deux textes.
 fn likeness(expected: &str, heard: &str) -> f32 {
@@ -229,213 +79,22 @@ pub fn settled_text(expected: Option<&str>, heard: Option<&str>) -> (String, boo
     }
 }
 
-pub use super::api::{named, Wanted, ALFRED, USUAL};
-use super::api::words;
-
-pub fn wanted(state: &AppState, said: &str) -> Wanted {
-    let said = said.trim();
-    if said.is_empty() {
-        return Wanted::default();
-    }
-    let Ok(config) = super::load_config(state) else { return Wanted::default() };
-    let Some(id) = named(&config.voices, said) else {
-        let names = names_line(&config.voices);
-        let hint = if names.is_empty() {
-            format!("Aucune voix « {said} » : la bibliothèque est vide (Réglages › Voix › Alfred parle). Alfred parle avec sa voix.")
-        } else {
-            format!("Aucune voix « {said} » : Alfred parle avec sa voix. Voix disponibles : {names}.")
-        };
-        return Wanted { id: None, name: None, hint: Some(hint) };
-    };
-    let backend = super::backend_in_use(state, &config);
-    let main = config.main_voice.clone().filter(|_| backend == config::TTS_QWEN).unwrap_or_else(|| ALFRED.into());
-    let found = config.voices.iter().find(|voice| voice.id == id);
-    let name = (id != main).then(|| found.map_or_else(|| "Alfred".to_string(), |voice| voice.name.clone()));
-    // Ce qui l’empêche de se dire : l’agent l’apprend tout de suite, une autre voix ne la remplace pas en silence.
-    let hint = found.and_then(|voice| {
-        let name = &voice.name;
-        if !config.enabled || !config.read_replies {
-            Some(format!("La voix d’Alfred est coupée (Réglages › Voix) : le récit avec « {name} » se lira sans être dit."))
-        } else if super::speech_model::paths().is_none() || !super::adapters::qwen_engine::available() {
-            Some(format!("La voix « {name} » ne peut pas servir : le modèle de la voix d’Alfred n’est pas téléchargé (Réglages › Voix › Alfred parle). La voix habituelle parlera. Dis-le à l’utilisateur."))
-        } else if !disk::readable_sound(&file_of(state, &voice.id)) {
-            Some(format!("La voix « {name} » ne peut pas servir : son enregistrement est absent ou illisible. Une autre voix parlera. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
-        } else if failed(&voice.id) {
-            Some(format!("La voix « {name} » n’a pas pu servir la dernière fois : une autre voix a parlé. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
-        } else {
-            None
-        }
-    });
-    Wanted { id: Some(id), name, hint }
-}
-
-/// Les voix demandées qui n’ont pas pu servir à leur dernière phrase.
-static FAILED: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-pub fn failed(id: &str) -> bool {
-    FAILED.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|known| known == id)
-}
-
-/// Une phrase demandée avec la voix `id` vient d’être dite : `served`, avec elle.
-pub fn told_with(id: &str, served: bool) {
-    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
-    failed.retain(|known| known != id);
-    if !served {
-        failed.push(id.to_string());
-    }
-}
-
-fn names_line(voices: &[LibraryVoice]) -> String {
-    voices.iter().map(|voice| format!("« {} »", voice.name)).collect::<Vec<_>>().join(", ")
-}
-
-/// La ligne des consignes d’un agent : les voix qu’il peut prendre. Rien si la bibliothèque est vide.
-pub fn session_line(state: &AppState) -> Option<String> {
-    let config = super::load_config(state).ok()?;
-    (!config.voices.is_empty()).then(|| {
-        format!(
-            "Voix : {}. « raconte avec ma voix » : `voice` avec ce nom, pour ce récit seulement.",
-            names_line(&config.voices)
-        )
-    })
-}
-
-/// Comment dire une phrase : `wanted`, la voix demandée ; sinon la voix principale.
-pub fn voicing(state: &AppState, wanted: Option<&str>) -> Voicing {
-    let Ok(config) = super::load_config(state) else { return Voicing::Usual };
-    let cloned = |id: &str| {
-        let voice = config.voices.iter().find(|voice| voice.id == id)?;
-        let reference = file_of(state, &voice.id);
-        disk::installed(&reference).then(|| Voicing::Clone(VoiceRef { reference, text: voice.text.clone(), made: voice.created_at }))
-    };
-    let main = || {
-        let qwen = config.main_voice.is_some() && super::backend_in_use(state, &config) == config::TTS_QWEN;
-        config.main_voice.as_deref().filter(|_| qwen).and_then(&cloned).unwrap_or_default()
-    };
-    match wanted {
-        Some(USUAL) => Voicing::Usual,
-        Some(ALFRED) => Voicing::Alfred,
-        Some(COMPUTER) => Voicing::Computer,
-        Some(KOKORO) => Voicing::Kokoro,
-        Some(id) => cloned(id).unwrap_or_else(|| {
-            log::warn!("Voix demandée absente de la bibliothèque : la principale parle.");
-            told_with(id, false);
-            main()
-        }),
-        None => main(),
-    }
-}
-
-/// Les phrases dites avec une voix demandée : la réécoute la garde. (conversation, phrase, voix).
-static SPOKEN: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
-
-pub fn remember(conversation: &str, phrase: &str, voice: &str) {
-    let mut spoken = SPOKEN.lock().unwrap_or_else(PoisonError::into_inner);
-    spoken.retain(|(known, said, _)| !(known == conversation && said == phrase));
-    spoken.push((conversation.into(), phrase.into(), voice.into()));
-    if spoken.len() > 200 {
-        spoken.remove(0);
-    }
-}
-
-/// La voix de la phrase `text` de cette conversation (« Mails : … » la porte aussi).
-pub fn remembered(conversation: &str, text: &str) -> Option<String> {
-    let spoken = SPOKEN.lock().unwrap_or_else(PoisonError::into_inner);
-    let same = |said: &str| !said.is_empty() && text.strip_suffix(said).is_some_and(|before| before.is_empty() || before.ends_with(": "));
-    spoken.iter().rev().find(|(known, said, _)| known == conversation && same(said)).map(|(.., voice)| voice.clone())
-}
-
 // --- La configuration ------------------------------------------------------------------------------------------------
-
-/// Une écriture des réglages de la voix à la fois.
-static EDIT: Mutex<()> = Mutex::new(());
-
-fn locked() -> std::sync::MutexGuard<'static, ()> {
-    EDIT.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 fn edit<T>(state: &AppState, change: impl FnOnce(&mut VoiceConfig) -> AppResult<T>) -> AppResult<T> {
     let _guard = locked();
-    let mut config = super::stored_config(state)?;
+    let mut config = stored_config(state)?;
     let done = change(&mut config)?;
-    super::save_config(state, &config)?;
+    save_config(state, &config)?;
     Ok(done)
 }
 
 /// Des réglages reçus de l’interface : la bibliothèque n’a que ses propres commandes.
 pub(super) fn keeping_library(state: &AppState, mut config: VoiceConfig) -> AppResult<()> {
     let _guard = locked();
-    let stored = super::stored_config(state)?;
+    let stored = stored_config(state)?;
     (config.voices, config.main_voice, config.library_migrated) = (stored.voices, stored.main_voice, stored.library_migrated);
-    super::save_config(state, &config)
-}
-
-/// Reprend l’enregistrement d’avant la bibliothèque, une fois : il devient « Ma voix », principale s’il servait. Son
-/// fichier reste où il est ; absent ou illisible, rien ne change et rien n’est bloqué.
-pub(super) fn migrate(state: &AppState, config: VoiceConfig) -> VoiceConfig {
-    static UNREADABLE: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
-    let due = |config: &VoiceConfig| !config.library_migrated && (config.qwen_reference.is_some() || config.qwen_own_reference.is_some());
-    if !due(&config) {
-        return config;
-    }
-    let _guard = locked();
-    // Un autre appel a pu le faire pendant l’attente.
-    let Ok(mut config) = super::stored_config(state) else { return config };
-    let Some(source) = config.qwen_reference.clone().or_else(|| config.qwen_own_reference.clone()).filter(|_| due(&config)) else {
-        return config;
-    };
-    let source = config::expand_home(&source);
-    let text = config.qwen_reference_text.trim().to_string();
-    let mut unreadable = UNREADABLE.lock().unwrap_or_else(PoisonError::into_inner);
-    let unreadable = unreadable.get_or_insert_default();
-    if text.is_empty() || unreadable.contains(&source) {
-        return config;
-    }
-    let id = new_id();
-    let copied = read_wav(&source, RATE).map_err(AppError::new).and_then(|samples| {
-        let kept = process(&samples);
-        write_wav(&file_of(state, &id), &kept)?;
-        Ok(kept.len() as f32 / RATE as f32)
-    });
-    let seconds = match copied {
-        Ok(seconds) if seconds > 0.0 => seconds,
-        other => {
-            if let Err(error) = other {
-                log::warn!("Voix d’avant non reprise : {}", error.message);
-            }
-            if disk::installed(&source) {
-                unreadable.insert(source);
-            }
-            return config;
-        }
-    };
-    let name = free_name(&config.voices, &crate::kernel::i18n::tr(crate::kernel::i18n::fr("Ma voix")), None);
-    config.voices.push(LibraryVoice { id: id.clone(), name, text, seconds, created_at: crate::kernel::clock::now_millis() });
-    if config.qwen_reference.is_some() {
-        config.main_voice = Some(id);
-    }
-    config.library_migrated = true;
-    if let Err(error) = super::save_config(state, &config) {
-        log::warn!("Voix d’avant non enregistrée : {}", error.message);
-    }
-    config
-}
-
-fn new_id() -> String {
-    format!("v{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
-}
-
-/// Un nom libre : « Ma voix », « Ma voix 2 »…
-fn free_name(voices: &[LibraryVoice], wanted: &str, of: Option<&str>) -> String {
-    let wanted: String = wanted.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_NAME).collect();
-    let taken = |name: &str| {
-        let name = words(name);
-        name == [ALFRED] || voices.iter().any(|voice| Some(voice.id.as_str()) != of && words(&voice.name) == name)
-    };
-    if !taken(&wanted) {
-        return wanted;
-    }
-    (2..).map(|rank| format!("{wanted} {rank}")).find(|name| !taken(name)).unwrap_or(wanted)
+    save_config(state, &config)
 }
 
 // --- Les brouillons --------------------------------------------------------------------------------------------------
@@ -448,12 +107,6 @@ fn draft_file(state: &AppState, draft: &str) -> AppResult<PathBuf> {
         return Err(AppError::new("Cet enregistrement n’existe plus : recommencez."));
     }
     Ok(path)
-}
-
-/// Au démarrage, une fois : les brouillons d’avant sont retirés.
-pub(super) fn startup(state: &AppState) {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| disk::sweep(&dir(state), DRAFT));
 }
 
 /// Contrôle puis range le son `raw` (mono 24 kHz) dans le brouillon, seul de son espèce.
@@ -524,7 +177,7 @@ async fn record_start(state: &Arc<AppState>) -> AppResult<Value> {
         return Err(AppError::new("Une réunion ou une conversation écoute déjà : enregistrez votre voix après."));
     }
     finished().take();
-    super::open_microphone(state, OWNER, false).await?;
+    open_microphone(state, LIBRARY_OWNER, false).await?;
     let take = TAKE.fetch_add(1, Ordering::SeqCst) + 1;
     crate::kernel::blocking::spawn(watch_take(state.clone(), take));
     Ok(Value::Null)
@@ -535,7 +188,7 @@ async fn watch_take(state: Arc<AppState>, take: u64) {
     let started = tokio::time::Instant::now();
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        if TAKE.load(Ordering::SeqCst) != take || super::owner().as_deref() != Some(OWNER) {
+        if TAKE.load(Ordering::SeqCst) != take || owner().as_deref() != Some(LIBRARY_OWNER) {
             return;
         }
         let seconds = started.elapsed().as_secs_f32();
@@ -546,7 +199,7 @@ async fn watch_take(state: Arc<AppState>, take: u64) {
                 Err(error) => log::warn!("Enregistrement de la voix : {}", error.message),
             }
         }
-        state.emit(super::EVENT, json!({ "type": "recording", "seconds": seconds.min(RECORD_AT_MOST as f32), "done": done }));
+        state.emit(EVENT, json!({ "type": "recording", "seconds": seconds.min(RECORD_AT_MOST as f32), "done": done }));
         if done {
             return;
         }
@@ -555,7 +208,7 @@ async fn watch_take(state: Arc<AppState>, take: u64) {
 
 /// Ferme le micro et range le son dans un brouillon.
 async fn record_end(state: &Arc<AppState>) -> AppResult<Value> {
-    let heard = super::listen_end(state, OWNER).await?;
+    let heard = listen_end(state, LIBRARY_OWNER).await?;
     let dir = dir(state);
     blocking(move || keep_draft(&dir, heard.samples())).await
 }
@@ -571,15 +224,15 @@ async fn record_stop(state: &Arc<AppState>) -> AppResult<Value> {
 async fn record_cancel(state: &Arc<AppState>) -> AppResult<Value> {
     TAKE.fetch_add(1, Ordering::SeqCst);
     finished().take();
-    super::listen_cancel(state, OWNER).await
+    listen_cancel(state, LIBRARY_OWNER).await
 }
 
 // --- Les commandes ---------------------------------------------------------------------------------------------------
 
 /// La liste des Réglages : les voix, et la principale.
 fn list(state: &AppState) -> AppResult<Value> {
-    let config = super::load_config(state)?;
-    let main = match super::backend_in_use(state, &config).as_str() {
+    let config = load_config(state)?;
+    let main = match backend_in_use(state, &config).as_str() {
         config::TTS_SYSTEM => COMPUTER.to_string(),
         config::TTS_KOKORO => KOKORO.to_string(),
         _ => config.main_voice.clone().unwrap_or_else(|| ALFRED.into()),
@@ -656,7 +309,7 @@ fn add(state: &AppState, draft: &str, name: &str, text: &str, id: Option<&str>) 
 
 /// La voix principale. Rien n’est rechargé tant que le moteur reste le même : la voix part avec chaque phrase.
 async fn set_main(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
-    let before = super::backend_in_use(state, &super::load_config(state)?);
+    let before = backend_in_use(state, &load_config(state)?);
     let backend = match id {
         COMPUTER => config::TTS_SYSTEM,
         KOKORO => config::TTS_KOKORO,
@@ -676,17 +329,10 @@ async fn set_main(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     })?;
     let wish = (backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
     state.port::<dyn LocalModels>().want(state, Capability::Speech, wish)?;
-    if super::backend_in_use(state, &super::load_config(state)?) != before {
-        super::reload(state).await;
+    if backend_in_use(state, &load_config(state)?) != before {
+        reload(state).await;
     }
     list(state)
-}
-
-/// Arrête l’écoute d’un brouillon.
-static STOP_PLAY: AtomicBool = AtomicBool::new(false);
-
-pub(super) fn stop_play() {
-    STOP_PLAY.store(true, Ordering::SeqCst);
 }
 
 async fn draft_play(state: &AppState, draft: &str) -> AppResult<Value> {
@@ -703,7 +349,7 @@ async fn draft_play(state: &AppState, draft: &str) -> AppResult<Value> {
 /// Transcrit le brouillon sur cet ordinateur. Sans modèle, le texte à lire (ou un champ vide) reste.
 async fn draft_text(state: &Arc<AppState>, draft: &str, expected: Option<String>) -> AppResult<Value> {
     let path = draft_file(state, draft)?;
-    let heard = match super::files::transcribe(state, path, OWNER, draft).await {
+    let heard = match super::files::transcribe(state, path, LIBRARY_OWNER, draft).await {
         Ok(read) => read["text"].as_str().map(str::to_string),
         Err(error) => {
             log::info!("Brouillon de voix non transcrit : {}", error.message);
@@ -717,13 +363,13 @@ async fn draft_text(state: &Arc<AppState>, draft: &str, expected: Option<String>
 /// La phrase d’essai dite avec cette voix : ni trace ni journal.
 async fn preview(state: &Arc<AppState>, id: &str, text: &str) -> AppResult<Value> {
     if !matches!(id, ALFRED | COMPUTER | KOKORO) {
-        known(&super::load_config(state)?, id)?;
+        known(&load_config(state)?, id)?;
         if super::speech_model::paths().is_none() {
             return Err(AppError::new("la voix d'Alfred n'est pas installée (Réglages › Voix › Alfred parle)"));
         }
     }
-    let speaker = super::reply::Speaker { voice: Some(id.to_string()), written: true, replay: true, ..Default::default() };
-    super::speak(state, text, &speaker).await
+    let speaker = Speaker { voice: Some(id.to_string()), written: true, replay: true, ..Default::default() };
+    speak(state, text, &speaker).await
 }
 
 pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {

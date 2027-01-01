@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
 use super::api::*;
-use super::{dictation_models, library, reply};
+use super::{chosen_voice, dictation_models, failed_voices, reply};
 use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
@@ -58,11 +58,11 @@ impl Speech for Speaking {
     }
 
     fn route<'a>(&'a self, state: &'a Arc<AppState>, also: Option<&'a str>) -> BoxFuture<'a, AppResult<()>> {
-        Box::pin(super::route_speech(state, also))
+        Box::pin(super::speaking::route_speech(state, also))
     }
 
     fn play_clip(&self, samples: &[f32], rate: u32, stop: &AtomicBool) -> Result<(), String> {
-        super::play_clip(samples, rate, stop)
+        super::speaking::play_clip(samples, rate, stop)
     }
 }
 
@@ -94,25 +94,25 @@ impl Silencing for Quieting {
 
 impl Microphone for Listening {
     fn listen<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, AppResult<()>> {
-        Box::pin(async move { super::listen_start(state, who).await.map(|_| ()) })
+        Box::pin(async move { super::listening::listen_start(state, who).await.map(|_| ()) })
     }
 
     fn ear<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, Option<Ear>> {
         Box::pin(async move {
-            let sink = super::listen_sink(state, who).await?;
+            let sink = super::listening::listen_sink(state, who).await?;
             Some(Ear(Box::new(move |from| sink.since(from))))
         })
     }
 
     fn finish<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, AppResult<Heard>> {
         Box::pin(async move {
-            let heard = super::listen_end(state, who).await?;
+            let heard = super::listening::listen_end(state, who).await?;
             Ok(Heard(Box::new(move || Box::pin(heard.text()))))
         })
     }
 
     fn cancel<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, AppResult<()>> {
-        Box::pin(async move { super::listen_cancel(state, who).await.map(|_| ()) })
+        Box::pin(async move { super::listening::listen_cancel(state, who).await.map(|_| ()) })
     }
 
     fn in_call(&self) -> BoxFuture<'_, bool> {
@@ -126,7 +126,7 @@ impl Microphone for Listening {
 
 impl Dictation for Models {
     fn choice(&self, state: &AppState) -> AppResult<DictationChoice> {
-        super::dictation_choice(state)
+        super::settings::dictation_choice(state)
     }
 
     fn model(&self, id: &str) -> Option<Model> {
@@ -134,18 +134,18 @@ impl Dictation for Models {
     }
 
     fn chosen(&self, state: &AppState) -> AppResult<bool> {
-        let config = super::load_config(state)?;
+        let config = super::settings::load_config(state)?;
         Ok(config.whisper_level.is_some() || !config.whisper_model.as_os_str().is_empty())
     }
 
     fn keep(&self, state: &AppState, id: &str) -> AppResult<()> {
-        let mut config = super::load_config(state)?;
+        let mut config = super::settings::load_config(state)?;
         config.whisper_level = Some(id.to_string());
-        super::save_config(state, &config)
+        super::stored::save_config(state, &config)
     }
 
     fn levels(&self, state: &AppState, current: &str) -> AppResult<Value> {
-        let config = super::load_config(state)?;
+        let config = super::settings::load_config(state)?;
         Ok(dictation_models::status(Some(current), &config.whisper_model))
     }
 
@@ -154,7 +154,7 @@ impl Dictation for Models {
     }
 
     fn use_model<'a>(&'a self, state: &'a Arc<AppState>, id: &'a str) -> BoxFuture<'a, AppResult<()>> {
-        Box::pin(async move { super::use_whisper_level(state, id).await.map(|_| ()) })
+        Box::pin(async move { super::whisper::use_whisper_level(state, id).await.map(|_| ()) })
     }
 
     fn transcriber(&self, state: &AppState, model: PathBuf, language: &str) -> AppResult<Arc<dyn Transcriber>> {
@@ -164,36 +164,36 @@ impl Dictation for Models {
 
 impl Voices for Library {
     fn wanted(&self, state: &AppState, said: &str) -> Wanted {
-        library::wanted(state, said)
+        chosen_voice::wanted(state, said)
     }
 
     fn failed(&self, id: &str) -> bool {
-        library::failed(id)
+        failed_voices::failed(id)
     }
 
     fn session_line(&self, state: &AppState) -> Option<String> {
-        library::session_line(state)
+        chosen_voice::session_line(state)
     }
 
     fn library(&self, state: &AppState) -> AppResult<Vec<LibraryVoice>> {
-        Ok(super::load_config(state)?.voices)
+        Ok(super::settings::load_config(state)?.voices)
     }
 }
 
 async fn run(state: &Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
-    super::handle(state, command, &args).await.unwrap_or_else(|| Err(AppError::new(format!("Commande {command} inconnue."))))
+    super::commands::handle(state, command, &args).await.unwrap_or_else(|| Err(AppError::new(format!("Commande {command} inconnue."))))
 }
 
 /// La voix d’Alfred : ce qui sert, ce qu’il lui faut, son téléchargement et les fichiers Kokoro indiqués.
 async fn speech_offer(state: &Arc<AppState>) -> AppResult<Value> {
     let status = run(state, "voice.status", Value::Null).await?;
-    let config = super::load_config(state)?;
+    let config = super::settings::load_config(state)?;
     Ok(json!({
         "installed": status["qwenInstalled"],
         "download": status["qwenDownload"],
         // Sans la carte graphique qu’il lui faut, la voix d’Alfred parle trop tard : la voix du système est conseillée.
         "fits": super::fits_alfred_voice(),
-        "backend": super::backend_in_use(state, &config),
+        "backend": super::settings::backend_in_use(state, &config),
         "bytes": super::speech_model::BYTES,
         "kokoro": { "python": config.kokoro_python, "model": config.kokoro_model, "voices": config.kokoro_voices },
     }))
@@ -205,7 +205,7 @@ impl LocalEngine for Models {
     }
     fn ready(&self, state: &AppState, capability: Capability) -> bool {
         // La voix du système parle toujours.
-        capability == Capability::Speech || super::dictation_ready(state)
+        capability == Capability::Speech || super::settings::dictation_ready(state)
     }
     fn offer<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability) -> BoxFuture<'a, AppResult<Value>> {
         Box::pin(async move {
@@ -219,12 +219,12 @@ impl LocalEngine for Models {
         if capability != Capability::Transcription {
             return None;
         }
-        wanted.and_then(|id| dictation_models::find(id).map(|level| level.label.to_string())).or_else(|| super::dictation_choice(state).ok().map(|choice| choice.label))
+        wanted.and_then(|id| dictation_models::find(id).map(|level| level.label.to_string())).or_else(|| super::settings::dictation_choice(state).ok().map(|choice| choice.label))
     }
     fn serve<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, AppResult<()>> {
         Box::pin(async move {
             if capability == Capability::Speech {
-                let mut config = serde_json::to_value(super::load_config(state)?)?;
+                let mut config = serde_json::to_value(super::settings::load_config(state)?)?;
                 config["ttsBackend"] = json!(model);
                 run(state, "voice.settings.set", json!({ "config": config })).await?;
             } else {
@@ -246,8 +246,8 @@ impl LocalEngine for Models {
     fn download<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
         Box::pin(async move {
             match capability {
-                Capability::Speech => super::handle(state, "voice.qwen.install", &Value::Null).await,
-                _ => super::handle(state, "voice.whisper.download", &json!({ "level": model })).await,
+                Capability::Speech => super::commands::handle(state, "voice.qwen.install", &Value::Null).await,
+                _ => super::commands::handle(state, "voice.whisper.download", &json!({ "level": model })).await,
             }
         })
     }
@@ -256,11 +256,11 @@ impl LocalEngine for Models {
             if capability != Capability::Transcription {
                 return None;
             }
-            super::handle(state, "voice.whisper.remove", &json!({ "level": model })).await
+            super::commands::handle(state, "voice.whisper.remove", &json!({ "level": model })).await
         })
     }
     fn provider_changed<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, ()> {
-        Box::pin(super::reload(state))
+        Box::pin(super::preload::reload(state))
     }
 }
 

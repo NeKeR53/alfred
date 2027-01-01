@@ -5,7 +5,8 @@
     "entry/agent_tools/check.rs": 4,
     "entry/dispatch.rs": 5,
     "voice/adapters/system_voice.rs": 5,
-    "voice/mod.rs": 3
+    "voice/commands.rs": 2,
+    "voice/whisper.rs": 1
   },
   "spawn": {
     "accounts/oauth.rs": 1,
@@ -15,7 +16,8 @@
     "entry/server.rs": 1,
     "lib.rs": 3,
     "voice/engine.rs": 1,
-    "voice/mod.rs": 2,
+    "voice/preload.rs": 1,
+    "voice/running.rs": 1,
     "voice/tts.rs": 3
   }
 }

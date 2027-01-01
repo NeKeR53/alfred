@@ -80,24 +80,24 @@ fn the_old_sample_becomes_my_voice_once() {
     let source = folder.path().join("ancien.wav");
     write_wav(&source, &tone(8.0, 0.3)).unwrap();
     let old = VoiceConfig { qwen_reference: Some(source.clone()), qwen_reference_text: "Bonjour à tous.".into(), ..Default::default() };
-    super::super::save_config(&state, &old).unwrap();
+    super::super::stored::save_config(&state, &old).unwrap();
 
-    let config = super::super::load_config(&state).unwrap();
+    let config = super::super::settings::load_config(&state).unwrap();
     let [mine] = config.voices.as_slice() else { panic!("{:?}", config.voices) };
     assert_eq!((mine.name.as_str(), mine.text.as_str()), ("Ma voix", "Bonjour à tous."));
     assert_eq!(config.main_voice.as_ref(), Some(&mine.id));
     assert!(source.is_file() && file_of(&state, &mine.id).is_file());
-    assert_eq!(super::super::load_config(&state).unwrap().voices.len(), 1);
+    assert_eq!(super::super::settings::load_config(&state).unwrap().voices.len(), 1);
 
     // Des réglages enregistrés sans la bibliothèque ne l’effacent pas.
     keeping_library(&state, old.clone()).unwrap();
-    assert_eq!(super::super::load_config(&state).unwrap().voices.len(), 1);
+    assert_eq!(super::super::settings::load_config(&state).unwrap().voices.len(), 1);
 
     // La supprimer rend Alfred principal, et retire son fichier.
     let file = file_of(&state, &mine.id);
     let listed = remove(&state, &mine.id).unwrap();
     assert_eq!(listed["voices"], json!([]));
-    assert_eq!(super::super::load_config(&state).unwrap().main_voice, None);
+    assert_eq!(super::super::settings::load_config(&state).unwrap().main_voice, None);
     assert!(!file.exists());
 }
 
@@ -105,8 +105,8 @@ fn the_old_sample_becomes_my_voice_once() {
 fn a_missing_old_sample_blocks_nothing() {
     let (state, folder) = crate::accounts::clients::testing::test_state();
     let old = VoiceConfig { qwen_reference: Some(folder.path().join("parti.wav")), qwen_reference_text: "Bonjour.".into(), ..Default::default() };
-    super::super::save_config(&state, &old).unwrap();
-    let config = super::super::load_config(&state).unwrap();
+    super::super::stored::save_config(&state, &old).unwrap();
+    let config = super::super::settings::load_config(&state).unwrap();
     assert!(config.voices.is_empty() && !config.library_migrated);
 }
 
@@ -132,7 +132,7 @@ fn a_draft_is_added_or_removed() {
 pub(crate) fn add_voice(state: &AppState, name: &str) -> String {
     let draft = keep_draft(&dir(state), &tone(12.0, 0.3)).unwrap();
     add(state, draft["draft"].as_str().unwrap(), name, "Bonjour.", None).unwrap();
-    super::super::load_config(state).unwrap().voices.last().unwrap().id.clone()
+    super::super::settings::load_config(state).unwrap().voices.last().unwrap().id.clone()
 }
 
 /// Une voix demandée qui ne peut pas servir se dit à l’agent ; jamais une erreur.

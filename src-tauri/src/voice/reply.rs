@@ -31,6 +31,8 @@ use serde_json::{json, Value};
 use super::api::marks::marks;
 use super::api::stop_the_rest;
 use super::api::{AskedSilence, Cast, Gathering, ALFRED};
+#[cfg(test)]
+use super::spoken_trace::{keep_spoken, said_within, unwritten};
 use crate::kernel::contracts::user::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
 use crate::kernel::error::{arg, opt_arg, AppResult};
 use crate::kernel::state::AppState;
@@ -39,7 +41,6 @@ pub use super::api::spoken::{check, fallback, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
 pub(crate) use super::api::spoken::speakable;
 #[cfg(test)]
 use super::api::spoken::{sentences, signal};
-use super::api::spoken::first_sentence_end;
 #[cfg(test)]
 use super::api::spoken::{draft_phrase, long_phrase};
 pub use super::api::{Origin, Speaker, Told};
@@ -68,7 +69,7 @@ fn record(conversation: &str, phrase: String, at: i64, aloud: bool) {
 /// Garde une phrase, déjà vérifiée, que l’utilisateur a demandé à entendre : elle se dit à la fin du tour.
 pub fn say_at_the_end(conversation: &str, phrase: String, voice: Option<&str>) {
     if let Some(voice) = voice {
-        super::library::remember(conversation, &phrase, voice);
+        super::chosen_voice::remember(conversation, &phrase, voice);
     }
     record(conversation, phrase, crate::kernel::clock::now_millis(), true);
 }
@@ -124,7 +125,7 @@ impl Speaker {
         self.shown = alfred.then(|| speakable(&state.port::<dyn Exchanges>().without_marks(reply)));
         // `<say voice="…">` : la voix de cette réponse seulement (AP-169).
         if let Some(said) = marks(reply).voice {
-            self.voice = crate::voice::library::wanted(state, &said).id;
+            self.voice = super::chosen_voice::wanted(state, &said).id;
         }
         self.since = since;
         self
@@ -151,118 +152,12 @@ fn letters(text: &str) -> String {
     text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// Les mots entiers d’un texte, sans casse ni ponctuation.
-fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
-}
-
-/// Les phrases d’un texte, découpées comme [`sentences`] les compte.
-fn split_sentences(text: &str) -> Vec<&str> {
-    let mut found = Vec::new();
-    let mut rest = text.trim();
-    while let Some(end) = first_sentence_end(rest) {
-        found.push(rest[..end].trim());
-        rest = rest[end..].trim_start();
-    }
-    if !rest.is_empty() {
-        found.push(rest);
-    }
-    found
-}
-
-/// La forme de `sentence` écrite dans l’un des `texts`, mot pour mot : telle quelle, ou sans le nom de l’agent qui
-/// l’ouvre (« T3 Code : … », AP-64).
-fn found_in<'a>(sentence: &'a str, name: Option<&str>, texts: &[Vec<String>]) -> Option<&'a str> {
-    let holds = |said: &str| {
-        let said = tokens(said);
-        said.is_empty() || texts.iter().any(|text| text.windows(said.len()).any(|window| window == said))
-    };
-    let bare = name.and_then(|name| sentence.strip_prefix(name)).and_then(|rest| rest.trim_start().strip_prefix(':')).map(str::trim_start);
-    std::iter::once(sentence).chain(bare).find(|said| holds(said))
-}
-
-/// Les phrases de `phrase` qu’aucun de ces textes n’écrit, ou rien (AP-159). `name` : l’agent qui parle.
-pub(crate) fn unwritten(phrase: &str, name: Option<&str>, texts: &[String]) -> Option<String> {
-    let texts: Vec<Vec<String>> = texts.iter().map(|text| tokens(text)).collect();
-    let left: Vec<&str> = split_sentences(phrase).into_iter().filter(|sentence| found_in(sentence, name, &texts).is_none()).collect();
-    (!left.is_empty()).then(|| left.join(" "))
-}
-
-/// Ce que `text` écrit de `phrase` : ses dernières phrases qui s’y suivent.
-fn said_within(phrase: &str, name: Option<&str>, text: &str) -> Option<String> {
-    let text = [tokens(text)];
-    let mut found: Vec<&str> = split_sentences(phrase)
-        .into_iter()
-        .rev()
-        .map(|sentence| found_in(sentence, name, &text))
-        .skip_while(Option::is_none)
-        .map_while(|sentence| sentence)
-        .collect();
-    found.reverse();
-    (!found.is_empty()).then(|| found.join(" "))
-}
-
-/// Ce que le fil d’Alfred n’écrit pas de `phrase`. Les questions du tour qu’elle dit sont notées dites (AP-159).
-fn not_in_thread(state: &AppState, phrase: &str, speaker: &Speaker) -> Option<String> {
-    let name = (speaker.agent != ALFRED)
-        .then(|| state.port::<dyn Cast>().name_of(state, &speaker.agent))
-        .flatten();
-    let mut texts: Vec<String> = speaker.shown.iter().cloned().collect();
-    if speaker.since > 0 {
-        match state.port::<dyn Cast>().asked_since(state, speaker.since) {
-            Ok(asked) => {
-                for (id, text) in asked {
-                    let text = speakable(&text);
-                    if let Some(said) = said_within(phrase, name.as_deref(), &text) {
-                        if let Err(error) = state.port::<dyn Cast>().mark_said(state, &id, &said) {
-                            log::warn!("Question dite non notée : {}", error.message);
-                        }
-                    }
-                    texts.push(text);
-                }
-            }
-            Err(error) => log::warn!("Questions du fil non relues : {}", error.message),
-        }
-    }
-    unwritten(phrase, name.as_deref(), &texts)
-}
-
-/// Ce qui se fait entendre se garde au journal (AP-153). Les phrases que le fil d’Alfred ne porte pas s’y écrivent,
-/// avec qui parle et pourquoi (AP-66, AP-159). La voix n’attend pas la base, et une panne ne la coupe pas.
-pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) {
-    if speaker.replay {
-        return;
-    }
-    let (state, phrase, speaker) = (state.clone(), phrase.trim().to_string(), speaker.clone());
-    std::mem::drop(tokio::task::spawn_blocking(move || {
-        let conversation = speaker.reply.as_deref().unwrap_or_default();
-        if let Err(error) = super::said::record(&state, conversation, &speaker.agent, &phrase) {
-            log::warn!("Phrase dite non gardée au journal : {}", error.message);
-        }
-        if speaker.written {
-            return;
-        }
-        if let Some(left) = not_in_thread(&state, &phrase, &speaker) {
-            state.port::<dyn Cast>().write_spoken(&state, &speaker.agent, &left, speaker.source.as_deref());
-        }
-    }));
-}
-
-/// Événement : la phrase d’une réponse se fait entendre, ou s’est tue. `{ "conversation", "phrase", "speaking" }`.
-pub const SAID_EVENT: &str = "voice:said";
-
-pub(super) fn show_said(state: &AppState, phrase: &str, speaker: &Speaker, speaking: bool) {
-    // Sans conversation, la ligne du fil d’Alfred montre quand même qu’elle se dit.
-    let conversation = speaker.reply.as_deref().unwrap_or_default();
-    state.emit(SAID_EVENT, json!({ "conversation": conversation, "phrase": phrase, "speaking": speaking }));
-}
-
 /// Commande `voice.reply.replay` : la phrase dite se réécoute depuis la conversation. Rien pendant une dictée, une
 /// réunion, la conversation vocale ou un appel.
 pub async fn replay(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let (conversation, phrase): (String, String) = (arg(args, "conversation")?, arg(args, "phrase")?);
     let presence = state.port::<dyn Presence>();
-    let busy = super::owner().is_some() || presence.in_meeting_reply() || presence.in_live_conversation();
+    let busy = super::holder::owner().is_some() || presence.in_meeting_reply() || presence.in_live_conversation();
     let spoken = if busy || silenced(state, true).await {
         false
     } else {
@@ -303,18 +198,18 @@ pub fn speaking() -> bool {
 
 /// Lire aussi les réponses aux demandes tapées dans la pastille (réglage, éteint par défaut).
 pub fn reads_typed(state: &AppState) -> bool {
-    super::load_config(state).is_ok_and(|config| config.read_pill_typed)
+    super::settings::load_config(state).is_ok_and(|config| config.read_pill_typed)
 }
 
 /// Dit la phrase, si la voix est active et la lecture des réponses permise. Rend `false` si elle n’est pas dite, ou si un
 /// appel ou un autre son l’a coupée.
 pub async fn say_aloud(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) -> AppResult<bool> {
-    let config = super::load_config(state)?;
+    let config = super::settings::load_config(state)?;
     if !config.enabled || !config.read_replies {
         return Ok(false);
     }
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = until_a_call(super::speak(state, phrase, speaker)).await;
+    let spoken = until_a_call(super::speaking::speak(state, phrase, speaker)).await;
     SPEAKING.store(false, Ordering::Relaxed);
     spoken.transpose().map(|said| said.is_some())
 }
@@ -327,7 +222,7 @@ pub(super) async fn until_a_call<T>(speaking: impl std::future::Future<Output = 
         found = super::elsewhere::begins() => found,
     };
     log_silence(found);
-    let _ = super::stop_speaking().await;
+    let _ = super::speaking::stop_speaking().await;
     None
 }
 
@@ -351,17 +246,17 @@ static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// conversation vocale garde sa voix pour elle. `started` est prévenu quand la voix se fait entendre.
 pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: tokio::sync::oneshot::Sender<()>) -> Told {
     let _turn = TURN.lock().await;
-    let speaks = crate::kernel::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let speaks = crate::kernel::blocking::run(|| super::settings::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
     let (presence, recorder) = (state.port::<dyn Presence>(), state.port::<dyn Gathering>());
     let meets = || presence.in_meeting_reply() || recorder.recording() && !presence.in_live_conversation();
     // Même un récit demandé à voix haute : la vidéo d’abord.
-    let busy = super::owner().is_some() || !speaker.aloud && meets() || presence.media_playing();
+    let busy = super::holder::owner().is_some() || !speaker.aloud && meets() || presence.media_playing();
     if !speaks || busy || !speaker.aloud && silenced(state, true).await {
         return Told::Silent;
     }
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = until_a_call(super::speak_with_start(state, phrase, Some(started), speaker)).await;
+    let spoken = until_a_call(super::speaking::speak_with_start(state, phrase, Some(started), speaker)).await;
     SPEAKING.store(false, Ordering::Relaxed);
     match spoken {
         Some(Ok(said)) if said["interrupted"] == true => Told::Stopped,
@@ -384,7 +279,7 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speak
     let _turn = TURN.lock().await;
     state.port::<dyn Exchanges>().said_aloud(phrase);
     let presence = state.port::<dyn Presence>();
-    let busy = || super::owner().is_some() || presence.in_meeting_reply();
+    let busy = || super::holder::owner().is_some() || presence.in_meeting_reply();
     let waiting = std::time::Instant::now();
     loop {
         if HUSHED.load(Ordering::SeqCst) != hushed {
@@ -480,7 +375,7 @@ pub fn watch_muted(state: &Arc<AppState>) {
 }
 
 async fn check_muted(state: &Arc<AppState>) {
-    let speaks = crate::kernel::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let speaks = crate::kernel::blocking::run(|| super::settings::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     let reason = if speaks { super::elsewhere::settled().await.hush() } else { None };
     let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
     if before != reason {
@@ -506,8 +401,8 @@ pub async fn say_in_conversation(state: &Arc<AppState>, phrase: &str, started: t
 pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<()> {
     SPEAKING.store(true, Ordering::Relaxed);
     // Jamais une voix de la bibliothèque en réunion, même principale (AP-169).
-    let speaker = Speaker { voice: Some(super::library::USUAL.into()), ..speaker_of(phrase) };
-    let spoken = super::speak_with_start(state, phrase, Some(started), &speaker).await;
+    let speaker = Speaker { voice: Some(super::api::USUAL.into()), ..speaker_of(phrase) };
+    let spoken = super::speaking::speak_with_start(state, phrase, Some(started), &speaker).await;
     SPEAKING.store(false, Ordering::Relaxed);
     spoken.map(|_| ())
 }
@@ -516,7 +411,7 @@ pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync:
 pub async fn stop() {
     SPEAKING.store(false, Ordering::Relaxed);
     stop_the_rest();
-    let _ = super::stop_speaking().await;
+    let _ = super::speaking::stop_speaking().await;
 }
 
 /// Commande `voice.reply.speak` : la fin d’un tour de la coquille. `origin` : d’où vient la demande. `question` : celle qui
@@ -684,9 +579,9 @@ mod tests {
         assert_eq!(reasons, [Some(Hush::Sound), Some(Hush::Sound), Some(Hush::Mic), None, Some(Hush::Call)]);
         assert_eq!(sent, [json!("sound"), json!("mic"), Value::Null, json!("call")], "un événement à chaque changement seulement");
         // Voix éteinte : rien à couper, rien à montrer.
-        let mut config = super::super::load_config(&state).unwrap();
+        let mut config = super::super::settings::load_config(&state).unwrap();
         config.enabled = false;
-        super::super::save_config(&state, &config).unwrap();
+        super::super::stored::save_config(&state, &config).unwrap();
         check_muted(&state).await;
         pretend(false, false);
         assert_eq!(muted(), None);

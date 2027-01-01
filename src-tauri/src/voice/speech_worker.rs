@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 
 use super::adapters::speaker::{Fault, Output};
 use super::adapters::worker_exit::quit;
-use super::tts::VoiceRef;
+use super::voicing::VoiceRef;
 
 /// Premier argument ; suivent le modèle, son codec, l'enregistrement, son texte, la langue, puis `gpu` ou `cpu`.
 pub const WORKER_FLAG: &str = "--speech-worker";

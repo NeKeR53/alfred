@@ -2,7 +2,7 @@
 //! [`CaptureSink`], qui accumule le tampon de l'appui et publie le niveau sonore.
 
 use crate::voice::adapters::microphone::{self, Fault};
-use crate::voice::engine::VoiceEvent;
+use crate::voice::event::VoiceEvent;
 use crate::voice::VoiceError;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
