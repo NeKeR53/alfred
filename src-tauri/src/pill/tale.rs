@@ -6,106 +6,28 @@
 //!
 //! Voix coupée (silence, appel, réunion, voix éteinte) : les mots continuent, à la vitesse de lecture.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use super::story::GLANCE;
+use super::question;
+use super::story::{Hold, Step};
+pub(super) use super::story::Tale;
+pub use super::story::Telling;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
-
-use serde::Serialize;
 use serde_json::{json, Value};
-use tokio::sync::oneshot;
-
 use super::exchange::Exchange;
-use super::gestures::{self, Act, Heard, Screen};
-use super::questions::{self, Answer, Browse, Question, SpokenPreview};
-use super::viewer::Kind;
+use super::gesture::{Act, Heard, Screen};
+use super::gestures::{self};
+use super::answer::{Answer, Browse, SpokenPreview};
+use super::question::Question;
+use super::questions::{self};
+use super::shown_file::Kind;
 use super::{Effect, Phase, Pill};
-use crate::meetings::api::AlfredInMeeting;
-use crate::kernel::state::AppState;
-use crate::voice::api::{Speaker, Told};
 
 /// Débit de la voix tant qu’aucune étape n’a été dite, en caractères par seconde, et ses bornes.
 const RATE: f32 = 14.5;
 const RATES: (f32, f32) = (8.0, 24.0);
 /// Des mots lus en silence restent au moins ce temps ; une page sans mots, celui d’un coup d’œil.
 const SHORTEST: f32 = 2.5;
-const GLANCE: f32 = 4.0;
-/// Une touche tenue passe dix pages : la voix n’en commence qu’une.
-const SETTLE: Duration = Duration::from_millis(300);
-/// Entre deux étapes.
-const BREATH: Duration = Duration::from_millis(450);
-const TICK: Duration = Duration::from_millis(100);
-/// Un document qui ne s’ouvre pas n’arrête pas le récit.
-const OPENS_WITHIN: Duration = Duration::from_secs(15);
-
-/// Pourquoi le récit attend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hold {
-    /// L’utilisateur parle ou écrit : il repart de lui-même s’il n’en sort rien.
-    Hears,
-    /// « Pause », une question, « Arrêter la voix » : il attend « reprends » ou « suivant ».
-    Asked,
-    /// Quelqu’un a parlé par-dessus (AP-171) : sans rien à en tirer, il repart.
-    Barged,
-}
-
-/// Une étape : un contenu ou une page, et ses mots.
-#[derive(Debug, Clone, PartialEq)]
-struct Step {
-    item: String,
-    /// La page d’un document montré seul.
-    page: Option<usize>,
-    say: String,
-    /// Un son ou une vidéo (AP-179) : après ses mots, l’étape la lit et attend sa fin.
-    film: bool,
-    /// La voix demandée pour ces mots (AP-169) : la pause, la reprise et la réécoute la gardent.
-    voice: Option<questions::TaleVoice>,
-}
-
-/// Le récit en cours.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Tale {
-    /// La question qui porte les contenus.
-    of: String,
-    steps: Vec<Step>,
-    at: usize,
-    /// Octets de l’étape déjà dits : le début d’une phrase.
-    said: usize,
-    /// Ce lancement : il change à chaque étape et à chaque reprise.
-    run: u64,
-    /// Quand ses mots ont commencé, et le temps prévu pour ce qui reste.
-    begun: Option<Instant>,
-    lasts: f32,
-    /// Temps passé avant la pause.
-    spent: Option<Duration>,
-    hold: Option<Hold>,
-    muted: bool,
-    done: bool,
-    rate: f32,
-    /// En conversation continue (AP-171) : une phrase à la fois, pour que le micro rende ce qui se dit entre deux.
-    gaps: bool,
-    /// « Raconte-la à voix haute » : elle se dit même pendant une réunion.
-    aloud: bool,
-    /// Les mots de cette étape sont passés : sa vidéo se regarde (AP-179).
-    watching: bool,
-}
-
-/// Le récit, pour la grande vue.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Telling {
-    pub text: String,
-    /// Longueur déjà dite, comme JavaScript la compte.
-    pub said: usize,
-    pub lasts: f32,
-    pub state: &'static str,
-    pub muted: bool,
-    /// Le nom de sa voix, quand ce n’est pas la voix principale.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub voice: Option<String>,
-    /// Cette voix n’a pas pu servir : une autre parle.
-    #[serde(rename = "voiceFailed", skip_serializing_if = "std::ops::Not::not")]
-    pub voice_failed: bool,
-}
-
 fn new_run() -> u64 {
     static RUN: AtomicU64 = AtomicU64::new(1);
     RUN.fetch_add(1, Ordering::Relaxed)
@@ -113,7 +35,7 @@ fn new_run() -> u64 {
 
 fn steps_of(question: &Question) -> Vec<Step> {
     let shown: Vec<_> = question.items.iter().filter_map(|item| Some((item, item.show.as_ref()?))).collect();
-    let film = |show: &questions::Show| show.file.as_ref().is_some_and(|file| matches!(file.kind, Some(Kind::Video | Kind::Audio)));
+    let film = |show: &question::Show| show.file.as_ref().is_some_and(|file| matches!(file.kind, Some(Kind::Video | Kind::Audio)));
     // Un extrait demandé (`start`, `end`) se joue comme un récit, même sans mots.
     if shown.iter().all(|(_, show)| show.say.iter().all(String::is_empty) && (show.start.is_none() && show.end.is_none() || shown.len() == 1)) {
         return Vec::new();
@@ -183,16 +105,16 @@ impl Tale {
         (!tale.steps.is_empty()).then_some(tale)
     }
 
-    fn step(&self) -> &Step {
+    pub(super) fn step(&self) -> &Step {
         &self.steps[self.at]
     }
 
-    fn rest(&self) -> &str {
+    pub(super) fn rest(&self) -> &str {
         &self.step().say[self.said..]
     }
 
     /// Ce que la voix dit d’un trait.
-    fn part(&self) -> &str {
+    pub(super) fn part(&self) -> &str {
         let rest = self.rest();
         if self.gaps { &rest[..first_sentence(rest)] } else { rest }
     }
@@ -204,7 +126,7 @@ impl Tale {
         self.lasts = 0.0;
     }
 
-    fn pause(&mut self, hold: Hold) {
+    pub(super) fn pause(&mut self, hold: Hold) {
         if self.hold.is_none() {
             self.spent = self.begun.map(|begun| begun.elapsed());
         }
@@ -247,7 +169,7 @@ impl Tale {
 
 impl Pill {
     /// Le récit de ce qui est montré.
-    fn tale(&self) -> Option<&Tale> {
+    pub(super) fn tale(&self) -> Option<&Tale> {
         self.tale.as_ref().filter(|tale| self.preview.as_ref().is_some_and(|(question, _)| *question == tale.of))
     }
 
@@ -322,7 +244,7 @@ impl Pill {
     }
 
     /// Les mots d’une étape filmée sont passés : la vidéo part. `false` : ce n’en est plus une.
-    fn tale_films(&mut self, run: u64) -> bool {
+    pub(super) fn tale_films(&mut self, run: u64) -> bool {
         let film = self.tale_of(run).is_some_and(|tale| tale.step().film);
         if !film || self.media_front().is_none() {
             return false;
@@ -374,7 +296,7 @@ impl Pill {
     }
 
     /// Le lancement que la voix doit suivre.
-    fn tale_cue(&self) -> Option<u64> {
+    pub(super) fn tale_cue(&self) -> Option<u64> {
         self.tale().filter(|tale| tale.hold.is_none() && !tale.done).map(|tale| tale.run)
     }
 
@@ -460,18 +382,18 @@ impl Pill {
         true
     }
 
-    fn tale_of(&mut self, run: u64) -> Option<&mut Tale> {
+    pub(super) fn tale_of(&mut self, run: u64) -> Option<&mut Tale> {
         self.tale_cue().filter(|cue| *cue == run)?;
         self.tale.as_mut()
     }
 
     /// Le document de devant est ouvert : ses pages se tournent.
-    fn tale_opened(&self) -> bool {
+    pub(super) fn tale_opened(&self) -> bool {
         self.pages.is_some() || self.tale().is_none_or(|tale| tale.step().page.is_none())
     }
 
     /// Les mots commencent, dits ou lus en silence.
-    fn tale_begins(&mut self, run: u64, muted: bool) -> Option<Duration> {
+    pub(super) fn tale_begins(&mut self, run: u64, muted: bool) -> Option<Duration> {
         let question = self.tale_of(run)?.of.clone();
         // La suite des mots de l’utilisateur va à celui qui raconte (AP-127).
         self.exchange = self.question(&question).ok().and_then(Exchange::of_question);
@@ -486,7 +408,7 @@ impl Pill {
     }
 
     /// La voix a tout dit : son vrai débit règle la suite.
-    fn tale_measured(&mut self, run: u64) {
+    pub(super) fn tale_measured(&mut self, run: u64) {
         let Some(tale) = self.tale_of(run) else { return };
         let (chars, took) = (tale.part().chars().count() as f32, tale.begun.map_or(0.0, |begun| begun.elapsed().as_secs_f32()));
         if chars > 40.0 && took > 1.0 {
@@ -495,7 +417,7 @@ impl Pill {
     }
 
     /// L’étape est finie : la suivante passe devant. À la fin, rien ne se ferme.
-    fn tale_next(&mut self, run: u64) -> bool {
+    pub(super) fn tale_next(&mut self, run: u64) -> bool {
         let count = self.pages().map(|pages| pages.count);
         let Some(tale) = self.tale_of(run) else { return false };
         let reached = tale.said + tale.part().len();
@@ -680,229 +602,15 @@ fn is_said(text: &str, phrases: &[&str]) -> bool {
     phrases.contains(&phrase.as_str())
 }
 
-/// La voix dit un récit en ce moment.
-static VOICED: AtomicBool = AtomicBool::new(false);
-
-/// Après chaque affichage : la voix suit le récit, ou se tait avec lui.
-pub(super) fn follow(state: &Arc<AppState>) {
-    static PLAYED: Mutex<Option<u64>> = Mutex::new(None);
-    let live = super::live::active();
-    let cue = {
-        let mut pill = super::pill();
-        if let Some(tale) = &mut pill.tale {
-            tale.gaps = live;
-        }
-        pill.tale_cue()
-    };
-    if std::mem::replace(&mut *PLAYED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), cue) == cue {
-        return;
-    }
-    let state = state.clone();
-    super::background(async move {
-        if VOICED.load(Ordering::SeqCst) {
-            super::ties::stop_voice().await;
-        }
-        let Some(run) = cue else { return };
-        play(
-            run,
-            super::pill,
-            || super::publish(&state, false),
-            |phrase, title, conversation, voice, started| {
-                let state = state.clone();
-                async move {
-                    let source = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("Récit : {title}")));
-                    // Les mots d’un récit se lisent à l’écran : aucune trace par étape.
-                    let aloud = super::pill().tale.as_ref().is_some_and(|tale| tale.aloud) || super::request::asked_aloud(&conversation);
-                    let speaker = Speaker { source: Some(source), written: true, voice, aloud, ..Speaker::of_reply(&state, &conversation) };
-                    VOICED.store(true, Ordering::SeqCst);
-                    super::heard_over::saying(&phrase);
-                    let told = say_step(&state, &phrase, &speaker, started).await;
-                    super::heard_over::said();
-                    VOICED.store(false, Ordering::SeqCst);
-                    told
-                }
-            },
-        )
-        .await;
-    });
-}
-
-/// Après une voix coupée par un bruit, sans phrase : le récit repart.
-const NOTHING_SAID: Duration = Duration::from_secs(6);
-
-/// La voix d’une étape, avec ce que l’enregistrement en cours demande. Au casque, en conversation continue, le micro
-/// reste entendu et un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué (`heard_over`). Dans
-/// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
-async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
-    let live = super::live::active();
-    let headset = live && super::live::load(state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
-    let meeting = state.port::<dyn AlfredInMeeting>();
-    let started_mask = (headset || speaker.aloud && !live).then(|| meeting.speech_starts(phrase, headset).ok()).flatten();
-    let masked = started_mask.is_some();
-    let barge = started_mask.flatten();
-    let (voiced, mut heard) = oneshot::channel();
-    let voice = state.port::<dyn crate::voice::api::Speech>();
-    let saying = voice.tell(state, phrase, speaker, voiced);
-    tokio::pin!(saying);
-    let interrupted = async {
-        if let Some(barge) = barge {
-            if barge.await.is_ok() {
-                return;
-            }
-        }
-        std::future::pending::<()>().await;
-    };
-    tokio::pin!(interrupted);
-    let mut started = Some(started);
-    let told = loop {
-        tokio::select! {
-            told = &mut saying => break told,
-            Ok(()) = &mut heard, if started.is_some() => {
-                if masked {
-                    meeting.speech_heard();
-                }
-                if let Some(started) = started.take() {
-                    let _ = started.send(());
-                }
-            }
-            _ = &mut interrupted => {
-                super::pill().tale_barged();
-                super::publish(state, false);
-                let state = state.clone();
-                super::background(async move {
-                    tokio::time::sleep(NOTHING_SAID).await;
-                    super::pill().tale_goes_on();
-                    super::publish(&state, false);
-                });
-                break Told::Stopped;
-            }
-        }
-    };
-    if masked {
-        meeting.speech_ends();
-    }
-    told
-}
-
-/// Entre deux phrases d’un récit écouté : assez pour que l’enregistreur coupe.
-const HEARD_BREATH: Duration = Duration::from_millis(1_000);
-
-/// Joue une étape, puis passe à la suivante. `say` : la voix ; elle prévient quand elle se fait entendre.
-async fn play<P, V, F>(run: u64, pill: P, show: impl Fn(), say: V)
-where
-    P: Fn() -> crate::kernel::held::Guard<'static, Pill>,
-    V: FnOnce(String, String, String, Option<String>, oneshot::Sender<()>) -> F,
-    F: std::future::Future<Output = Told>,
-{
-    let current = || pill().tale_cue() == Some(run);
-    let since = Instant::now();
-    while since.elapsed() < SETTLE || (!pill().tale_opened() && since.elapsed() < OPENS_WITHIN) {
-        tokio::time::sleep(TICK).await;
-        if !current() {
-            return;
-        }
-    }
-    // La vidéo de l’étape se regarde déjà : ses mots sont passés.
-    if pill().tale.as_ref().is_some_and(|tale| tale.run == run && tale.watching) {
-        return watch(run, pill, show).await;
-    }
-    let Some((phrase, title, conversation, voice, film)) = ({
-        let pill = pill();
-        pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
-            let question = pill.question(&tale.of).ok()?;
-            let voice = tale.step().voice.as_ref().map(|voice| voice.id.clone());
-            Some((tale.part().to_string(), question.question.clone(), question.conversation.clone(), voice, tale.step().film))
-        })
-    }) else {
-        return;
-    };
-    // Une vidéo sans mots part tout de suite.
-    if film && phrase.is_empty() {
-        return watch(run, pill, show).await;
-    }
-    let told = if phrase.is_empty() {
-        Told::Silent
-    } else {
-        let (heard, starts) = oneshot::channel();
-        let begins = async {
-            if starts.await.is_ok() && pill().tale_begins(run, false).is_some() {
-                show();
-            }
-        };
-        tokio::join!(say(phrase, title, conversation, voice, heard), begins).0
-    };
-    match told {
-        Told::Whole => pill().tale_measured(run),
-        // Un appel, ou une voix éteinte : les mots continuent seuls.
-        Told::Silent => {
-            let muted = !pill().tale_of(run).is_some_and(|tale| tale.rest().is_empty());
-            let Some(left) = pill().tale_begins(run, muted) else { return };
-            show();
-            let since = Instant::now();
-            while since.elapsed() < left {
-                tokio::time::sleep(TICK).await;
-                if !current() {
-                    return;
-                }
-            }
-        }
-        // Coupé par des mots entendus, le récit est déjà en attente : `tale_of` ne le rend plus.
-        Told::Stopped => {
-            if let Some(tale) = pill().tale_of(run) {
-                tale.pause(Hold::Asked);
-            }
-            return show();
-        }
-    }
-    let gaps = pill().tale.as_ref().is_some_and(|tale| tale.gaps);
-    tokio::time::sleep(if gaps { HEARD_BREATH } else { BREATH }).await;
-    let films = {
-        let pill = pill();
-        // Une phrase à la fois en conversation : la vidéo attend la dernière.
-        pill.tale().is_some_and(|tale| tale.run == run && tale.step().film && tale.said + tale.part().len() >= tale.step().say.len())
-    };
-    if films {
-        return watch(run, pill, show).await;
-    }
-    let moved = pill().tale_next(run);
-    if moved {
-        show();
-    }
-}
-
-/// La vidéo d’une étape : le récit attend sa fin, puis passe à la suivante. Absente ou illisible, sa fiche reste le
-/// temps d’un coup d’œil.
-async fn watch<P>(run: u64, pill: P, show: impl Fn())
-where
-    P: Fn() -> crate::kernel::held::Guard<'static, Pill>,
-{
-    if pill().tale_films(run) {
-        show();
-        let since = Instant::now();
-        loop {
-            tokio::time::sleep(TICK).await;
-            let waits = {
-                let pill = pill();
-                if pill.tale_cue() != Some(run) {
-                    return;
-                }
-                !pill.media_over() && (pill.media_opened() || since.elapsed() < OPENS_WITHIN)
-            };
-            if !waits {
-                break;
-            }
-        }
-        if pill().media_failed() {
-            tokio::time::sleep(Duration::from_secs_f32(GLANCE)).await;
-        }
-    }
-    if pill().tale_next(run) {
-        show();
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+    use crate::voice::api::{Speaker, Told};
+    use tokio::sync::oneshot;
+    use crate::pill::narrate::TICK;
+
+
+    use crate::pill::narrate::play;
     use super::*;
     use crate::kernel::held::{Guard, Mutex as Held};
     use serde_json::json;
@@ -914,7 +622,7 @@ mod tests {
     fn shown(args: Value) -> Pill {
         let mut pill = Pill::default();
         let question = questions::parse(&questions::spread(&args), "agent:documents", "Documents", 1).unwrap();
-        pill.open_content(super::super::contents::of_question(question));
+        pill.open_content(crate::pill::announcing::of_question(question));
         pill.follow_tale();
         pill
     }
@@ -1320,10 +1028,10 @@ mod tests {
             let args = json!({ "question": "Q", "show": { "label": "Un", "body": "Texte", "say": "Bonjour." } });
             let mut question = questions::parse(&questions::spread(&args), "c", "Alfred", 1).unwrap();
             question.told_by(&crate::voice::library::Wanted { id: voice.map(str::to_string), name: voice.map(str::to_string), hint: None });
-            super::super::contents::of_question(question).items
+            crate::pill::announcing::of_question(question).items
         };
         let mut pill = Pill::default();
-        pill.open_content(super::super::contents::of_items("c", "Alfred", "2 contenus", [told(Some("camille")), told(None)].concat()));
+        pill.open_content(crate::pill::announcing::of_items("c", "Alfred", "2 contenus", [told(Some("camille")), told(None)].concat()));
         pill.follow_tale();
         assert_eq!(pill.telling().unwrap().voice.as_deref(), Some("camille"));
         tell(&mut pill);

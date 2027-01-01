@@ -7,8 +7,16 @@
 //! « Montre », « ouvre-le », « lis-moi ce mail » se lisent ici, mot à mot, sans modèle : Laya n’en apprend rien. Tout
 //! autre mot part à Alfred ; un accord ne vaut jamais pour une annonce.
 
-use serde_json::{json, Value};
+use super::targets;
+use super::asks;
+pub use super::announcing::{PREFIX, is_long, of_text};
+use super::announcing::announced;
+use super::asks::{wants, asks_for};
+pub(super) use super::asks::{asked_for, asks_to_see};
 
+use super::opened;
+pub use super::announcement::Announced;
+use serde_json::{json, Value};
 use super::adapters::tasks;
 use super::consent;
 use super::adapters::contents_store;
@@ -18,14 +26,13 @@ pub(super) use super::adapters::contents_store::write;
 use super::adapters::contents_store::KEPT;
 #[cfg(test)]
 pub(super) use super::adapters::contents_store::stored_in;
-use super::gestures::{self, Screen};
-use super::questions::{self, Item, Question, Show};
+use super::gesture::Screen;
+use super::question::Question;
+use super::questions::{self};
 use super::Pill;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 
-/// Début de l’identifiant d’un contenu annoncé : il ne se confond avec aucune question.
-pub const PREFIX: &str = "content:";
 /// Contenus gardés en mémoire, pour les ouvrir sans attendre la base et les nommer à la voix.
 const AT_HAND: usize = 30;
 /// La cloche reprend au démarrage ce qui n’a pas été ouvert depuis ce temps.
@@ -34,150 +41,6 @@ const BACK_AT_MOST: usize = 20;
 
 /// Événement : des contenus annoncés viennent d’être lus ou fermés dans la pastille.
 const READ_EVENT: &str = "pill:contentsRead";
-
-/// Un contenu annoncé, en mémoire.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Announced {
-    pub question: Question,
-    /// La cloche en a une ligne : elle la reprendra au démarrage.
-    pub bell: bool,
-    /// Une carte le tient (AP-167) : il ne sort ni de la mémoire ni de la base.
-    pub(super) card: bool,
-    /// Déjà dans la base.
-    pub(super) saved: bool,
-    /// Ouvert, ou lu dans son fil.
-    pub(super) read: bool,
-    /// Le travail qui l’a montré : son contenu suivant s’y ajoute tant que l’utilisateur n’a pas ouvert celui-ci.
-    pub(super) run: Option<String>,
-    /// Les contenus qu’il réunit (« 3 nouvelles », `news.rs`) : ouvert, ils sont lus.
-    pub(super) held: Vec<String>,
-}
-
-impl Announced {
-    fn new(question: Question, bell: bool) -> Self {
-        Self { question, bell, card: false, saved: false, read: false, run: None, held: Vec::new() }
-    }
-
-    /// Un contenu s’y ajoute : il est de nouveau à lire. La base l’apprendra.
-    pub(super) fn changed(&mut self) {
-        (self.saved, self.read) = (false, false);
-    }
-
-    #[cfg(test)]
-    pub(super) fn is_read(&self) -> bool {
-        self.read
-    }
-
-    /// `true` : il ne l’était pas encore. La base l’apprendra.
-    pub(super) fn mark_read(&mut self) -> bool {
-        let new = !std::mem::replace(&mut self.read, true);
-        self.saved &= !new;
-        new
-    }
-}
-
-/// Le texte ne se lit pas d’un coup d’œil : c’est un contenu.
-pub fn is_long(text: &str) -> bool {
-    let text = text.trim();
-    text.contains('\n') || text.chars().count() > super::SHORT_REPLY
-}
-
-fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, together: bool) -> Question {
-    Question {
-        id: format!("{PREFIX}{}", uuid::Uuid::new_v4().simple()),
-        conversation: conversation.to_string(),
-        agent: agent.to_string(),
-        context: None,
-        question: title.to_string(),
-        subject: None,
-        request: None,
-        room: None,
-        note: None,
-        problem: None,
-        items,
-        together,
-        choices: Vec::new(),
-        actions: Vec::new(),
-        sheet: None,
-        done: None,
-        approval: None,
-        automation: None,
-        passage: None,
-        plan: None,
-        own: None,
-        from_reply: false,
-        full: None,
-        asked_at: super::now_ms(),
-        turn: None,
-    }
-}
-
-/// Une vidéo ou un son suivi depuis un lien (AP-179) : un contenu à lui, que son retour retire. `conversation` : où
-/// partent les mots dits devant lui.
-pub(super) fn of_clip(conversation: &str, agent: &str, path: &std::path::Path, start: Option<u32>) -> Question {
-    let path = path.to_string_lossy().into_owned();
-    let title = super::viewer::name_of(&path).to_string();
-    let show = Show {
-        label: title.clone(),
-        caption: None,
-        fields: Vec::new(),
-        body: String::new(),
-        say: Vec::new(),
-        voice: None,
-        base: None,
-        image: None,
-        file: Some(super::viewer::ShownFile { kind: super::viewer::shown_as(&path), path, size: None }),
-        start,
-        end: None,
-        mockup: None,
-        marks: Vec::new(),
-        sources: Vec::new(),
-        action: None,
-    };
-    let item = Item { id: "1".into(), title: title.clone(), detail: None, status: None, show: Some(show) };
-    announced(conversation, agent, &title, vec![item], false)
-}
-
-/// Des contenus réunis, à parcourir l’un après l’autre.
-pub(super) fn of_items(conversation: &str, agent: &str, title: &str, mut items: Vec<Item>) -> Question {
-    renumber(&mut items);
-    announced(conversation, agent, title, items, false)
-}
-
-/// Chaque élément garde un identifiant à lui.
-pub(super) fn renumber(items: &mut [Item]) {
-    for (rank, item) in items.iter_mut().enumerate() {
-        item.id = (rank + 1).to_string();
-    }
-}
-
-/// Une question qui montre seulement : ce que la notification annonce.
-pub(super) fn of_question(question: Question) -> Question {
-    announced(&question.conversation, &question.agent, &question.question, question.items, question.together)
-}
-
-/// Un long texte, entier. `conversation` : où partent les mots dits devant lui.
-pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Question {
-    let show = Show {
-        label: title.to_string(),
-        caption: None,
-        fields: Vec::new(),
-        body: text.trim().to_string(),
-        say: Vec::new(),
-        voice: None,
-        base: None,
-        image: None,
-        file: None,
-        start: None,
-        end: None,
-        mockup: None,
-        marks: Vec::new(),
-        sources: Vec::new(),
-        action: None,
-    };
-    let item = Item { id: "1".into(), title: title.to_string(), detail: None, status: None, show: Some(show) };
-    announced(conversation, agent, title, vec![item], false)
-}
 
 /// Les contenus que l’agent joint à son annonce (`show` de `alfred notify`), lus comme ceux de `ask_user`.
 pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, args: &Value) -> AppResult<Question> {
@@ -250,7 +113,7 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
 /// le garde (AP-145).
 pub(super) fn restore(db: &crate::kernel::Base, pill: &mut Pill) -> AppResult<()> {
     for question in waiting(db, true)?.into_iter().rev() {
-        pill.unread.push_back(super::opening::report_of(&question));
+        pill.unread.push_back(opened::report_of(&question));
         pill.remember(Announced { saved: true, card: true, ..Announced::new(question, true) });
     }
     Ok(())
@@ -485,7 +348,7 @@ impl Pill {
     pub(super) fn named_item(&self, name: &str) -> Option<String> {
         let (question, _) = self.preview.as_ref()?;
         let question = self.question(question).ok()?;
-        only_named(name, question.contents().map(|item| (item.id.as_str(), gestures::described(item), item))).map(|item| item.id.clone())
+        only_named(name, question.contents().map(|item| (item.id.as_str(), asks::described(item), item))).map(|item| item.id.clone())
     }
 
     /// Un contenu fermé qui se rouvre : annoncé et gardé, ou question qui attend encore.
@@ -504,7 +367,7 @@ impl Pill {
             .into_iter()
             .chain(self.reports.iter().rev().cloned())
             .chain(self.unread.iter().rev().cloned())
-            .filter(|report| super::hearing::offered(&report.conversation).is_some())
+            .filter(|report| targets::offered(&report.conversation).is_some())
             .find(|report| asks_for(text, &format!("réunion meeting besprechung reunión riunione {}", report.title.as_deref().unwrap_or_default())))
             .map(|report| report.conversation)
     }
@@ -536,127 +399,6 @@ pub(super) fn asked_on(text: &str, screen: &Screen) -> Option<String> {
     screen.question.items.iter().find(|item| item.show.is_some() && wants(text, item)).map(|item| item.id.clone())
 }
 
-/// Verbes qui demandent à voir, dans les cinq langues, sans accents.
-const SEE: &[&str] = &[
-    "montre", "montrez", "montrer", "affiche", "affichez", "afficher", "ouvre", "ouvrez", "ouvrir", "voir", "lis", "lisez", "lire",
-    "show", "open", "display", "see", "read",
-    "zeig", "zeige", "zeigen", "offne", "offnen", "lies", "lesen", "anzeigen", "sehen",
-    "muestra", "muestre", "muestrame", "muestralo", "muestramelo", "mostrar", "abre", "abra", "abrelo", "abrir", "lee", "leeme", "leer", "ver",
-    "mostra", "mostri", "mostrami", "mostralo", "mostramelo", "mostrare", "apri", "apra", "aprilo", "aprire", "leggi", "leggimi", "leggere", "vedere",
-];
-
-/// Ce qui accompagne « montre » sans désigner autre chose : pronoms, politesses, genre du contenu.
-const WITH: &[&str] = &[
-    "le", "la", "les", "l", "un", "une", "ce", "cet", "cette", "ces", "ca", "cela", "moi", "me", "m", "nous", "vous", "te", "t", "tu", "je", "j",
-    "veux", "voudrais", "aimerais", "peux", "pouvez", "fais", "faites", "donc", "alors", "oui", "ok", "vas", "y", "allez", "en", "grand", "au", "du",
-    "de", "des", "d", "s", "il", "plait", "stp", "svp", "merci", "alfred", "bien", "maintenant", "tout", "entier", "ecran", "sur", "l",
-    "mail", "message", "ticket", "document", "image", "photo", "contenu", "texte", "compte", "rendu", "rapport", "reponse", "resultat", "nouvelle", "notification",
-    "it", "that", "this", "the", "to", "please", "yes", "can", "you", "i", "want", "let", "us", "email", "report", "now",
-    "es", "das", "den", "die", "der", "mir", "bitte", "ja", "ich", "will", "kannst", "du", "sie", "nachricht", "bericht",
-    "lo", "el", "por", "favor", "si", "quiero", "puedes", "correo", "mensaje", "informe",
-    "per", "favore", "voglio", "puoi", "messaggio", "rapporto", "documento",
-];
-
-/// Ce que « ouvre Alfred » ou « ouvre la conversation » demande à voir : l’application, pas la grande vue.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum AppAsk {
-    Window,
-    Conversation,
-}
-
-/// « Ouvre », dans les cinq langues, sans accents.
-const OPEN_APP: &[&str] = &["ouvre", "ouvrez", "ouvrir", "open", "offne", "offnen", "abre", "abra", "abrir", "apri", "apra", "aprire"];
-const APP_WORDS: &[&str] = &["application", "appli", "app", "aplicacion", "applicazione", "anwendung"];
-const CONVERSATION_WORDS: &[&str] = &["conversation", "unterhaltung", "conversacion", "conversazione"];
-/// Articles et politesses, sans aucun mot qui désigne un contenu.
-const AROUND: &[&str] = &[
-    "le", "la", "les", "l", "moi", "me", "nous", "stp", "svp", "merci", "s", "il", "te", "plait", "donc", "alors",
-    "the", "please", "bitte", "die", "das", "mir", "el", "por", "favor", "lo", "per", "favore",
-];
-
-/// L’application ou sa conversation, demandée en toutes lettres et rien d’autre (AP-149).
-pub(super) fn asks_app(text: &str) -> Option<AppAsk> {
-    let said = consent::plain(text);
-    let any = |words: &[&str]| said.iter().any(|word| words.contains(&word.as_str()));
-    let known = [OPEN_APP, APP_WORDS, CONVERSATION_WORDS, AROUND, &["alfred"]];
-    if !any(OPEN_APP) || !said.iter().all(|word| known.iter().any(|words| words.contains(&word.as_str()))) {
-        return None;
-    }
-    if any(CONVERSATION_WORDS) {
-        Some(AppAsk::Conversation)
-    } else {
-        (any(APP_WORDS) || any(&["alfred"])).then_some(AppAsk::Window)
-    }
-}
-
-/// Ces mots demandent-ils à voir `item`, et rien d’autre ? Un mot qui ne le désigne pas (« montre mes tickets »), un refus
-/// (« ne l’ouvre pas ») : non.
-fn wants(text: &str, item: &Item) -> bool {
-    asks_for(text, &gestures::described(item))
-}
-
-/// Ce mot demande à voir (« montre »).
-pub(super) fn is_asking(word: &str) -> bool {
-    SEE.contains(&word)
-}
-
-/// Ces mots demandent-ils à voir un des éléments de `question` ?
-pub(super) fn asked_for(text: &str, question: &Question) -> bool {
-    // « Relance la présentation » : un contenu raconté se lance (AP-170).
-    let tells = question.is_told() && asks_to_start(text);
-    question.items.iter().any(|item| wants(text, item) || tells && asks_with(text, &format!("{} {} {TALE}", question.question, gestures::described(item)), START))
-}
-
-fn asks_for(text: &str, described: &str) -> bool {
-    asks_with(text, described, &[])
-}
-
-/// `verbs` : ceux qui valent en plus de [`SEE`].
-fn asks_with(text: &str, described: &str, verbs: &[&str]) -> bool {
-    let said = consent::plain(text);
-    let named: Vec<String> = consent::plain(described);
-    let asks = |word: &str| SEE.contains(&word) || verbs.contains(&word);
-    said.iter().any(|word| asks(word))
-        && said.iter().all(|word| {
-            asks(word) || WITH.contains(&word.as_str()) || named.iter().any(|known| consent::close(known, word))
-        })
-}
-
-/// Débuts de demande à voir, sans accents.
-const ASKS_TO_SEE: &[&str] = &["montre", "montrez", "affiche", "affichez", "ouvre", "ouvrez", "lis", "lisez", "show", "display", "zeig", "zeige", "muestra", "muestrame", "mostra", "mostrami"];
-
-/// Verbes qui lancent un récit, dans les cinq langues, sans accents. Seuls, ils valent pour un contenu raconté : « relance le
-/// build » n’ouvre rien.
-const START: &[&str] = &[
-    "lance", "lancer", "lancez", "relance", "relancer", "relancez", "demarre", "demarrer", "demarrez", "redemarre", "redemarrer",
-    "commence", "commencer", "commencez", "recommence", "recommencer", "joue", "jouer", "rejoue", "rejouer", "presente", "presenter", "raconte", "raconter",
-    "start", "restart", "launch", "relaunch", "play", "replay", "begin", "present",
-    "starte", "starten", "start", "spiel", "spiele", "abspielen", "beginne", "prasentiere",
-    "lanza", "lanzala", "lanzar", "inicia", "iniciar", "empieza", "reproduce", "reproducir", "presenta", "cuenta",
-    "avvia", "avviala", "avviare", "lancia", "lanciala", "riproduci", "comincia", "racconta",
-];
-/// Le nom du contenu raconté.
-const TALE: &str = "présentation diaporama diapositives diapos récit presentation slideshow slides deck Präsentation Folien presentación diapositivas presentazione diapositive again nochmal otra vez";
-
-/// Des mots qui demandent à voir. « Ne l’ouvre pas » demande le contraire.
-pub(super) fn asks_to_see(said: &str) -> bool {
-    asks_by(said, ASKS_TO_SEE)
-}
-
-/// Des mots qui demandent de lancer.
-pub(super) fn asks_to_start(said: &str) -> bool {
-    asks_by(said, START)
-}
-
-fn asks_by(said: &str, verbs: &[&str]) -> bool {
-    let words = consent::plain(said);
-    let is = |at: usize, known: &[&str]| words.get(at).is_some_and(|word| known.contains(&word.as_str()));
-    (0..words.len()).any(|at| {
-        let refused = (1..=2).any(|back| at >= back && is(at - back, &["ne", "n", "not", "don"])) || is(at + 1, &["pas", "nicht"]) || is(at + 2, &["nicht"]);
-        is(at, verbs) && !refused
-    })
-}
-
 /// « Montre-moi ce mail », écrit ou confié à un agent : le message dit comment le lui montrer (AP-113). Il part du cœur,
 /// donc pareil pour Claude Code, Codex et OpenCode, même dans un fil commencé avant cette règle.
 pub fn with_hint(text: String) -> String {
@@ -675,6 +417,8 @@ const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, i
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::announcing::of_question;
+
     use super::super::{Effect, Phase, Report};
     use super::*;
     use crate::accounts::clients::testing::test_state;
@@ -684,7 +428,7 @@ mod tests {
     /// AP-149 : « montre » reste dans la grande vue ; seule une demande en toutes lettres ouvre l’application.
     #[test]
     fn only_the_words_for_the_app_open_it() {
-        use super::{asks_app, AppAsk};
+        use super::super::asks::{asks_app, AppAsk};
         for said in ["ouvre Alfred", "Ouvre l’application.", "Alfred, ouvre l’appli s’il te plaît", "open the app", "öffne Alfred", "abre la aplicación"] {
             assert_eq!(asks_app(said), Some(AppAsk::Window), "{said}");
         }
@@ -941,7 +685,7 @@ mod tests {
             assert_eq!(pill.asked_meeting(said).as_deref(), Some("meeting:m1#summary"), "{said}");
         }
         assert_eq!(pill.asked_meeting("montre mes tickets"), None);
-        assert!(matches!(pill.route("montre la réunion"), Effect::Open { conversation } if super::super::hearing::offered(&conversation) == Some(("m1", super::super::hearing::Part::Summary))));
+        assert!(matches!(pill.route("montre la réunion"), Effect::Open { conversation } if crate::pill::targets::offered(&conversation) == Some(("m1", super::super::hearing::Part::Summary))));
         assert_eq!(pill.asked_meeting("montre la réunion"), None, "ouverte, elle n’attend plus");
     }
 

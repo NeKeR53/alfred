@@ -10,50 +10,16 @@
 //!
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
+use super::publish::show_if_ours;
+use super::targets::SUMMARY;
+use super::targets;
+use super::order;
+pub(super) use super::listening::Note;
+pub use super::listening::{Recording, Mic, Big};
 use std::sync::Arc;
-
-use serde::Serialize;
 
 use super::{Phase, Pill, Report};
 use crate::kernel::state::AppState;
-
-/// Ce que la pastille dit d’une écoute.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Note {
-    meeting: String,
-    text: String,
-    /// Le micro s’ouvre encore : la phrase reste jusqu’à la suite.
-    opening: bool,
-    /// Déjà lue, ou fermée.
-    told: bool,
-    /// La panne, à relire d’un clic sur l’icône.
-    failure: Option<Report>,
-}
-
-/// La réunion qui s’enregistre.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Recording {
-    pub meeting: String,
-    pub title: String,
-    pub phase: Mic,
-}
-
-/// Où en est son micro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mic {
-    Opening,
-    On,
-    /// Il ne donne aucun son.
-    Muted,
-}
-
-/// La réunion montrée en grand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Big {
-    pub id: String,
-    pub view: Part,
-}
 
 pub use crate::kernel::contracts::user::Part;
 impl Pill {
@@ -95,7 +61,7 @@ impl Pill {
     pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
         let reduced = self.meeting.take_if(|big| id.is_none_or(|id| big.id == id));
         if let Some(big) = &reduced {
-            self.closed = Some(super::orders::Closed::Meeting(big.id.clone()));
+            self.closed = Some(order::Closed::Meeting(big.id.clone()));
         }
         let reduced = reduced.is_some();
         if reduced {
@@ -145,7 +111,7 @@ impl Pill {
 /// Dit `text` tout de suite. `opening` : jusqu’à la suite ; sinon, le temps de le lire.
 pub(super) fn say(state: &AppState, meeting: &str, text: String, opening: bool) {
     super::pill().hears(meeting, text, opening);
-    show(state);
+    show_if_ours(state);
 }
 
 /// L’enregistrement tourne, ou change d’état : le signe le montre à la prochaine publication.
@@ -165,7 +131,7 @@ pub(super) fn end(state: &AppState, meeting: &str) {
         said || recorded
     };
     if changed {
-        show(state);
+        show_if_ours(state);
     }
 }
 
@@ -177,12 +143,12 @@ pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<P
         return true;
     }
     let target = match view.unwrap_or_default() {
-        Part::Transcript => format!("{}{meeting}", super::tell::MEETING_TARGET),
-        Part::Summary => format!("{}{meeting}{SUMMARY}", super::tell::MEETING_TARGET),
+        Part::Transcript => format!("{}{meeting}", targets::MEETING_TARGET),
+        Part::Summary => format!("{}{meeting}{SUMMARY}", targets::MEETING_TARGET),
     };
     let title = if title.is_empty() { crate::kernel::i18n::tr("Réunion") } else { title.to_string() };
     super::pill().told(Report { title: Some(title), asked_to_see: true, ..Report::of(&target, "") });
-    show(state);
+    show_if_ours(state);
     false
 }
 
@@ -197,17 +163,9 @@ pub(crate) fn open_asked(state: &AppState, meeting: &str, view: Option<Part>) ->
         pill.enlarge(meeting, view);
         pill.quiet_preview = true;
     }
-    show(state);
+    show_if_ours(state);
     super::voices::follow(state, meeting);
     true
-}
-
-const SUMMARY: &str = "#summary";
-
-/// Ce que l’utilisateur ouvre depuis cette nouvelle : la réunion et sa partie.
-pub(super) fn offered(target: &str) -> Option<(&str, Part)> {
-    let meeting = target.strip_prefix(super::tell::MEETING_TARGET)?;
-    Some(meeting.strip_suffix(SUMMARY).map_or((meeting, Part::Transcript), |meeting| (meeting, Part::Summary)))
 }
 
 /// L’utilisateur montre la réunion en grand, ou la ferme (`meeting` absent).
@@ -217,7 +175,7 @@ pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part
         None => super::pill().reduce(None),
     };
     if changed {
-        show(state);
+        show_if_ours(state);
     }
     if let Some(id) = meeting {
         super::voices::follow(state, id);
@@ -228,12 +186,12 @@ pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part
 pub(crate) fn forget(state: &AppState, meeting: &str) {
     let changed = {
         let mut pill = super::pill();
-        let target = format!("{}{meeting}", super::tell::MEETING_TARGET);
+        let target = format!("{}{meeting}", targets::MEETING_TARGET);
         // Chacun compte : la fenêtre, puis les nouvelles qui l’ouvraient.
         [pill.reduce(Some(meeting)), pill.forget_source(&target), pill.forget_source(&format!("{target}{SUMMARY}"))].contains(&true)
     };
     if changed {
-        show(state);
+        show_if_ours(state);
     }
 }
 
@@ -243,13 +201,7 @@ pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
     let report = Report { title: Some(title.clone()), failed: true, ..Report::of(conversation, reason) };
     super::tell::ring(state, conversation, None, Some(&report.stamp.id), &title, Some(reason), true, "Alfred", false);
     super::pill().cannot_hear(title, report);
-    show(state);
-}
-
-pub(super) fn show(state: &AppState) {
-    if let Some(shared) = super::shared().filter(|shared| std::ptr::eq(Arc::as_ptr(shared), state)) {
-        super::publish(&shared, false);
-    }
+    show_if_ours(state);
 }
 
 #[cfg(test)]

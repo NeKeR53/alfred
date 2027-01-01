@@ -17,27 +17,24 @@
 //! La logique ([`Conversation`]) ne connaît que le trait [`World`] : les tests la font tourner sans micro, avec des
 //! phrases inventées et de fausses empreintes de voix.
 
-mod alfred;
+pub(crate) mod alfred;
 #[cfg(test)]
-use alfred::{kept, settings_of};
-pub use alfred::{active, load, announce, start, stop, command};
-pub(crate) use alfred::{heard, recorded};
+use alfred::kept;
+#[cfg(test)]
+use super::live_session::settings_of;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 use tokio::time::Instant;
-
 use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{calls_alfred, Action, Call, Choice, Decisions, Source, Speaker, ADDRESS_ID};
 use crate::meetings::api::{cosine, AlfredInMeeting, Recording, Voices, NOT_HIM, REJOIN, VOICE_MATCH};
-use crate::kernel::state::AppState;
 use crate::voice::api::vad::Endpointing;
 
 #[cfg(test)]
@@ -46,7 +43,7 @@ pub(super) use super::heard_over::over_tale as over_of;
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
 /// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
-const IDLE_CHOSEN: &str = "idleChosen";
+pub(super) const IDLE_CHOSEN: &str = "idleChosen";
 /// La dictée attend au moins ce silence pour finir une phrase ; la conversation peut couper plus court.
 const DICTATION_SILENCE_MS: u32 = 900;
 

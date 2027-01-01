@@ -1,29 +1,20 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
-use super::*;
-
-/// Les images (AP-57) et les fichiers à montrer : présents, sinon l’agent l’apprend tout de suite. L’image d’une maquette
-/// se valide par « Valider » : son accord ouvre `place_page`. Un autre bouton (« Envoyer » une capture) garde son sens.
-pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResult<()> {
-    for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
-        if let Some(file) = &mut show.file {
-            let (path, size) = state.port::<dyn crate::agents::api::Sessions>().file_to_show(&file.path)?;
-            (file.path, file.size) = (path.to_string_lossy().into_owned(), Some(size));
-            viewer::warm(state.port(), file);
-        }
-        let Some(image) = &show.image else { continue };
-        let path = state.port::<dyn crate::agents::api::Sessions>().image_to_show(image)?;
-        show.image = Some(path.to_string_lossy().into_owned());
-        let Some(title) = state.port::<dyn crate::studio::api::Mockups>().title_of_image(state, &path)? else { continue };
-        let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::kernel::i18n::tr("Valider");
-        if show.action.as_ref().is_none_or(|action| validates(&action.label)) {
-            let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::kernel::i18n::tr("Valider"));
-            show.action = Some(questions::ShowAction { label, irreversible: false, done: None });
-            show.mockup = Some(title);
-        }
-    }
-    Ok(())
-}
+use super::held_back;
+pub(super) use super::checking::check_files;
+use super::adapters::window;
+use super::targets;
+use super::question;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+#[cfg(test)]
+use super::Answer;
+use super::{APP, NOT_ASKED, Question, closing, files, launch, now_ms, pill, prepared, questions, request, settled, shared, tell, publish};
 
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -44,7 +35,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let passage = tell::passage_of(state, conversation);
     // Un délégué finit aussi avant la réponse : elle ira à la conversation que l’utilisateur lit, en haut de la chaîne.
     let coordinator = passage.is_none().then(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation)).flatten();
-    let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
+    let target = passage.as_ref().map(|_| format!("{}{agent_id}", targets::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::kernel::blocking::run(|| check_files(state, &mut question))?;
     // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
@@ -96,7 +87,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150). Il a demandé de le
         // lancer : devant un plein écran, une réunion ou ce qu’il lisait (AP-170).
         let asked = if passage.is_none() { request::take(state, conversation, question.is_told(), args["openNow"] == true) } else { None };
-        let free = news::may_come().await;
+        let free = held_back::may_come().await;
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
         if let Some(old) = replaced {
             closing::replace(state, conversation, old).await;
@@ -193,6 +184,13 @@ impl Drop for Asked<'_> {
     }
 }
 
+/// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
+fn request_of(state: &AppState, conversation: &str) -> Option<String> {
+    let data = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Conversations>().saved(state, conversation, None))?;
+    let turn = data["turns"].as_array()?.iter().rev().find(|turn| !NOT_ASKED.iter().any(|start| turn["id"].as_str().is_some_and(|id| id.starts_with(start))))?;
+    super::subject::clean_request(turn["user"]["text"].as_str()?)
+}
+
 /// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
 #[cfg(test)]
 pub fn queued(id: &str) -> Option<Question> {
@@ -260,12 +258,12 @@ pub fn mirror_approval(
         together: false,
         choices: Vec::new(),
         actions: Vec::new(),
-        sheet: Some(questions::Sheet::Confirm { caption: agent.clone(), title: title.to_string() }),
+        sheet: Some(question::Sheet::Confirm { caption: agent.clone(), title: title.to_string() }),
         done: None,
-        approval: Some(questions::Approval {
+        approval: Some(question::Approval {
             id: id.to_string(),
             detail: detail.to_string(),
-            options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
+            options: options.iter().map(|option| question::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
         automation: None,
         passage: None,

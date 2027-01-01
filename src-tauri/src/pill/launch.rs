@@ -6,6 +6,8 @@
 //! appel ou une réunion : elle part dès que la place est libre, dans les [`GRACE_MS`]. Au-delà, elle s’annonce et sa carte dit
 //! pourquoi elle n’est pas partie. Jamais un échec muet.
 
+use super::meeting_session;
+use super::announcing;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -14,8 +16,8 @@ use std::time::Duration;
 use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
-use super::questions::Question;
-use super::{contents, adapters::launch_store, pill, tell};
+use super::question::Question;
+use super::{adapters::launch_store, pill, tell};
 pub use super::adapters::launch_store::migrate;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -75,7 +77,7 @@ fn date_of(at: i64) -> DateTime<Local> {
 pub(super) fn plan(state: &Arc<AppState>, agent: &str, question: Question, said: &str) -> AppResult<Value> {
     let at = read_at(said, Local::now())?;
     let id = format!("{PREFIX}{}", uuid::Uuid::new_v4().simple());
-    let question = contents::of_question(question);
+    let question = announcing::of_question(question);
     crate::kernel::blocking::run(|| -> AppResult<()> {
         let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
         launch_store::insert(&db, &id, at, agent, &serde_json::to_string(&question)?)
@@ -170,7 +172,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
 async fn hindrance(state: &AppState) -> Option<Held> {
     if tokio::task::spawn_blocking(super::stage::away).await.unwrap_or(false) {
         Some(Held::Away)
-    } else if super::ties::in_call().await || state.port::<dyn crate::meetings::api::Recording>().recording() || super::meeting::active() {
+    } else if super::ties::in_call().await || state.port::<dyn crate::meetings::api::Recording>().recording() || meeting_session::active() {
         Some(Held::Meeting)
     } else {
         pill().is_speaking_or_writing().then_some(Held::Speaking)

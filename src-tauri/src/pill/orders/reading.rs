@@ -1,6 +1,9 @@
 //! La lecture d’un ordre : un vocabulaire fermé, sans modèle.
 
-use super::*;
+use super::super::asks;
+use super::super::ranks;
+use super::{Front, LibraryVoice, Order, Read, bare_words, consent, laya, library, Desk, media_words};
+use crate::ai::api::names_music;
 
 /// Mots au plus, politesses ôtées.
 pub(super) const MAX_WORDS: usize = 8;
@@ -113,7 +116,7 @@ pub(super) const NEAR: &[(Word, &str)] = &[
 pub(super) fn number(word: &str) -> Option<usize> {
     const MORE: [&str; 11] = ["dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "vingt", "ten", "eleven", "twelve"];
     const VALUES: [usize; 11] = [10, 11, 12, 13, 14, 15, 16, 20, 10, 11, 12];
-    gestures::rank_of(word, 10_000).or_else(|| MORE.iter().position(|known| *known == word).map(|at| VALUES[at]))
+    ranks::rank_of(word, 10_000).or_else(|| MORE.iter().position(|known| *known == word).map(|at| VALUES[at]))
 }
 
 pub(super) fn kind(word: &str) -> Option<Word> {
@@ -218,8 +221,8 @@ pub(super) fn read_one(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
         return tells.then(|| Read { order: Order::Retell(voice), named: true });
     }
     // « Ouvre l’application » : sa règle a ses propres mots (AP-149).
-    if let Some(app) = contents::asks_app(text) {
-        return Some(Read { order: Order::OpenApp { conversation: app == contents::AppAsk::Conversation }, named: true });
+    if let Some(app) = asks::asks_app(text) {
+        return Some(Read { order: Order::OpenApp { conversation: app == asks::AppAsk::Conversation }, named: true });
     }
     let words = bare_words(text);
     if words.is_empty() || words.len() > MAX_WORDS {
@@ -357,4 +360,75 @@ pub(super) fn meant(said: &[Word], number: Option<usize>) -> Option<Order> {
         [false, false, false, false] if has(W::Advance) => Some(Order::Next),
         _ => None,
     }
+}
+
+/// L’ordre d’une action que Laya a lue. Le numéro et le nom de voix viennent des mots : absents, l’agent lit.
+pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Option<Order> {
+    let words = consent::plain(said);
+    Some(match action {
+        // Un nombre qui n’est pas une durée (« de deux jours ») ne vise pas la vidéo.
+        id if id.starts_with("video_") && media_words::stray_number(said) => return None,
+        "video_forward" => Order::Skip(media_words::duration_in(said).map_or(Some(media_words::STEP), |time| i32::try_from(time).ok())?),
+        "video_back" => Order::Skip(-media_words::duration_in(said).map_or(Some(media_words::STEP), |time| i32::try_from(time).ok())?),
+        "video_seek" => match media_words::duration_in(said) {
+            Some(time) => Order::SeekTo(time),
+            None if media_words::names_start(said) => Order::SeekTo(0),
+            None if media_words::names_end(said) => Order::SeekEnd,
+            None => return None,
+        },
+        "video_rewatch" => Order::Rewatch,
+        "video_show" => Order::BackToShow,
+        "open" => Order::Open,
+        "start" => Order::Start,
+        "pause" => Order::Pause,
+        "resume" => Order::Resume,
+        "replay" => Order::Replay,
+        "restart" => Order::Restart,
+        "play" => Order::Page(words.iter().find_map(|word| number(word)).filter(|page| *page > 0)?),
+        "next" => Order::Next,
+        "previous" => Order::Previous,
+        "close" => Order::Close(Front::Any),
+        "reopen" => Order::Reopen,
+        // Une voix nommée, la sienne pour « Alfred », sinon la suivante (nom vide).
+        "voice" => {
+            let spans = (0..words.len()).flat_map(|from| (from + 1..=words.len().min(from + 4)).rev().map(move |to| (from, to)));
+            let named = spans.map(|(from, to)| words[from..to].join(" ")).find(|name| library::named(voices, name).is_some());
+            let usual = words.iter().any(|word| word == "alfred") && words.iter().any(|word| kind(word) == Some(Word::Voice));
+            Order::Retell(named.or_else(|| usual.then(|| library::USUAL.to_string())).unwrap_or_default())
+        }
+        "live_start" => Order::StartConversation,
+        "live_stop" => Order::StopConversation,
+        "listen_start" => Order::ListenStart,
+        "listen_stop" => Order::ListenStop,
+        "stack" => Order::ShowStack,
+        "close_all" => Order::CloseAll,
+        "hush" => Order::Hush,
+        "meeting_show" => Order::ShowMeeting,
+        "open_app" => Order::OpenApp { conversation: false },
+        "undo" => Order::Undo,
+        "running" => Order::Running,
+        "stop_work" => Order::StopWork,
+        "settings" => Order::Settings,
+        desk => Order::Desk(of_desk(desk, said)?),
+    })
+}
+
+/// La commande de l’ordinateur d’une action. La musique doit être nommée (« suivante » seul vise l’écran) ; une page,
+/// une conversation ou une automatisation d’Alfred à ouvrir va à l’agent ; ce qui manque (durée, niveau) aussi.
+pub(super) fn of_desk(action: &str, said: &str) -> Option<Desk> {
+    const ALFRED: &str = "page pages conversation conversations automatisation automatisations reglages parametres preferences settings seite pagina";
+    let words = consent::plain(said);
+    let holds = |list: &str| words.iter().any(|word| list.split(' ').any(|known| known == word));
+    let name = match action {
+        "music_pause" => "pause",
+        "music_resume" => "resume",
+        "music_next" => "next",
+        "music_previous" => "previous",
+        "app_open" => "open",
+        other => other,
+    };
+    if !crate::desk::api::ACTIONS.contains(&name) || (action.starts_with("music_") && !names_music(said)) || (name == "open" && holds(ALFRED)) {
+        return None;
+    }
+    Desk::from_words(name, said, None).ok()
 }

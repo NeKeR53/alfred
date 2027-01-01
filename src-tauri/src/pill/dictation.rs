@@ -1,6 +1,17 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
-use super::*;
+use super::meeting_session;
+use super::learning;
+pub(super) use super::warmup::prepare_to_hear;
+use super::slot;
+use crate::kernel::state::AppState;
+use crate::voice::api::vad::Endpointer;
+use crate::voice::api::vad::Endpointing;
+use crate::voice::api::vad::VadEvent;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::time::Duration;
+use super::{Agents, Effect, Phase, Pill, background, gestures, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, send, publish};
 use crate::voice::api::Microphone;
 use crate::meetings::api::Recording;
 
@@ -12,28 +23,28 @@ const FREE_AFTER: Duration = Duration::from_secs(2);
 pub(super) const NO_SPEECH_MS: u32 = 8_000;
 
 /// Événement d’un raccourci global (plugin `global-shortcut`).
-pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
+pub fn on_shortcut(slot: slot::Slot, pressed: bool) {
     let Some(state) = shared() else { return };
-    if pressed && matches!(slot, shortcut::Slot::Pill | shortcut::Slot::Dictate) {
+    if pressed && matches!(slot, slot::Slot::Pill | slot::Slot::Dictate) {
         prepare_to_hear(&state);
     }
     match slot {
-        shortcut::Slot::Pill | shortcut::Slot::Dictate => on_talk(&state, slot, pressed),
+        slot::Slot::Pill | slot::Slot::Dictate => on_talk(&state, slot, pressed),
         // Chaque raccourci fait toujours la même chose (AP-71) : ce qui tourne lui laisse la place.
-        shortcut::Slot::Write if pressed => {
+        slot::Slot::Write if pressed => {
             stop_running();
             write(&state);
         }
         // Un second appui arrête.
-        shortcut::Slot::Live if pressed => {
-            if !live::stop() {
+        slot::Slot::Live if pressed => {
+            if !live::alfred::stop() {
                 meeting::stop();
-                live::start(&state);
+                live::alfred::start(&state, super::effects::run);
             }
         }
-        shortcut::Slot::Bar if pressed => toggle_agents(&state),
+        slot::Slot::Bar if pressed => toggle_agents(&state),
         // « Répondre en réunion » (AP-13) : un appui lance la recherche, un second l’annule.
-        shortcut::Slot::Meeting if pressed => {
+        slot::Slot::Meeting if pressed => {
             if pill().is_hands_free() {
                 cancel_listening(&state);
             }
@@ -51,7 +62,7 @@ fn stop_running() -> bool {
 
 /// Les raccourcis qui dictent (AP-2, AP-34, AP-71) : maintenu, relâcher envoie ; un appui court ouvre le micro, un second
 /// envoie.
-fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
+fn on_talk(state: &Arc<AppState>, slot: slot::Slot, pressed: bool) {
     let gesture = shortcut::gesture(slot, pressed, std::time::Instant::now());
     // Dictée mains libres : un appui l’envoie.
     if gesture == shortcut::Gesture::Start && pill().is_hands_free() {
@@ -99,7 +110,7 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
 /// La réponse en réunion rend le micro et la voix en quelques instants.
 async fn wait_until_free() {
     let asked = std::time::Instant::now();
-    while meeting::active() && asked.elapsed() < FREE_AFTER {
+    while meeting_session::active() && asked.elapsed() < FREE_AFTER {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -109,7 +120,7 @@ fn close_unspoken(state: &Arc<AppState>) {
     let generation = pill().generation;
     let state = state.clone();
     background(async move {
-        let settings = live::load(&state);
+        let settings = super::live_session::load(&state);
         let mut vad = Endpointer::new(Endpointing { idle_ms: NO_SPEECH_MS, ..settings.endpointing() });
         let mut sink = None;
         let mut read = 0;
@@ -190,7 +201,7 @@ pub(super) fn send_dictation(state: &Arc<AppState>) {
             Ok(text) => {
                 let heard = gestures::understand(&state, &text).await;
                 let (mut effect, newer) = pill().route_said(&text, heard.as_ref(), generation);
-                lessons::learn_later(&state);
+                learning::learn_later(&state);
                 voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.
@@ -225,13 +236,6 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
     let _ = state.port::<dyn Microphone>().cancel(state, crate::voice::api::PILL_OWNER).await;
     pill().failed(generation, None, message, None);
     publish(state, false);
-}
-
-/// L’utilisateur commence à parler ou à écrire, par n’importe quel chemin : Laya et la recherche se chargent pendant ce
-/// temps (AP-91, AP-120). Sa demande ne les attendra pas.
-pub(super) fn prepare_to_hear(state: &Arc<AppState>) {
-    state.port::<dyn crate::ai::api::Decisions>().ready(state);
-    state.port::<dyn crate::functions::api::Embeddings>().warm(state);
 }
 
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.

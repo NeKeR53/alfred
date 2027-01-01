@@ -1,6 +1,95 @@
 //! Ce que la pastille montre : la question de devant, la vue envoyée aux fenêtres et l’anneau de l’icône.
 
-use super::*;
+use super::story;
+use super::playing;
+use super::listening;
+use super::cards;
+use serde::Serialize;
+use super::{Agents, Done, Phase, Pill, Question, SentView, icon, shortcut};
+
+/// Ce que les fenêtres reçoivent.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub phase: Phase,
+    pub question: Option<Question>,
+    /// Questions qui attendent derrière celle affichée.
+    pub pending: usize,
+    pub preview: Option<Preview>,
+    /// La demande à laquelle Alfred répond, si elle tient dans une carte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    /// Les mots de la demande en cours et l’agent qui l’a reçue, tant qu’elle attend sa réponse (AP-91).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent: Option<SentView>,
+    /// Alfred a pris la demande et y réfléchit (AP-120).
+    pub thinks: bool,
+    /// Étape en cours du plan de l’agent, pendant qu’il réfléchit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// « J’ouvre le micro », « J’écoute la réunion » ou « L’écoute n’a pas démarré », à dire maintenant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hearing: Option<String>,
+    /// La réunion qui s’enregistre. Son signe est toujours à l’écran, avec « Arrêter ».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording: Option<listening::Recording>,
+    /// La réunion montrée en grand, au centre de l’écran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<listening::Big>,
+    pub shortcut: String,
+    /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
+    pub hands_free: bool,
+    /// La ligne des agents est ouverte.
+    pub agents: bool,
+    /// Le pointeur attend sur l’icône : la pastille dit ce que fait Alfred.
+    pub hover: bool,
+    /// Le message se lit en entier, dans une bulle.
+    pub opened: bool,
+    /// Le geste à jouer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<Done>,
+    /// Les cartes de la pile (AP-130) : ce qui attend, puis ce qui se retrouve (AP-167).
+    pub cards: Vec<cards::Card>,
+    /// Combien attendent : le nombre sur l’icône.
+    pub awaiting: usize,
+    /// La pile est ouverte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<cards::StackView>,
+    /// Les accords fermés d’une croix, que la carte de leur agent montre encore (AP-145).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub put_away: Vec<Question>,
+    /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
+    /// focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6), le panneau de l’agent son texte.
+    pub waiting: Vec<Waiting>,
+    /// Toutes les questions qui attendent encore, même celles qu’aucune carte ne montre à cet instant (réponse en route,
+    /// accord rangé) : la cloche garde leur ligne (AP-182).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<String>,
+}
+
+/// Question en attente, telle que le menu et le panneau de l’agent la nomment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Waiting {
+    pub id: String,
+    pub conversation: String,
+    pub question: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub question: String,
+    pub item: String,
+    /// La page de devant d’un document seul, à partir de 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<usize>,
+    /// Ce qu’Alfred en raconte (AP-129).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tale: Option<story::Telling>,
+    /// Un son ou une vidéo devant : ce que la vue doit en faire (AP-179).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<playing::MediaView>,
+}
 
 impl Pill {
     /// La question affichée : la première qui n’est pas en train de partir.
@@ -132,4 +221,9 @@ impl Pill {
             icon::Look::Rest
         }
     }
+}
+
+/// Le raccourci que la pastille rappelle : celui qui a ouvert la dictée.
+pub(super) fn shortcut_text(pill: &Pill) -> String {
+    shortcut::wanted(pill.dictated_by)
 }

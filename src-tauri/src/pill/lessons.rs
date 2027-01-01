@@ -6,17 +6,24 @@
 //! - **Corrigé** : Laya a fait un geste, et l’utilisateur l’annule ou commence par « non, … » dans les secondes qui
 //!   suivent. Sa première phrase vaut alors correction.
 
+
+use super::learning::learn;
+use super::targets;
+use super::question;
+pub use super::lesson::{Unclear, Noted, Made, Lesson};
 use std::sync::Arc;
 use std::time::Duration;
-
 use serde_json::{json, Value};
-
-use super::gestures::{self, Act, Screen};
-use super::questions::{self, Answer, Question};
-use super::{consent, prepared, publish, run, Effect, Phase, Pill};
+use super::gesture::{Act, Screen};
+use super::gestures::{self};
+use super::answer::Answer;
+use super::questions::{self};
+use super::{consent, prepared, run, Effect, Phase, Pill, publish};
+#[cfg(test)]
+use super::question::Question;
 use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
-use crate::ai::api::{Decisions, Entry, Gesture, GestureDone, Named, Routing, Source, Status, GESTURE_ID, GESTURE_MAX_WORDS};
+use crate::ai::api::{Gesture, Source};
 use crate::kernel::state::AppState;
 
 /// Des mots dits après un geste le corrigent pendant ce temps.
@@ -25,67 +32,6 @@ const AFTER: Duration = Duration::from_secs(15);
 const REPLY: &str = "repondre";
 /// Phrases en attente d’un geste, au plus : une par question.
 const MAX_UNCLEAR: usize = 20;
-
-/// Des mots que Laya n’a pas compris, partis à l’agent avec ce qui était affiché.
-#[derive(Debug, Clone)]
-pub struct Unclear {
-    screen: Screen,
-    text: String,
-    /// Dits devant une vieille question : une nouvelle demande, sauf si l’agent y lit une réponse (AP-117).
-    behind: bool,
-    /// Vieille question : l’agent qui traite ces mots.
-    carrier: Option<String>,
-}
-
-/// Ce que le fil d’Alfred montre d’un geste de Laya, noté dans le journal de l’aiguilleur (AP-120).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Noted {
-    /// Elle l’a fait, pour ces mots, devant une question de cette conversation.
-    Made { id: String, at: i64, text: String, gesture: Gesture, conversation: String },
-    /// L’utilisateur l’a repris.
-    TakenBack(String),
-}
-
-/// Le dernier geste fait par Laya, tant qu’il peut être corrigé.
-#[derive(Debug, Clone)]
-pub struct Made {
-    /// Sa ligne dans le journal.
-    id: String,
-    question: Question,
-    text: String,
-    gesture: Gesture,
-    at: std::time::Instant,
-}
-
-impl Unclear {
-    pub(super) fn is_for(&self, question: &str) -> bool {
-        self.screen.question.id == question
-    }
-}
-
-impl Made {
-    pub(super) fn conversation(&self) -> String {
-        self.question.conversation.clone()
-    }
-
-    /// Ce que lit l’agent quand l’utilisateur corrige un geste déjà fait.
-    pub(super) fn complaint(&self, words: &str) -> String {
-        format!(
-            "À propos de ta question dans la pastille (« {} ») : Alfred a lu « {} » comme « {} » et l’a fait. L’utilisateur corrige : « {words} ». Vois ce qui est déjà parti, répare si c’est possible, et dis-le en une phrase.",
-            self.question.question,
-            self.text,
-            self.gesture.id()
-        )
-    }
-}
-
-/// Une phrase de l’utilisateur et le geste qu’elle voulait.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Lesson {
-    pub text: String,
-    pub gesture: Gesture,
-    pub source: Source,
-}
 
 impl Pill {
     /// Laya vient de faire ce geste pour ces mots.
@@ -307,7 +253,7 @@ fn behind_context(screen: &Screen) -> Value {
     let at = chrono::DateTime::from_timestamp_millis(question.asked_at).map(|at| at.with_timezone(&chrono::Local).format("%d/%m à %H:%M").to_string());
     let ranked = question.items.iter().map(|item| item.title.as_str()).chain(question.choices.iter().map(|choice| choice.label.as_str()));
     let mut offers: Vec<String> = ranked.enumerate().map(|(rank, title)| format!("{}. {title}", rank + 1)).collect();
-    offers.extend(question.actions.iter().filter(|action| action.id != questions::SHOW_ACTION).map(|action| format!("« {} »", action.label)));
+    offers.extend(question.actions.iter().filter(|action| action.id != question::SHOW_ACTION).map(|action| format!("« {} »", action.label)));
     let offers = if offers.is_empty() { String::new() } else { format!(" Réponses proposées : {}.", offers.join(" ; ")) };
     let gestures: Vec<String> =
         gestures::possible(screen).into_iter().filter(|gesture| *gesture != Gesture::Other).map(|gesture| format!("`{}`", gesture.id())).collect();
@@ -321,55 +267,6 @@ fn behind_context(screen: &Screen) -> Value {
             question.question,
         ),
     })
-}
-
-/// Range ce que les derniers mots ont appris, et note les gestes faits, en arrière-plan : la pastille n’attend pas.
-pub(super) fn learn_later(state: &Arc<AppState>) {
-    let (lessons, noted) = {
-        let mut pill = super::pill();
-        (std::mem::take(&mut pill.lessons), std::mem::take(&mut pill.noted))
-    };
-    if lessons.is_empty() && noted.is_empty() {
-        return;
-    }
-    let state = state.clone();
-    super::background(async move {
-        for noted in noted {
-            crate::kernel::blocking::run(|| note(&state, noted));
-        }
-        for lesson in &lessons {
-            learn(&state, lesson);
-        }
-    });
-}
-
-/// Une ligne du journal de l’aiguilleur : le fil d’Alfred la montre à son heure.
-fn note(state: &AppState, noted: Noted) {
-    match noted {
-        Noted::Made { id, at, text, gesture, conversation } => {
-            // Alfred demandait : la ligne n’a pas d’autre agent à nommer.
-            let agent = super::other_leader(state, &conversation).map(|(id, name)| Named { id, name });
-            let gesture = Some(GestureDone { id: gesture.id().into(), agent });
-            state.port::<dyn Routing>().journal_add(state, Entry { gesture, ..Entry::new(&id, at, &text, Status::Gesture) });
-        }
-        Noted::TakenBack(id) => state.port::<dyn Routing>().journal_refused(state, &id),
-    }
-}
-
-/// Un accord retenu, déplacé ou nié n’apprend rien : Laya doit rester prudente devant ces mots.
-fn learn(state: &AppState, lesson: &Lesson) -> bool {
-    let text = lesson.text.trim();
-    let risky = lesson.gesture == Gesture::Agree && !consent::is_plain(text);
-    if risky || text.chars().count() > GESTURE_MAX_WORDS || text.contains('\n') {
-        return false;
-    }
-    match crate::kernel::blocking::run(|| state.port::<dyn Decisions>().learn(state, GESTURE_ID, text, lesson.gesture.id(), lesson.source)) {
-        Ok(_) => true,
-        Err(error) => {
-            log::warn!("Geste non appris : {}", error.message);
-            false
-        }
-    }
 }
 
 /// Ce que l’agent peut répondre.
@@ -403,7 +300,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
     };
     // La question d’un passage attend dans le fil de l’agent, sous son adresse.
     let agent = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
-    let thread = format!("{}{agent}", super::tell::AGENT_TARGET);
+    let thread = format!("{}{agent}", targets::AGENT_TARGET);
     let (unclear, effect, next) = {
         let mut pill = super::pill();
         let mine = |known: &Unclear| known.screen.question.conversation == conversation || known.screen.question.conversation == thread;
@@ -440,6 +337,8 @@ pub fn left_since_yesterday(question: Question, text: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::learning::note;
+    use crate::pill::question::Question;
     use super::super::{now_ms, Heard};
     use super::*;
     use crate::accounts::clients::testing::test_state;

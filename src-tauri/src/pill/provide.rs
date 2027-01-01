@@ -1,16 +1,18 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use super::sound;
+use super::meeting_session;
+use super::activities::live_view;
+use super::ended_runs;
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
-
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
-
 use crate::agents::api::ApprovalOption;
 use crate::meetings::api::MeetingScreen;
 use crate::kernel::contracts::user::{Activity, Announced, Announcement, Attention, Consent, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller, TurnEnd};
-use super::{activities, closing, hearing, questions::Question, tell};
+use super::{activities, closing, hearing, question::Question, tell};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -147,7 +149,7 @@ impl MeetingScreen for Shows {
     }
 
     fn recording_kept(&self, state: &AppState, meeting: &str) {
-        let kept = super::live::recorded(meeting).unwrap_or_else(|| crate::kernel::i18n::tr("Réunion gardée."));
+        let kept = super::live::alfred::recorded(meeting).unwrap_or_else(|| crate::kernel::i18n::tr("Réunion gardée."));
         super::followup::kept(state, meeting, &kept);
     }
 
@@ -170,7 +172,7 @@ impl MeetingScreen for Shows {
 
 impl Presence for Busy {
     fn in_meeting_reply(&self) -> bool {
-        super::meeting::active()
+        meeting_session::active()
     }
 
     fn answering_in_meeting(&self, conversation: &str) -> bool {
@@ -178,11 +180,11 @@ impl Presence for Busy {
     }
 
     fn in_live_conversation(&self) -> bool {
-        super::live::active()
+        super::live_session::active()
     }
 
     fn say_in_live(&self, phrase: &str) -> bool {
-        super::live::announce(phrase)
+        super::live::alfred::announce(phrase)
     }
 
     fn presenting(&self) -> bool {
@@ -190,13 +192,13 @@ impl Presence for Busy {
     }
 
     fn media_playing(&self) -> bool {
-        super::player::playing()
+        sound::playing()
     }
 }
 
 impl Activity for Signs {
     fn view(&self) -> Value {
-        activities::view_value()
+        live_view::view_value()
     }
 
     fn tasks_of(&self, agent: &str) -> Vec<Task> {
@@ -241,7 +243,7 @@ impl Activity for Signs {
     }
 
     fn heard(&self, meeting: &str, start_ms: u64, end_ms: u64, track: usize, text: &str) {
-        super::live::heard(meeting, start_ms, end_ms, track, text);
+        super::live::alfred::heard(meeting, start_ms, end_ms, track, text);
     }
 
     fn passage_of(&self, state: &AppState, conversation: &str) -> Option<String> {
@@ -249,7 +251,7 @@ impl Activity for Signs {
     }
 
     fn passage_ended(&self, automation: &str) {
-        tell::passage_ended(automation);
+        ended_runs::passage_ended(automation);
     }
 
     fn declare_failure(&self, conversation: &str, cause: String) {

@@ -9,27 +9,19 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
+use super::speak_later::say_later;
+use super::announcing;
+pub use super::targets::{PAGE_TARGET, TOLD_EVENT};
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
-
 use serde_json::json;
-
 use crate::agents::api::ALFRED;
 use crate::agents::api::Kind;
-use super::questions::Question;
+use super::question::Question;
 use super::subject::Reminder;
 use crate::kernel::state::AppState;
-#[cfg(not(test))]
-use crate::voice::api::Speech;
-
-pub use crate::kernel::contracts::user::AGENT_TARGET;
-pub use crate::agents::api::WHICH;
-/// Destination d’un compte rendu : une page d’Alfred.
-pub const PAGE_TARGET: &str = "page:";
-/// Destination d’une nouvelle : une réunion, en grand dans la pastille.
-pub const MEETING_TARGET: &str = "meeting:";
-/// Événement : une nouvelle dite par la pastille, à garder dans la cloche de l’app, sans surimpression.
-pub const TOLD_EVENT: &str = "pill:told";
+pub use super::targets::AGENT_TARGET;
 
 /// Ce qu’un travail de fond a trouvé.
 #[derive(Debug, Default)]
@@ -86,28 +78,6 @@ pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
 }
 
-/// Un passage de `automation` est fini : le suivant porte le même nom, et fait sa propre nouvelle, même si celle-ci n’est
-/// pas encore ouverte.
-///
-/// N’attend jamais la pastille (AP-185) : le passage rend sa place même si elle ne répond pas. La pastille l’apprend
-/// en se prenant, donc avant la nouvelle du suivant.
-pub fn passage_ended(automation: &str) {
-    ended().push(automation.to_string());
-}
-
-fn ended() -> std::sync::MutexGuard<'static, Vec<String>> {
-    static ENDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-    ENDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Les passages finis depuis la dernière prise de la pastille.
-pub(super) fn note_ended(pill: &mut super::Pill) {
-    for automation in std::mem::take(&mut *ended()) {
-        pill.work_ended(&automation);
-        pill.end_settled_run(&automation);
-    }
-}
-
 /// Un travail de fond montre une action à valider (AP-53) : sa nouvelle est donnée. La carte est déjà dans la file de la
 /// pastille ; elle attend sans voix (AP-134). Sa question s’écrit dans le fil (AP-159).
 pub fn asked(run: &str) {
@@ -128,22 +98,6 @@ pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
 
 fn reminder_of(state: &AppState, run: &str) -> Option<Reminder> {
     subject_of(state, run).map(Reminder::of)
-}
-
-/// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
-#[cfg(not(test))]
-pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: crate::voice::api::Speaker) {
-    super::background(async move {
-        if let Err(error) = state.port::<dyn Speech>().say_in_turn(&state, &phrase, false, &speaker).await {
-            log::warn!("Retour d’un travail de fond non dit : {}", error.message);
-        }
-    });
-}
-
-/// Les tests n’ont pas de voix : ce qu’elle dirait.
-#[cfg(test)]
-pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: crate::voice::api::Speaker) {
-    tests::HEARD.lock().unwrap().push(phrase);
 }
 
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
@@ -177,7 +131,7 @@ pub(super) fn ring(state: &AppState, target: &str, content: Option<&str>, news: 
 /// Le contenu d’une annonce : celui que l’agent a joint, sinon son texte entier s’il est trop long pour une carte.
 /// `conversation` : où partent les mots dits devant lui.
 fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>) -> Option<Question> {
-    show.or_else(|| body.filter(|body| super::contents::is_long(body)).map(|body| super::contents::of_text(conversation, name, title, body)))
+    show.or_else(|| body.filter(|body| announcing::is_long(body)).map(|body| announcing::of_text(conversation, name, title, body)))
 }
 
 /// Garde le contenu montré par `run` et l’annonce : une nouvelle par travail, même s’il en montre plusieurs. Rend le
@@ -262,7 +216,7 @@ pub fn show_alone(state: &AppState, conversation: &str, agent: &str, run: &str, 
 }
 
 fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, run: &str, question: Question) -> String {
-    let question = super::contents::of_question(question);
+    let question = announcing::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
     let reminder = passage.and_then(|run| reminder_of(state, run));
     let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, asked_to_see: passage.is_none(), ..super::Report::of(&question.conversation, "") };
@@ -349,8 +303,7 @@ mod tests {
     use super::*;
     use crate::accounts::clients::testing::test_state;
 
-    /// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
-    pub static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    use super::super::speak_later::HEARD;
 
     fn heard(words: &str) -> Vec<String> {
         HEARD.lock().unwrap().iter().filter(|phrase| phrase.contains(words)).cloned().collect()

@@ -16,8 +16,11 @@
 //! - Elles reprennent les arguments de WebView2 de la fenêtre principale (GPU, WebRTC) : toutes les vues du processus
 //!   partagent un environnement, qui refuse des arguments différents.
 
+use super::effect::Hooks;
+use super::presence;
 use super::adapters::window;
-use super::{stage, veil, Screen};
+use super::adapters::screen::Screen;
+use super::{stage, veil};
 
 pub const PILL: &str = "pastille";
 pub const OVERLAY: &str = "calque";
@@ -57,10 +60,10 @@ impl Change {
 
 /// Fait la demande. Un calque détruit garde son nom un court moment : le rouvrir attend qu’il soit libre, sinon il ne
 /// revient pas. La pastille, elle, se cache seulement quand la page a fini de se replier (`stage::hide`).
-pub async fn apply(screen: &Screen, change: Change) {
+pub(super) async fn apply(screen: &Screen, change: Change, hooks: Hooks) {
     let Some((pill, overlay)) = change.shown else { return };
     if overlay {
-        show_overlay(screen, change.quiet);
+        show_overlay(screen, change.quiet, hooks.failed);
     } else {
         close_overlay(screen).await;
     }
@@ -69,12 +72,12 @@ pub async fn apply(screen: &Screen, change: Change) {
         prepare(screen);
         let shown = screen.clone();
         // Lire la barre attend le fil principal et UI Automation.
-        let _ = tokio::task::spawn_blocking(move || stage::show(&shown)).await;
+        let _ = tokio::task::spawn_blocking(move || stage::show(&shown, hooks.hovered)).await;
         window::raise_pill(screen);
         // Refermée pendant qu’elle s’ouvrait : elle ne prend pas le clavier, ou le rend.
-        if change.focus && super::wants_window() {
+        if change.focus && presence::wants_window() {
             window::focus_pill(screen);
-            if !super::wants_window() {
+            if !presence::wants_window() {
                 window::release_keyboard(screen);
             }
         }
@@ -88,7 +91,7 @@ async fn close_overlay(screen: &Screen) {
     }
     veil::begin();
     veil::fade(screen, 0.0).await;
-    if super::wants_overlay() {
+    if presence::wants_overlay() {
         return;
     }
     veil::mark("fondu fini");
@@ -176,7 +179,7 @@ pub fn prepare(screen: &Screen) {
 
 /// Ouvre le calque plein écran sur l’écran actif. Déjà ouvert, il ne reprend pas le clavier : l’utilisateur écrit
 /// peut-être dans la pastille.
-pub fn show_overlay(screen: &Screen, quiet: bool) {
+pub fn show_overlay(screen: &Screen, quiet: bool, failed: fn(&'static str, &str)) {
     if window::has_overlay(screen) {
         return;
     }
@@ -190,7 +193,7 @@ pub fn show_overlay(screen: &Screen, quiet: bool) {
             window::reveal_overlay(&overlay, quiet);
             veil::mark("fenêtre montrée");
             let screen = screen.clone();
-            super::background(async move { veil::watch(&screen).await });
+            super::background(async move { veil::watch(&screen, failed).await });
         }
         Err(error) => log::error!("Calque impossible à ouvrir : {error}"),
     }

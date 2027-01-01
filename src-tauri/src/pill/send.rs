@@ -1,7 +1,19 @@
 //! L’envoi d’une demande : à l’agent choisi par l’aiguilleur, ou à Alfred, puis sa réponse dans la pastille.
 
+use super::learning;
+use super::activities::live_view;
+use super::targets;
+use super::speaking;
+use super::answer;
 use crate::ai::api::{Routed, Target};
-use super::*;
+use crate::ai::api::By;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
 const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
@@ -55,7 +67,7 @@ pub(crate) async fn send(
     text: String,
     question: Option<String>,
     contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
 ) {
     let pastille = conversation.is_none();
     // Une demande libre de la pastille passe d’abord par l’aiguilleur (AP-91) : sûr de lui, il la confie seule à
@@ -76,7 +88,7 @@ pub(crate) async fn send(
 /// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
 /// demande le finit.
 async fn route_free(state: &Arc<AppState>, text: &str) -> Routed {
-    let speaking = exchange::current(state);
+    let speaking = speaking::current(state);
     let routed = state.port::<dyn crate::ai::api::Routing>().route(state, text, speaking).await;
     if !routed.follows {
         pill().exchange = None;
@@ -110,7 +122,7 @@ impl FreeRequest {
     fn finished(&self, state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, answer: &AppResult<Value>) {
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
         pill().sorted(text, done);
-        lessons::learn_later(state);
+        learning::learn_later(state);
         pill().alfred_done(generation);
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
         crate::kernel::blocking::run(|| state.port::<dyn crate::ai::api::Routing>().alfred_finished(state, conversation, &self.id, used, done));
@@ -132,7 +144,7 @@ pub(super) async fn send_to_alfred(
     text: String,
     question: Option<String>,
     mut contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
     request: Option<FreeRequest>,
 ) -> bool {
     let pastille = conversation.is_none();
@@ -177,7 +189,7 @@ pub(super) async fn send_to_alfred(
             let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
             let text = answer["text"].as_str().unwrap_or_default();
             // « C’est confié à Mails » passe dans la barre (AP-145) et ne se dit pas : le résultat viendra (AP-58).
-            let entrusts = status == "done" && activities::only_entrusts(&used, since, text);
+            let entrusts = status == "done" && live_view::only_entrusts(&used, since, text);
             // De quoi elle parle (AP-143) : écrit par l’agent, sinon les premiers mots de sa demande.
             let about = subject::resolve(subject::About {
                 written: subject::written(&answer),
@@ -234,7 +246,7 @@ pub(super) async fn send_routed(
     request: String,
     text: String,
     mut contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
     target: Target,
     by: By,
 ) -> bool {
@@ -259,7 +271,7 @@ pub(super) async fn send_routed(
     }
     routing.routed_to(state, &target.id, &request);
     contexts.push(routing.routed_context(by));
-    let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
+    let conversation = format!("{}{}", targets::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
     pill().carried(&text, &target.id);
@@ -269,7 +281,7 @@ pub(super) async fn send_routed(
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
     }
     pill().sorted(&text, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
-    lessons::learn_later(state);
+    learning::learn_later(state);
     pill().settle(&target.id);
     match answer {
         Ok(answer) => {
@@ -463,6 +475,18 @@ impl Pill {
     }
 }
 
+/// Une question fermée sans réponse : la pastille le montre, son agent l’apprend en arrière-plan.
+pub(super) fn tell_closed(state: &Arc<AppState>, conversation: String, text: String) {
+    publish(state, false);
+    let state = state.clone();
+    background(async move {
+        let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), answer::Said::default(), None).await;
+        if let Err(error) = told {
+            log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
+        }
+    });
+}
+
 #[cfg(test)]
 pub(crate) mod arrows {
     use std::sync::Mutex;
@@ -488,7 +512,7 @@ pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text:
         let said = questions::Said { words: Some(text.clone()), mockup: None };
         let mut contexts = vec![pill_context()];
         // Dans la conversation vocale, la réponse du bon agent se dit aussi.
-        contexts.extend(live::active().then(voice_context));
+        contexts.extend(super::live_session::active().then(voice_context));
         send_routed(&state, generation, request, text, contexts, said, target, By::Alfred).await;
     });
 }

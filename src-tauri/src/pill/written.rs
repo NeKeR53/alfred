@@ -2,10 +2,14 @@
 //! `alfred-question` la termine. Elle entre dans la file comme les autres, avec ses choix et un champ de réponse vers sa
 //! conversation.
 
+use super::adapters::window;
+use super::activities::Worker;
+use super::question;
 use serde_json::Value;
 
-use super::questions::{Choice, Item, MAX_CHOICES, MAX_LABEL};
-use super::{activities, now_ms, shown_text, subject, window, Pill, APP};
+use super::question::{Choice, Item};
+use super::questions::{MAX_CHOICES, MAX_LABEL};
+use super::{now_ms, shown_text, subject, Pill, APP};
 
 /// Le bloc `alfred-question` qui termine une réponse (`QUESTION_INSTRUCTIONS`, `src/features/agent/model.ts`).
 struct Block {
@@ -53,7 +57,7 @@ pub(super) fn final_question(text: &str) -> Option<String> {
 
 impl Pill {
     /// Une réponse qui finit par une question la pose pour de bon. `asked` : `text` est déjà la question seule. `false` : rien à demander, ou il lit ce fil dans l’application.
-    pub(super) fn ask_written(&mut self, conversation: &str, text: &str, asked: bool, agent: Option<&activities::Worker>, reminder: Option<&subject::Reminder>) -> bool {
+    pub(super) fn ask_written(&mut self, conversation: &str, text: &str, asked: bool, agent: Option<&Worker>, reminder: Option<&subject::Reminder>) -> bool {
         let text = text.trim();
         let (title, whole, options) = match block(text) {
             Some(block) => (Some(block.question), block.before, block.options),
@@ -77,7 +81,7 @@ impl Pill {
             }
         }
         // La même question, annoncée ou écrite une seconde fois : une seule carte, la plus récente.
-        let same = |known: &super::questions::Question| known.from_reply && known.is_from(conversation) && known.question == title && !self.answering.contains(&known.id);
+        let same = |known: &question::Question| known.from_reply && known.is_from(conversation) && known.question == title && !self.answering.contains(&known.id);
         if let Some(known) = self.queue.iter().find(|known| same(known)) {
             if known.full == full {
                 return true;
@@ -85,7 +89,7 @@ impl Pill {
             let id = known.id.clone();
             self.forget(&id);
         }
-        let question = super::questions::Question {
+        let question = question::Question {
             id: uuid::Uuid::new_v4().simple().to_string(),
             conversation: conversation.to_string(),
             agent: agent.map_or_else(|| "Alfred".to_string(), |agent| agent.name.clone()),

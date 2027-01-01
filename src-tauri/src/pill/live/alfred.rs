@@ -1,18 +1,30 @@
 //! La conversation d’Alfred en vrai : son monde, son départ et ses commandes.
 
-use super::*;
+use super::super::sound;
+use super::super::learning;
+pub use super::super::live_session::{Alfred, active, load};
+pub(super) use super::super::live_session::{Running, running};
+use super::super::Phase;
+use super::super::targets;
+use super::super::publish;
+use super::super::{background, pill};
+use super::super::question;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::time::Duration;
+use super::{ADDRESS_ID, AlfredInMeeting, By, Choice, Conversation, Decisions, Ended, Help, IDLE_CHOSEN, Instant, Proposal, Recording, Request, SETTING, Saved, Sentence, Source, Voices, World, help_context, helps, request_context};
+use super::super::effect::Run;
+use super::super::heard_over::{over_tale, told, Over};
 
 /// Attente au plus d’une réponse Oui / Non, et d’une recherche d’aide.
 pub(super) const ASKED_WAIT: Duration = Duration::from_secs(300);
 pub(super) const HELP_WAIT: Duration = Duration::from_secs(90);
-
-/// Le monde réel : Laya, les voix gardées, la pastille.
-pub struct Alfred {
-    pub(super) state: Arc<AppState>,
-    pub(super) meeting: OnceLock<String>,
-    /// Les demandes faites tout de suite à l’écran.
-    pub(super) acted: Mutex<Vec<u64>>,
-}
 
 impl Alfred {
     pub(super) fn meeting(&self) -> &str {
@@ -20,7 +32,7 @@ impl Alfred {
     }
 
     pub(super) fn target(&self) -> String {
-        format!("{}{}", super::super::tell::MEETING_TARGET, self.meeting())
+        format!("{}{}", targets::MEETING_TARGET, self.meeting())
     }
 
     /// Une question de la pastille ; rend le libellé choisi.
@@ -40,7 +52,7 @@ impl Alfred {
             items: Vec::new(),
             together: false,
             choices: Vec::new(),
-            actions: vec![super::super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::super::questions::Action { id: "no".into(), label: no, primary: false }],
+            actions: vec![question::Action { id: "yes".into(), label: yes, primary: true }, question::Action { id: "no".into(), label: no, primary: false }],
             sheet: None,
             done: Some(crate::kernel::i18n::tr("Je m’en occupe.")),
             approval: None,
@@ -101,7 +113,7 @@ impl World for Alfred {
             pill.acted = false;
             pill.route_said(&request.text, heard.as_ref(), if busy { generation.wrapping_sub(1) } else { generation })
         };
-        super::super::lessons::learn_later(state);
+        learning::learn_later(state);
         super::super::voice_request(&mut effect);
         if let super::super::Effect::Send { contexts, .. } | super::super::Effect::Run { contexts, .. } = &mut effect {
             contexts.push(request_context(&request.context));
@@ -112,10 +124,10 @@ impl World for Alfred {
                 super::super::send(state, generation, conversation, text, question, contexts, said).await;
             }
             effect @ (super::super::Effect::Send { .. } | super::super::Effect::Run { .. }) => {
-                super::super::run(state, effect).await;
+                (self.run)(state, effect).await;
                 return Ended::Running;
             }
-            effect => super::super::run(state, effect).await,
+            effect => (self.run)(state, effect).await,
         }
         let pill = super::super::pill();
         if pill.acted {
@@ -192,50 +204,17 @@ impl World for Alfred {
     }
 
     fn over_tale(&self, sentence: &Sentence) -> bool {
-        super::super::heard_over::live(&self.state, self.meeting(), sentence)
+        live(&self.state, self.meeting(), sentence, self.run)
     }
 
     fn video_sounds(&self) -> bool {
-        super::super::player::sounding()
+        sound::sounding()
     }
 
     fn video_order(&self, text: &str) -> bool {
         let pill = super::super::pill();
         pill.media_front().is_some() && pill.takes_order(text, false)
     }
-}
-
-pub(super) struct Running {
-    pub(super) state: Arc<AppState>,
-    pub(super) conversation: Arc<Conversation<Alfred>>,
-    pub(super) started: Instant,
-    /// Les phrases à dire, une à une.
-    pub(super) voice: tokio::sync::mpsc::UnboundedSender<String>,
-}
-
-pub(super) fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
-    static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
-    RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Une conversation est-elle en cours ?
-pub fn active() -> bool {
-    running().is_some()
-}
-
-pub fn load(state: &AppState) -> Settings {
-    let stored = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, SETTING).ok().flatten());
-    settings_of(stored)
-}
-
-/// Un délai d’arrêt ne vaut que s’il a été choisi : les réglages d’avant gardaient l’ancien défaut (30 s) avec les autres.
-pub(super) fn settings_of(stored: Option<Value>) -> Settings {
-    let chosen = stored.as_ref().is_some_and(|value| value[IDLE_CHOSEN] == json!(true));
-    let mut settings = stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).unwrap_or_default();
-    if !chosen {
-        settings.idle_seconds = 0;
-    }
-    settings.clamped()
 }
 
 /// Alfred répond pendant la conversation : la phrase se dit s’il est seul avec l’utilisateur, sinon elle se montre
@@ -302,9 +281,9 @@ pub(super) async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::
 }
 
 /// Démarre la conversation ; sans effet si elle tourne déjà.
-pub fn start(state: &Arc<AppState>) {
+pub fn start(state: &Arc<AppState>, run: Run) {
     let (voice, phrases) = tokio::sync::mpsc::unbounded_channel();
-    let conversation = Conversation::new(Alfred { state: state.clone(), meeting: OnceLock::new(), acted: Mutex::default() });
+    let conversation = Conversation::new(Alfred { state: state.clone(), run, meeting: OnceLock::new(), acted: Mutex::default() });
     {
         let mut slot = running();
         if slot.is_some() {
@@ -313,7 +292,7 @@ pub fn start(state: &Arc<AppState>) {
         if state.port::<dyn Recording>().recording() {
             drop(slot);
             let reason = crate::kernel::i18n::tr("Une réunion s’enregistre déjà.");
-            return super::super::hearing::failed(state, super::super::tell::MEETING_TARGET, &reason);
+            return super::super::hearing::failed(state, targets::MEETING_TARGET, &reason);
         }
         *slot = Some(Running { state: state.clone(), conversation: conversation.clone(), started: Instant::now(), voice });
     }
@@ -331,7 +310,7 @@ pub fn start(state: &Arc<AppState>) {
         let meeting = match &created {
             Ok(created) => created["id"].as_str().map(str::to_string),
             Err(error) => {
-                super::super::hearing::failed(&state, super::super::tell::MEETING_TARGET, &error.message);
+                super::super::hearing::failed(&state, targets::MEETING_TARGET, &error.message);
                 None
             }
         };
@@ -402,10 +381,10 @@ pub(crate) fn recorded(meeting: &str) -> Option<String> {
 }
 
 /// Commandes `pill.live.*`.
-pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
+pub async fn command(state: &Arc<AppState>, command: &str, args: &Value, run: Run) -> AppResult<Value> {
     match command {
         "pill.live.start" => {
-            start(state);
+            start(state, run);
             Ok(json!({ "active": true }))
         }
         "pill.live.stop" => Ok(json!({ "active": false, "stopped": stop() })),
@@ -447,4 +426,45 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         }
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }
+}
+
+/// Les mots passent par le chemin ordinaire du récit : un ordre s’applique, une question part, récit en pause.
+pub(super) async fn route(state: &Arc<AppState>, words: &str, run: Run) {
+    let effect = {
+        let mut pill = pill();
+        // Une dictée ou une saisie garde la pastille.
+        if matches!(pill.phase, Phase::Listening | Phase::Typing { .. }) {
+            return;
+        }
+        pill.route_heard(words, None)
+    };
+    run(state, effect).await;
+}
+
+/// L’entrée de la conversation continue : `true` si la phrase est traitée ici. Rien n’attend la transcription.
+pub(super) fn live(state: &Arc<AppState>, meeting: &str, sentence: &Sentence, run: Run) -> bool {
+    let over = over_tale(&pill(), sentence, &told());
+    let Some(over) = over else { return false };
+    let (state, meeting, sentence) = (state.clone(), meeting.to_string(), sentence.clone());
+    match over {
+        Over::Echo => {}
+        Over::Order(words) => background(async move { route(&state, &words, run).await }),
+        Over::Speech => {
+            // La voix s’arrête d’abord ; qui parle se vérifie ensuite.
+            pill().tale_barged();
+            publish(&state, false);
+            background(async move {
+                let other = {
+                    let (state, sentence) = (state.clone(), sentence.clone());
+                    tokio::task::spawn_blocking(move || state.port::<dyn Voices>().is_someone_else(&state, &meeting, sentence.track, sentence.start_ms, sentence.end_ms)).await.unwrap_or(false)
+                };
+                if other {
+                    pill().tale_goes_on();
+                    return publish(&state, false);
+                }
+                route(&state, &sentence.text, run).await;
+            });
+        }
+    }
+    true
 }

@@ -283,7 +283,8 @@ pub(super) fn only_agrees(text: &str, yes: &[&str], around: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::questions::{interpret_preview, SpokenPreview};
+    use super::super::answer::SpokenPreview;
+    use super::super::questions::interpret_preview;
     use super::*;
 
     /// Un mail montré, avec son bouton « Envoyer ».

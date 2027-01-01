@@ -1,10 +1,13 @@
 //! AP-158 : une question répondue ailleurs, remplacée ou périmée quitte le Mac.
 
+use super::targets;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::questions::{self, Answer, Question};
+use super::answer::Answer;
+use super::question::Question;
+use super::questions::{self};
 use super::{pill, Pill};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -63,7 +66,7 @@ impl Pill {
 
 /// L’agent qui attend la réponse : celui de la conversation, ou du fil visé (question d’un passage).
 fn asker(state: &AppState, question: &Question) -> String {
-    match question.conversation.strip_prefix(super::tell::AGENT_TARGET) {
+    match question.conversation.strip_prefix(targets::AGENT_TARGET) {
         Some(agent) => agent.to_string(),
         None => state.port::<dyn crate::agents::api::Roster>().agent_of(state, &question.conversation),
     }
@@ -188,7 +191,7 @@ async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, a
     if nobody {
         super::publish(state, false);
     } else {
-        super::run(state, super::Effect::Closed { conversation: question.conversation.clone(), text: questions::closed_text(&question) }).await;
+        super::send::tell_closed(state, question.conversation.clone(), questions::closed_text(&question));
     }
     false
 }

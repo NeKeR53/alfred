@@ -11,43 +11,27 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+pub(super) use super::held_back::LONGEST;
 
+use super::activities::Worker;
+use super::announcing;
+use super::targets;
+use super::question;
+use std::time::{Duration, Instant};
 use super::exchange::Exchange;
-use super::questions::{Item, Question};
+use super::question::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{activities, contents, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
-use crate::kernel::state::AppState;
+use super::{news, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
 pub(super) const NEWS_MS: u64 = 5_000;
-/// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Lire sans bouger ne compte pas comme une absence.
-pub(super) const AWAY: Duration = Duration::from_secs(12);
 /// Une nouvelle restée à l’écran en laisse passer une autre après ce temps.
 const BEHIND_NEWS: Duration = Duration::from_secs(20);
 const BEHIND_READING: Duration = Duration::from_secs(120);
 /// Un travail qui montre plus de contenus que cela commence une autre nouvelle.
-const MAX_JOINED: usize = super::questions::MAX_SHOWS;
-const TICK: Duration = Duration::from_secs(1);
-
+const MAX_JOINED: usize = question::MAX_SHOWS;
 /// Ce qui retient les nouvelles, et depuis quand.
 pub(super) type Behind = Option<(String, Instant)>;
-
-/// Vue ou non, une information ne reste pas affichée plus longtemps après son apparition (AP-157).
-pub(super) const LONGEST: Duration = Duration::from_secs(30);
-
-/// Le temps qu’une information a passé sous ses yeux, `step` plus tard. `held` : le pointeur est dessus, ou la voix la
-/// dit. `away` : il n’est pas là.
-pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
-    if held || away { seen } else { seen + step }
-}
-
-/// L’information affichée s’en va-t-elle ? Vue `seen` sur les `wait` qu’il lui faut, là depuis `age`. La voix qui la lit
-/// (`voiced`) la garde jusqu’à sa fin.
-pub(super) fn leaves(seen: u64, wait: u64, age: Duration, voiced: bool) -> bool {
-    !voiced && (seen >= wait || age >= LONGEST)
-}
 
 impl Pill {
     /// L’information à l’écran est apparue, à `now` si elle est nouvelle. Rend quand la plus ancienne de celles qu’elle
@@ -190,7 +174,7 @@ impl Pill {
             let first = of(&members[0]);
             first.filter(|_| members.iter().all(|report| of(report) == first)).map(str::to_string)
         };
-        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agents::api::ALFRED));
+        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", targets::AGENT_TARGET, crate::agents::api::ALFRED));
         let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
         let count = members.len();
         let title = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("{count} nouvelles")));
@@ -208,12 +192,12 @@ impl Pill {
                 match known {
                     Some(known) => items.extend(known.question.items.iter().cloned()),
                     // Une nouvelle simple se lit à sa place, avec les autres.
-                    None => items.extend(contents::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
+                    None => items.extend(announcing::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
                 }
             }
-            let name = agent.as_ref().map_or("Alfred", |agent: &activities::Worker| agent.name.as_str());
+            let name = agent.as_ref().map_or("Alfred", |agent: &Worker| agent.name.as_str());
             let held = members.iter().filter_map(|report| report.content.clone()).collect();
-            self.hold(contents::of_items(&conversation, name, &title, items), held)
+            self.hold(announcing::of_items(&conversation, name, &title, items), held)
         });
         let failed = members.iter().all(|report| report.failed);
         let wanted = members.iter().any(|report| report.wanted);
@@ -236,7 +220,7 @@ impl Pill {
             known.question.question = counted_title(&[&known.question, question]);
         }
         known.question.items.extend(question.items.iter().cloned());
-        contents::renumber(&mut known.question.items);
+        announcing::renumber(&mut known.question.items);
         // Des contenus de plusieurs gestes se parcourent, l’un après l’autre.
         known.question.together = false;
         known.changed();
@@ -255,13 +239,6 @@ impl Pill {
             (report.title, report.text) = (Some(title), text);
         }
         Some(id)
-    }
-
-    /// Ce travail est fini : plus rien ne s’ajoute à ses nouvelles.
-    pub(super) fn work_ended(&mut self, run: &str) {
-        for known in self.contents.iter_mut().filter(|known| known.run.as_deref() == Some(run)) {
-            known.run = None;
-        }
     }
 
     /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle. Elle a été dite : elle ne revient
@@ -337,7 +314,7 @@ impl Pill {
     }
 
     /// Une nouvelle attend de paraître, ou devrait être à l’écran.
-    fn has_news(&self) -> bool {
+    pub(super) fn has_news(&self) -> bool {
         !self.reports.is_empty() || matches!(self.phase, Phase::Report { .. })
     }
 }
@@ -384,57 +361,6 @@ fn counted_title(questions: &[&Question]) -> String {
         _ => crate::kernel::i18n::fr(format!("{count} contenus")),
     };
     crate::kernel::i18n::tr(&title)
-}
-
-/// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
-pub(super) async fn may_come() -> bool {
-    !super::ties::in_call().await
-        && !crate::kernel::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
-        && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
-}
-
-/// Fait sortir ce qui attend, sans clic : une seule tâche, tant qu’il reste une nouvelle à montrer.
-pub(super) fn release(state: &AppState) {
-    static RUNNING: Mutex<bool> = Mutex::new(false);
-    let running = || RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !pill().has_news() {
-        return;
-    }
-    // Sans fenêtre (tests), rien n’occupe l’écran.
-    if super::APP.get().is_none() {
-        if pill().next_report() {
-            publish(state, false);
-        }
-        return;
-    }
-    if std::mem::replace(&mut *running(), true) {
-        return;
-    }
-    super::background(async move {
-        let mut behind = None;
-        let mut unseen = 0;
-        loop {
-            let Some(state) = super::shared() else { break };
-            let free = may_come().await;
-            let changed = pill().let_news(free, stage::pointed_at(), Instant::now(), &mut behind);
-            // La fenêtre n’a pas pu se poser (barre illisible) : elle se redemande.
-            unseen = if !stage::shown() && matches!(pill().phase, Phase::Report { .. }) { unseen + 1 } else { 0 };
-            if changed || unseen > 0 && unseen % 5 == 0 {
-                publish(&state, false);
-            }
-            {
-                // Sous le verrou : une nouvelle arrivée ici est vue, ou relance la tâche.
-                let mut running = running();
-                let pill = pill();
-                if pill.reports.is_empty() && (stage::shown() || !pill.has_news()) {
-                    *running = false;
-                    return;
-                }
-            }
-            tokio::time::sleep(TICK).await;
-        }
-        *running() = false;
-    });
 }
 
 impl Pill {
@@ -544,12 +470,12 @@ impl Pill {
     /// Le texte entier d’une nouvelle, au centre, même court : sa carte n’en montre que trois lignes (AP-155).
     pub(super) fn open_news(&mut self, id: &str) {
         let Some(report) = self.all_news().find(|report| report.stamp.id == id).cloned() else { return };
-        if report.content.is_some() || contents::is_long(&report.text) {
+        if report.content.is_some() || announcing::is_long(&report.text) {
             return self.open_text(report);
         }
         let agent = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
         let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::kernel::i18n::tr("Réponse"));
-        let content = Some(self.announce(contents::of_text(&report.conversation, agent, &title, &report.text), false));
+        let content = Some(self.announce(announcing::of_text(&report.conversation, agent, &title, &report.text), false));
         self.open_text(Report { content, ..report });
     }
 
@@ -582,7 +508,7 @@ impl Pill {
 
     /// L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
     pub(super) fn seen(&mut self, conversation: &str, agent: Option<&str>) -> bool {
-        let read = |known: &str| known == conversation || (agent.is_some() && known.strip_prefix(tell::AGENT_TARGET) == agent);
+        let read = |known: &str| known == conversation || (agent.is_some() && known.strip_prefix(targets::AGENT_TARGET) == agent);
         // Un contenu à ouvrir n’est pas dans le fil : il attend un geste, ici et dans la cloche.
         let read: Vec<String> = self.news().into_iter().filter(|report| report.content.is_none() && read(&report.conversation)).map(|report| report.stamp.id.clone()).collect();
         for id in &read {
@@ -590,13 +516,17 @@ impl Pill {
         }
         // Lue dans son fil, une carte sans contenu ne se retrouve plus.
         let before = self.later.len();
-        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(tell::AGENT_TARGET) == agent)));
+        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(targets::AGENT_TARGET) == agent)));
         !read.is_empty() || before != self.later.len()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::held_back::leaves;
+    use crate::pill::held_back::counted;
+    use crate::pill::held_back::may_come;
+
     use serde_json::{json, Value};
 
     use super::super::questions;
@@ -604,7 +534,7 @@ mod tests {
 
     /// Un mail qu’il a demandé à voir : seul un contenu de ce genre fait une carte (AP-145).
     fn mail(pill: &mut Pill, run: &str, title: &str) -> String {
-        let question = contents::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
+        let question = crate::pill::announcing::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
         pill.joined(run, &question).unwrap_or_else(|| {
             let id = pill.announce_from(run, question);
             pill.told(Report { title: Some(title.into()), content: Some(id.clone()), asked_to_see: true, ..Report::of("agent:mails", "") });
@@ -915,9 +845,9 @@ mod tests {
         pretend_call();
         assert!(!may_come().await);
         pretend(false, false);
-        stage::pretend_full_screen(true);
+        crate::pill::stage::pretend_full_screen(true);
         assert!(!may_come().await);
-        stage::pretend_full_screen(false);
+        crate::pill::stage::pretend_full_screen(false);
         assert!(may_come().await);
         // « Ne pas déranger » peut durer des jours, et un son n’est pas un appel : la carte sort, sans voix.
         pretend_quiet();

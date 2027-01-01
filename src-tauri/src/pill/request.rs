@@ -5,6 +5,7 @@
 //! Alfred le sait par l’origine des appels, pas par ce que dit l’agent : les mots notés par la coquille
 //! (`agents.mockupGate.said`), puis le message remis au harnais. Pareil pour Claude Code, Codex et OpenCode.
 
+use super::asks;
 use std::time::{Duration, Instant};
 
 use crate::kernel::state::AppState;
@@ -66,7 +67,7 @@ pub fn spoke(state: &AppState, conversation: &str, text: &str) {
     *aloud() = asks_aloud(text).then(|| (conversation.to_string(), Instant::now()));
     let last = state.part::<Last>();
     if let Ok(mut last) = last.lock() {
-        let (sees, starts) = (super::contents::asks_to_see(text), super::contents::asks_to_start(text));
+        let (sees, starts) = (asks::asks_to_see(text), asks::asks_to_start(text));
         *last = Some(Request { sees, starts, conversation: conversation.to_string(), at: Instant::now(), answered: false });
     };
 }

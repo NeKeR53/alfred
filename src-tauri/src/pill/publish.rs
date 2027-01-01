@@ -3,8 +3,25 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use std::sync::Arc;
+use super::narrate::follow;
+use super::speak_later::say_later;
+use super::sound;
+use super::meeting_session;
+use super::home_place;
+use super::held_back;
+use super::dismissed;
+pub(super) use super::effect::Hooks;
+use super::adapters::journal;
+use super::presence::stays;
+use super::adapters::window;
+use super::activities::live_view;
 use super::adapters::tasks;
-use super::*;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use std::sync::Mutex;
+use std::time::Duration;
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, icon, kept, now_ms, panels, pill, settled, shared, shortcut, shortcut_text, stage, AGENTS_AFTER};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -22,7 +39,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
             pill.follow_tale();
             pill.follow_media();
             // La vidéo part : la voix se tait avec elle (AP-179).
-            if player::mirror(&pill) {
+            if sound::mirror(&pill) {
                 super::ties::hush_now();
             }
             pill.follow_opening();
@@ -47,21 +64,21 @@ pub(super) fn publish(state: &AppState, focus: bool) {
     pass_later(&view, passing);
     leave_later();
     rest_later();
-    news::release(state);
+    held_back::release(state, publish);
     if let Some(state) = shared() {
-        tale::follow(&state);
+        follow(&state, publish);
     }
     sync_escape(view.hands_free);
     persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));
     persist(&KEPT_CARDS, cards);
     persist(&KEPT_SETTLED, marks);
     contents::save_later();
-    followup::dismiss_later(state);
+    dismissed::dismiss_later(state);
 }
 
 /// L’icône dit où en est Alfred, sans la page.
 pub(crate) fn refresh_icon() {
-    let running = activities::running();
+    let running = live_view::running();
     // Barrée aussi pendant un silence demandé (AP-175).
     let muted = super::ties::muted().is_some() || super::ties::silenced();
     let (look, count) = {
@@ -72,7 +89,7 @@ pub(crate) fn refresh_icon() {
 }
 
 /// Ce qui se lit d’un coup d’œil s’en va de lui-même, une fois vu. Le pointeur dessus, ou la voix, le retient, au plus
-/// [`news::LONGEST`] après son apparition (AP-157).
+/// [`held_back::LONGEST`] après son apparition (AP-157).
 fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
     /// Ce qui passe en ce moment : un état remontré sans changement ne relance pas son temps.
     static LAST: Mutex<Option<String>> = Mutex::new(None);
@@ -106,9 +123,9 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
             }
             let since = *since.get_or_insert_with(|| pill().appeared(std::time::Instant::now()));
             let voiced = matches!(what, Passing::Message | Passing::News) && super::ties::speaking();
-            let away = passes_seen(what) && stage::idle() >= news::AWAY;
-            seen = news::counted(seen, STEP, voiced || stage::pointed_at(), away);
-            if news::leaves(seen, wait, since.elapsed(), voiced) {
+            let away = passes_seen(what) && stage::idle() >= held_back::AWAY;
+            seen = held_back::counted(seen, STEP, voiced || stage::pointed_at(), away);
+            if held_back::leaves(seen, wait, since.elapsed(), voiced) {
                 break;
             }
         }
@@ -175,20 +192,6 @@ fn rest_later() {
     });
 }
 
-/// La pastille a-t-elle encore quelque chose à montrer ?
-pub(super) fn wants_window() -> bool {
-    pill().windows().0
-}
-
-pub(super) fn wants_overlay() -> bool {
-    pill().windows().1
-}
-
-/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
-pub(super) fn stays() -> bool {
-    wants_window() || home_life::spot().is_some()
-}
-
 /// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-126).
 pub(super) fn holds_still() -> bool {
     let says = {
@@ -248,9 +251,125 @@ fn write(stored: &Stored, db: &crate::kernel::Base) {
     }
 }
 
+/// Pendant la dictée mains libres (AP-34), Échap est pris pour tout le système ; la réponse en réunion le tient
+/// elle-même. La conversation continue ne le prend jamais : il reste à l’application active.
+pub(super) fn sync_escape(hands_free: bool) {
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if HELD.swap(hands_free, std::sync::atomic::Ordering::Relaxed) == hands_free {
+        return;
+    }
+    if hands_free {
+        shortcut::escape(true);
+    } else if !meeting_session::active() {
+        shortcut::escape(false);
+    }
+}
+
+/// Une seule tâche touche les fenêtres, dans l’ordre des demandes. Une tâche par demande les croisait : une ancienne
+/// petite taille s’appliquait après la grande et la carte restait coupée, ou une fermeture suivait l’ouverture.
+pub(super) fn show_windows(change: panels::Change) {
+    static WANTED: Mutex<panels::Change> = Mutex::new(panels::Change::NONE);
+    static RUNNING: Mutex<bool> = Mutex::new(false);
+    let Some(app) = APP.get().cloned() else { return };
+    WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).merge(change);
+    if std::mem::replace(&mut *RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), true) {
+        return;
+    }
+    // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
+    background(async move {
+        loop {
+            let mut change = {
+                // Le verrou de la tâche couvre la lecture : une demande arrivée ici est vue, ou lance la suivante.
+                let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let change = std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+                if change.is_empty() {
+                    *running = false;
+                    return;
+                }
+                change
+            };
+            // Une notification du système occupe le coin : Alfred attend qu’elle parte, dix secondes au plus.
+            for _ in 0..40 {
+                if !change.patient || !stage::noticed() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                change.merge(std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())));
+            }
+            panels::apply(&app, change, Hooks { hovered, failed: view_failed }).await;
+        }
+    });
+}
+
+/// Une conversation est effacée : la pastille n’en dit plus rien.
+pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
+    let changed = pill().forget_source(conversation);
+    if changed {
+        publish(state, false);
+    }
+}
+
+/// Le pointeur attend sur l’icône (`true`), ou a quitté l’icône et la pastille.
+pub(super) fn hovered(over: bool) {
+    let Some(state) = shared() else { return };
+    let running = live_view::running();
+    // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
+    let works = if home_place::spot().is_some() { running.alfred } else { running.anyone };
+    let busy = works || running.listens || super::ties::muted().is_some();
+    let (changed, says, agents) = {
+        let mut pill = pill();
+        (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
+    };
+    if changed {
+        // Alfred le dit lui-même : le nom de l’icône ne le recouvre pas.
+        state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_tooltip(!says);
+        publish(&state, false);
+    }
+    if over || !agents {
+        return;
+    }
+    background(async move {
+        tokio::time::sleep(AGENTS_AFTER).await;
+        let closes = {
+            let mut pill = pill();
+            let closes = pill.agents == Agents::Pointed && !stage::pointed_at();
+            if closes {
+                pill.agents = Agents::Closed;
+            }
+            closes
+        };
+        if closes {
+            publish(&state, false);
+        }
+    });
+}
+
+/// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
+pub(crate) fn view_failed(cause: &'static str, place: &str) {
+    journal::view_failed(cause, place);
+    log::error!("Grande vue vide : {cause}");
+    let (closed, phrase) = {
+        let mut pill = super::pill();
+        let phrase = pill.failure_aloud();
+        (pill.unshown(), phrase)
+    };
+    let Some(state) = super::shared().filter(|_| closed) else { return };
+    super::publish(&state, false);
+    if let Some(phrase) = phrase {
+        say_later(state, phrase, Default::default());
+    }
+}
+
+pub(super) fn show_if_ours(state: &AppState) {
+    if let Some(shared) = super::shared().filter(|shared| std::ptr::eq(Arc::as_ptr(shared), state)) {
+        super::publish(&shared, false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_refused_write_is_tried_again() {

@@ -1,7 +1,23 @@
 //! Les commandes de la pastille (`pill.*`), reçues de ses fenêtres et de la fenêtre principale.
 
+use super::learning;
+use super::activities::live_view;
+use super::typed_notes;
+use super::targets;
+use super::slot;
+use super::playing;
+use super::answer;
 use super::adapters::links;
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::error::arg;
+use crate::kernel::error::opt_arg;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, live, meeting, opening, orders, panels, pill, player, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, veil, viewer, voice_request, voices, write, written, shown_path, publish};
 
 /// « Copié » reste ce temps sur l’icône d’une carte.
 const COPIED: Duration = Duration::from_millis(1_600);
@@ -92,7 +108,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         // La pile (AP-130).
         "pill.stack" => {
             let target = opt_arg::<String>(args, "id")?.filter(|_| args["action"] == "tell");
-            let threads = match target.as_deref().and_then(|target| target.strip_prefix(tell::AGENT_TARGET)) {
+            let threads = match target.as_deref().and_then(|target| target.strip_prefix(targets::AGENT_TARGET)) {
                 Some(agent) => {
                     // La base se lit sans tenir la pastille.
                     let asking = pill().asking();
@@ -106,7 +122,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         "pill.seen" => {
             let (conversation, agent) = (arg::<String>(args, "conversation")?, opt_arg::<String>(args, "agent")?);
             // Une page lue n’est pas un fil : celui qu’il regarde ne change pas.
-            if !conversation.starts_with(tell::PAGE_TARGET) {
+            if !conversation.starts_with(targets::PAGE_TARGET) {
                 pill().viewed = Some(conversation.clone());
             }
             if !pill().seen(&conversation, agent.as_deref()) {
@@ -186,7 +202,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let text: String = arg(args, "text")?;
             let heard = gestures::understand(state, &text).await;
             let mut effect = pill().route_heard(&text, heard.as_ref());
-            lessons::learn_later(state);
+            learning::learn_later(state);
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
             if state.port::<dyn crate::voice::api::Silencing>().reads_typed(state) {
                 voice_request(&mut effect);
@@ -245,7 +261,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         // L’utilisateur répond dans un fil. Rend la question traitée : la fenêtre dit ensuite si le message est parti.
         "pill.typed" => {
-            let typed: typed::Typed = serde_json::from_value(args.clone())?;
+            let typed: typed_notes::Typed = serde_json::from_value(args.clone())?;
             let answered = pill().typed(&typed);
             if answered.is_some() {
                 publish(state, false);
@@ -306,7 +322,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             match action.as_str() {
                 // Une flèche, ou un clic sur une fenêtre de derrière.
                 "front" => {
-                    pill.browse(&questions::Browse::Item(arg(args, "item")?));
+                    pill.browse(&answer::Browse::Item(arg(args, "item")?));
                     Effect::None
                 }
                 // Le document de devant est ouvert ; une flèche ou une vignette y tourne une page.
@@ -315,7 +331,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
                     Effect::None
                 }
                 "page" => {
-                    pill.browse(&questions::Browse::Page(arg(args, "page")?));
+                    pill.browse(&answer::Browse::Page(arg(args, "page")?));
                     Effect::None
                 }
                 "close" => {
@@ -329,7 +345,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         // Où en est le lecteur (AP-179) : rien ne se redessine si rien ne change.
         "pill.media" => {
-            let heard: player::Heard = serde_json::from_value(args.clone())?;
+            let heard: playing::Heard = serde_json::from_value(args.clone())?;
             if !pill().media_heard(&heard) {
                 return Ok(Value::Null);
             }
@@ -343,7 +359,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         "pill.undo" => {
             let id: String = arg(args, "id")?;
             let effect = pill().undo(&id);
-            lessons::learn_later(state);
+            learning::learn_later(state);
             effect
         }
         // « Ouvrir » : ce qui est annoncé, en grand (AP-113) ; sans contenu gardé, la conversation.
@@ -421,7 +437,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let asks = opt_arg::<bool>(args, "asks")?.unwrap_or(false);
             let failed = opt_arg::<bool>(args, "failed")?.unwrap_or(false);
             // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
-            let entrusted = activities::only_entrusts(&conversation, since, &text);
+            let entrusted = live_view::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
             // Lu avant de prendre la pastille : la fiche est sur le disque.
             let agent = crate::kernel::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &conversation)));
@@ -482,7 +498,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         "pill.shortcuts.get" => return Ok(shortcut::statuses()),
         "pill.shortcuts.set" => {
-            let slot = shortcut::Slot::from_id(&arg::<String>(args, "id")?)?;
+            let slot = slot::Slot::from_id(&arg::<String>(args, "id")?)?;
             let wanted: String = arg(args, "shortcut")?;
             let wanted = if wanted.trim().is_empty() { String::new() } else { shortcut::normalize(&wanted)? };
             if shortcut::taken_by_other(slot, &wanted) {
@@ -525,4 +541,26 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
     }
     run(state, effect).await;
     Ok(view_value())
+}
+
+/// Commandes des fenêtres de la pastille et des réglages.
+pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    if !command.starts_with("pill.") {
+        return None;
+    }
+    if command.starts_with("pill.activities.") {
+        return Some(activities::command(state, command, args).await);
+    }
+    if command.starts_with("pill.live.") {
+        return Some(live::alfred::command(state, command, args, run).await);
+    }
+    if command.starts_with("pill.meeting.") {
+        return Some(meeting::command(state, command, args).await);
+    }
+    Some(command_result(state, command, args).await)
+}
+
+pub(super) fn view_value() -> Value {
+    let pill = pill();
+    serde_json::to_value(pill.view(&shortcut_text(&pill))).unwrap_or(Value::Null)
 }

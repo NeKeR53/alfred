@@ -1,6 +1,8 @@
 //! La file des questions : leur entrée, leur pop-up, leur départ et leur retour.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use super::{Done, Pill, Question, exchange};
 
 impl Pill {
     /// « Voir » une question en attente : la pile s’ouvre dessus.

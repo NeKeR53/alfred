@@ -16,14 +16,21 @@
 //!   redessine pas la carte d’une question.
 
 mod registry;
-pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep, Registry};
+pub(super) mod live_view;
+
+use live_view::{entrusted_at, registry};
+pub(crate) use live_view::{freeze, taken, view_value};
+
+use super::listening;
+pub use registry::{MAX_LABEL, MAX_DETAIL, MAX_PER_CONVERSATION};
+use registry::{now_ms, MENU_TASK};
+
+pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep};
+use super::{pill, pill_conversation, publish};
 use registry::{delegation_look, fits};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -31,73 +38,16 @@ use crate::kernel::state::AppState;
 pub const EVENT: &str = "pill:activities";
 /// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
 pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
-pub use crate::kernel::contracts::user::{Stage, Task};
+pub use crate::kernel::contracts::user::Task;
 pub use crate::agents::api::STOP_REQUEST;
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
-pub const MAX_LABEL: usize = 40;
-pub const MAX_DETAIL: usize = 70;
-/// Titre d’une tâche d’agent, au plus ; plus long, il est coupé (c’est la demande de l’utilisateur, pas un libellé).
-const MAX_TITLE: usize = 120;
-/// Étapes d’un plan montrées, au plus.
-const MAX_STAGES: usize = 40;
-/// Activités d’une même conversation d’agent, au plus.
-pub const MAX_PER_CONVERSATION: usize = 8;
-/// Activités en tout, au plus.
-const MAX_TOTAL: usize = if cfg!(test) { 256 } else { 32 }; // Les essais se partagent un seul registre et y laissent leurs missions.
 /// Délai d’une activité de conversation sans nouvelles, par défaut et au plus (minutes).
 const DEFAULT_MINUTES: u32 = 30;
 const MAX_MINUTES: u32 = 8 * 60;
-/// Un tour d’agent qui ne se termine jamais (harnais muet) ne garde pas son activité plus longtemps.
-const TURN_SAFETY_MS: i64 = 4 * 60 * 60 * 1000;
 /// Ronde des activités périmées.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
-
-#[track_caller]
-fn registry() -> crate::kernel::held::Guard<'static, Registry> {
-    registry_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn registry_lock() -> &'static crate::kernel::held::Mutex<Registry> {
-    static REGISTRY: OnceLock<crate::kernel::held::Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(|| crate::kernel::held::Mutex::new("activités", Registry::default()))
-}
-
-/// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
-pub(crate) fn freeze() -> ! {
-    let _registry = registry_lock().lock();
-    crate::kernel::liveness::forever()
-}
-
-/// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
-pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
-    registry_lock().taken()
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
-/// La vue des activités, comme `pill.activities.state` : lue aussi par le panneau d’un agent (`roster.panel`).
-pub(crate) fn view_value() -> Value {
-    serde_json::to_value(registry().view()).unwrap_or(Value::Null)
-}
-
-/// Ce qui avance en ce moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Running {
-    /// Alfred travaille lui-même, workers compris : l’anneau de l’icône tourne (AP-115).
-    pub alfred: bool,
-    /// Alfred ou un autre agent travaille : au survol, la pastille a quelque chose à dire.
-    pub anyone: bool,
-    /// Une réunion s’écoute.
-    pub listens: bool,
-}
-
-pub(crate) fn running() -> Running {
-    registry().running()
-}
 
 /// Dernier menu de l’icône posé : il ne se refait que si les libellés changent, pas à chaque avancement.
 fn menu_cache() -> &'static Mutex<Vec<(String, String)>> {
@@ -123,9 +73,6 @@ fn changed(state: &AppState) {
 fn shared() -> Option<Arc<AppState>> {
     super::shared()
 }
-
-/// Ligne du menu qui nomme un agent : la suite est la conversation où il travaille.
-const MENU_TASK: &str = "task:";
 
 /// Les lignes du menu de l’icône : (identifiant, libellé).
 pub fn menu_entries() -> Vec<(String, String)> {
@@ -172,6 +119,36 @@ fn start_core(state: &AppState, new: New) -> Option<String> {
     }
 }
 
+/// Un agent travaille, ou s’est arrêté (`activities::work`).
+pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
+    let changed = pill().agent_works(agent, busy);
+    if changed {
+        publish(state, false);
+    }
+}
+
+/// `coordinator` vient de confier ou de relancer une tâche.
+pub fn entrusted(coordinator: &str) {
+    if let Ok(mut entrusted) = entrusted_at().lock() {
+        entrusted.insert(coordinator.to_string(), now_ms());
+    }
+    work_entrusted(coordinator);
+}
+
+/// La conversation de la pastille a confié le travail : Alfred ne réfléchit plus, il attend (AP-58). Ce qu’il répondrait
+/// encore dans ce tour se montre quand même.
+pub(super) fn work_entrusted(conversation: &str) {
+    let Some(state) = shared() else { return };
+    let ours = pill().thinks() && pill_conversation(&state).is_ok_and(|id| id == conversation);
+    if !ours {
+        return;
+    }
+    let changed = pill().entrusts();
+    if changed {
+        publish(&state, false);
+    }
+}
+
 /// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
 #[cfg(test)]
 pub(crate) fn forget_delegation(coordinator: &str) {
@@ -210,7 +187,7 @@ fn listens(state: &AppState, meeting: &str, title: &str, label: String, opening:
         let source = crate::kernel::i18n::tr("Réunions");
         start_core(state, New { kind: Kind::Listening, label: label.clone(), detail: fits(title, MAX_DETAIL), progress: None, owner, source, open: None });
     }
-    super::hearing::records(meeting, title, if opening { super::hearing::Mic::Opening } else { super::hearing::Mic::On });
+    super::hearing::records(meeting, title, if opening { listening::Mic::Opening } else { listening::Mic::On });
     super::hearing::say(state, meeting, label, opening);
 }
 
@@ -252,11 +229,11 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
         id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label.clone())
     };
     if found.is_some() {
-        super::hearing::hears_mic(meeting, if heard { super::hearing::Mic::On } else { super::hearing::Mic::Muted });
+        super::hearing::hears_mic(meeting, if heard { listening::Mic::On } else { listening::Mic::Muted });
         changed(state);
         // Le retour du son ne se dit pas : le signe revient, l’écoute continue.
         if heard {
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         } else {
             super::hearing::say(state, meeting, label, false);
         }
@@ -297,37 +274,6 @@ pub fn work(state: &AppState, mut work: Work) {
 /// Tâches en cours d’un agent, pour qu’Alfred dise ce qu’il fait (AP-50).
 pub fn tasks_of(agent: &str) -> Vec<Task> {
     registry().busy().into_iter().find(|busy| busy.worker.id == agent).map(|busy| busy.tasks).unwrap_or_default()
-}
-
-/// Dernière tâche confiée par chaque coordinatrice (millisecondes).
-fn entrusted_at() -> &'static Mutex<std::collections::HashMap<String, i64>> {
-    static ENTRUSTED: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
-    ENTRUSTED.get_or_init(Default::default)
-}
-
-/// `coordinator` vient de confier ou de relancer une tâche.
-pub fn entrusted(coordinator: &str) {
-    if let Ok(mut entrusted) = entrusted_at().lock() {
-        entrusted.insert(coordinator.to_string(), now_ms());
-    }
-    super::work_entrusted(coordinator);
-}
-
-/// « C’est confié à Mails » : la fin courte d’un tour commencé à `since` qui a confié le travail. L’utilisateur attend le
-/// résultat, pas cette annonce (AP-58) : elle ne se montre ni ne se dit. Une vraie réponse, longue, se garde.
-pub fn only_entrusts(conversation: &str, since: i64, text: &str) -> bool {
-    is_brief(text) && entrusted_at().lock().is_ok_and(|entrusted| entrusted.get(conversation).is_some_and(|at| *at >= since))
-}
-
-/// « Je cherche, je vous réponds dès que c’est prêt » : la fin courte d’un tour pendant qu’un sous-agent travaille encore
-/// (`working`). Elle se montre ; la voix attend le résultat (AP-134).
-pub fn only_waits(text: &str, working: bool) -> bool {
-    working && is_brief(text)
-}
-
-fn is_brief(text: &str) -> bool {
-    let text = text.trim();
-    text.chars().count() <= super::SHORT_REPLY && !text.contains('\n') && !text.ends_with('?')
 }
 
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).
@@ -625,6 +571,9 @@ pub fn test_find_delegation(coordinator: &str) -> Option<(String, Option<String>
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::activities::registry::Running;
+    use crate::pill::activities::registry::Registry;
+    use crate::pill::activities::registry::TURN_SAFETY_MS;
     use super::*;
 
     fn agent(label: &str, conversation: &str) -> New {

@@ -1,17 +1,18 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
-use super::*;
+use super::orders::carry::carry_out;
+use super::targets;
+pub(super) use super::activities::agent_works;
+pub(crate) use super::once::{news_of, first_aloud};
+pub(super) use super::leader::pill_conversation;
 
-/// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
-pub(super) fn pill_conversation(state: &AppState) -> AppResult<String> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    if let Some(id) = crate::kernel::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
-        return Ok(id);
-    }
-    let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
-    crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
-    Ok(id)
-}
+pub(super) use super::targets::open_target;
+
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+use std::time::Duration;
+use super::send::tell_closed;
+use super::{Effect, OPEN_EVENT, UNDO_MS, background, hearing, now_ms, other_leader, perform, pill, speak_reply, voiced, voices, send, publish};
 
 /// Fait ce que le changement demande, hors du verrou.
 pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
@@ -24,7 +25,7 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
             Effect::Open { conversation } => {
                 // Une réunion annoncée se montre en grand, sans ouvrir l’application.
-                if let Some((meeting, view)) = hearing::offered(&conversation) {
+                if let Some((meeting, view)) = targets::offered(&conversation) {
                     hearing::enlarge(state, Some(meeting), Some(view));
                     return publish(state, false);
                 }
@@ -42,18 +43,9 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
             Effect::Order(order) => {
                 publish(state, false);
-                orders::carry_out(state, order);
+                carry_out(state, order, run);
             }
-            Effect::Closed { conversation, text } => {
-                publish(state, false);
-                let state = state.clone();
-                background(async move {
-                    let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), questions::Said::default(), None).await;
-                    if let Err(error) = told {
-                        log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
-                    }
-                });
-            }
+            Effect::Closed { conversation, text } => tell_closed(state, conversation, text),
             Effect::Delay { id } => {
                 publish(state, false);
                 let state = state.clone();
@@ -96,33 +88,4 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
         }
     })
-}
-
-/// Un agent travaille, ou s’est arrêté (`activities::work`).
-pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
-    let changed = pill().agent_works(agent, busy);
-    if changed {
-        publish(state, false);
-    }
-}
-
-/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
-pub(crate) fn news_of(conversation: &str) -> Option<String> {
-    pill().news_line(conversation, None)
-}
-
-/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
-pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
-    pill().says_first(conversation, turn)
-}
-
-/// Ce que la fenêtre principale ouvre : une conversation, ou le fil d’un agent.
-pub(super) fn open_target(target: &str) -> Value {
-    if let Some(page) = target.strip_prefix(tell::PAGE_TARGET) {
-        return json!({ "page": page });
-    }
-    match target.strip_prefix(tell::AGENT_TARGET) {
-        Some(agent) => json!({ "agent": agent }),
-        None => json!({ "conversation": target }),
-    }
 }

@@ -1,6 +1,13 @@
 //! Brancher la pastille au démarrage.
 
-use super::*;
+use super::slot;
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+#[cfg(windows)]
+use super::{adapters, PROMOTED_SETTING};
+#[cfg(windows)]
+use serde_json::json;
+use super::{APP, KEEP_SETTING, QUESTIONS_SETTING, Question, Report, Screen, WINDOW_SHORTCUTS, activities, background, home_life, kept, launch, panels, pill, shortcut, tell, publish};
 
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
 pub fn install(app: &Screen, state: &Arc<AppState>) {
@@ -13,7 +20,7 @@ pub fn install(app: &Screen, state: &Arc<AppState>) {
         Ok(db) => {
             let read = |key: &str| crate::kernel::app_db::get_setting(&db, key).ok().flatten();
             let wanted = shortcut::resolve(|slot| read(slot.setting()), read(WINDOW_SHORTCUTS).as_ref());
-            for slot in shortcut::Slot::ALL {
+            for slot in slot::Slot::ALL {
                 shortcut::remember(slot, &wanted[slot as usize]);
             }
             kept::set_keep(read(KEEP_SETTING).as_ref());

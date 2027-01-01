@@ -11,14 +11,17 @@
 //! - **Rien ne s’apprend** de ces réponses : le nom d’une personne n’est jamais un exemple (`lessons.rs`).
 //! - Elles ne vivent que le temps de la réunion : ni base, ni menu des agents.
 
+use super::ranks;
+pub use super::voice_naming::{Own, Step};
+pub(super) use super::voice_naming::Applied;
 use std::sync::Arc;
 use std::time::Duration;
-
 use serde_json::{json, Value};
-
 use super::consent::{self, plain, says};
-use super::gestures::{self, Act};
-use super::questions::{self, Action, Answer, Question};
+use super::gesture::Act;
+use super::question::{Action, Question};
+use super::answer::Answer;
+use super::questions::{self};
 use super::{Effect, Phase, Pill, Undo, UNDO_MS};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
@@ -35,42 +38,6 @@ const NO: &str = "no";
 pub const TYPED: &str = "__name";
 /// Un nom de personne, au plus.
 const MAX_NAME: usize = 80;
-
-/// Ce que demande Alfred.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Own {
-    /// De qui est la voix de ce moment ?
-    Name { meeting: String, number: i64, at: Moment, guess: Option<Guess>, known: Vec<String> },
-    /// Garder la voix de cette personne ?
-    Keep { meeting: String, at: Moment, name: String },
-}
-
-impl Own {
-    pub fn meeting(&self) -> &str {
-        match self {
-            Own::Name { meeting, .. } | Own::Keep { meeting, .. } => meeting,
-        }
-    }
-}
-
-/// Ce qu’il reste à faire hors du verrou de la pastille.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Step {
-    /// Le nom s’applique ; à la fin du délai d’« Annuler », Alfred demande s’il garde la voix.
-    /// `replaces` : il corrige celui qui vient d’être donné.
-    Name { question: String, meeting: String, at: Moment, name: String, replaces: bool },
-    Undo { question: String, meeting: String },
-    Refuse { meeting: String, at: Moment, voice: String },
-    Play { meeting: String, at: Moment },
-    Keep { meeting: String, at: Moment, name: String },
-}
-
-/// Un nom appliqué, tant qu’il s’annule.
-#[derive(Debug, Clone)]
-pub(super) struct Applied {
-    question: Question,
-    name: String,
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Les questions
@@ -312,7 +279,7 @@ fn ranked(text: &str, question: &Question) -> Option<Act> {
     let filler = ["le", "la", "l", "option", "reponse", "numero", "the", "one", "die", "der", "das", "el", "il", "opcion"];
     let words: Vec<String> = plain(text).into_iter().filter(|word| !filler.contains(&word.as_str())).collect();
     let [word] = words.as_slice() else { return None };
-    let rank = gestures::rank_of(word, question.actions.len())?;
+    let rank = ranks::rank_of(word, question.actions.len())?;
     question.actions.get(rank - 1).map(|action| press(&action.id))
 }
 
@@ -729,7 +696,7 @@ pub(crate) fn offer_and_show(state: &Arc<AppState>, meeting: &str, name: &str) {
     match offer(state, meeting, name) {
         Ok(true) => {
             state.port::<dyn crate::ai::api::Decisions>().ready(state);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         }
         Ok(false) => {}
         Err(error) => log::warn!("Réunion {meeting} : « garder la voix » non demandé : {}", error.message),
@@ -754,7 +721,7 @@ pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
     };
     if let Err(error) = done {
         super::pill().own_failed(question, crate::kernel::i18n::translate(&error.message));
-        super::hearing::show(state);
+        super::publish::show_if_ours(state);
         return;
     }
     match step {
@@ -770,12 +737,12 @@ pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
                 }
             }
             offer_and_show(state, &meeting, &name);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
             follow(state, &meeting);
         }
         Step::Undo { question, .. } => {
             super::pill().release(&question);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         }
         _ => {}
     }

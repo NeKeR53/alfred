@@ -1,6 +1,6 @@
 //! « Fermer » et Échap : ce qui se retire de l’écran, un pas à la fois.
 
-use super::*;
+use super::{Agents, Phase, Pill, Surface};
 
 impl Pill {
     /// Échap : tout ce qui est ouvert rentre dans l’icône ; les questions se rangent, les nouvelles attendent.

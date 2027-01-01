@@ -9,151 +9,22 @@
 //!   carte d’accord du harnais attend toujours : elle passe seulement derrière.
 //! - « Tout fermer » range les questions et s’annule pendant [`super::UNDO_MS`].
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use serde::Serialize;
+use super::asks;
+use super::announcing;
+use super::targets;
+use super::question;
+use super::answer;
+pub use super::cards::{Card, Line, StackView};
+use super::cards::Closing;
 use serde_json::Value;
-
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-
 use super::exchange::Exchange;
-use super::kept::Seen;
-use super::questions::Question;
-use super::{consent, contents, now_ms, questions, tell, triage, viewer, Agents, Effect, Phase, Pill, Report, Undo};
+use super::opened::Seen;
+use super::question::Question;
+use super::{consent, now_ms, questions, triage, Agents, Effect, Phase, Pill, Report, Undo};
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
-
-/// Le numéro d’une nouvelle, et son heure. Deux nouvelles qui disent la même chose sont égales : seul leur texte compte.
-#[derive(Debug, Clone, Serialize)]
-pub struct Stamp {
-    pub id: String,
-    pub at: i64,
-    /// Départage deux nouvelles du même instant.
-    #[serde(skip)]
-    rank: u64,
-}
-
-impl Stamp {
-    pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let rank = NEXT.fetch_add(1, Ordering::Relaxed);
-        Self { id: format!("news:{rank}"), at: now_ms(), rank }
-    }
-}
-
-impl PartialEq for Stamp {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
-
-/// Une carte de la pile.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase", tag = "card")]
-pub enum Card {
-    /// Une question d’un agent, ou une carte d’accord.
-    Question { question: Box<Question> },
-    /// Une réponse, un compte rendu, une nouvelle ou une panne. `lines` : ce que porte son contenu (« Mail de Paul »),
-    /// avec son image s’il en est une.
-    News {
-        #[serde(flatten)]
-        report: Box<Report>,
-        #[serde(skip_serializing_if = "Vec::is_empty")]
-        lines: Vec<Line>,
-        /// « À retrouver » (AP-167) : elle n’attend rien.
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        seen: bool,
-        /// Son contenu a déjà été montré.
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        opened: bool,
-    },
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Line {
-    pub id: String,
-    pub title: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub image: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<viewer::ShownFile>,
-}
-
-impl Card {
-    pub(super) fn id(&self) -> &str {
-        match self {
-            Card::Question { question } => &question.id,
-            Card::News { report, .. } => &report.stamp.id,
-        }
-    }
-
-    /// Son heure, et son rang dans le même instant.
-    fn at(&self) -> (i64, u64) {
-        match self {
-            Card::Question { question } => (question.asked_at, 0),
-            Card::News { report, .. } => (report.stamp.at, report.stamp.rank),
-        }
-    }
-}
-
-/// Ce qui est ouvert.
-#[derive(Debug, Default)]
-pub struct Stack {
-    pub open: bool,
-    front: Option<String>,
-    list: bool,
-    /// Ouverte au clavier, ou un champ y est ouvert : ses touches agissent. Un simple clic ne prend pas le clavier.
-    keys: bool,
-    /// L’agent dont la carte prend la place de la pile.
-    agent: Option<String>,
-    /// Ouverte pour cet agent seulement : sa carte refermée, elle se replie.
-    alone: bool,
-    /// Sortie d’elle-même pour une question (AP-150), et non d’un geste.
-    popped: bool,
-    /// Les cartes, dans l’ordre du dernier regard : la suivante de celle qui part se lit ici.
-    known: Vec<String>,
-    /// Celles d’entre elles qui étaient « à retrouver ».
-    known_later: Vec<String>,
-    /// La carte dont l’utilisateur parle : celle de devant, ou celle d’un agent.
-    talks_of: (Option<String>, Option<String>),
-    /// Ce qui vient d’être copié d’une carte, un instant : sa coche.
-    copied: Option<String>,
-    copies: u64,
-    /// « Tout fermer », tant qu’il s’annule.
-    closing: Option<Closing>,
-    /// Nouvelles lues ici : leurs lignes dans la cloche le deviennent (`contents::save_later`).
-    pub(super) gone: Vec<String>,
-    /// Réunions dont la carte « suite » vient d’être fermée : leurs propositions sont écartées (AP-147).
-    pub(super) dismissed: Vec<String>,
-}
-
-#[derive(Debug)]
-struct Closing {
-    /// Questions que « Tout fermer » vient de ranger.
-    shelved: Vec<String>,
-    news: Vec<Report>,
-    later: Vec<Seen>,
-    until: i64,
-}
-
-/// [`Stack`], pour la fenêtre.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct StackView {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub front: Option<String>,
-    pub list: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<String>,
-    /// Elle a le clavier.
-    pub keys: bool,
-    /// Ce qui vient d’être copié (« carte », ou « carte\nfichier »).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub copied: Option<String>,
-}
 
 /// Ce que des mots demandent à la pile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,9 +113,9 @@ impl Pill {
     fn lines_of(&self, report: &Report) -> Vec<Line> {
         let Some(known) = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id)) else { return Vec::new() };
         let items = &known.question.items;
-        let image = |item: &questions::Item| item.show.as_ref().and_then(|show| show.image.clone());
-        let file = |item: &questions::Item| item.show.as_ref().and_then(|show| show.file.clone());
-        let own = |item: &questions::Item| item.show.as_ref().is_none_or(|show| show.image.is_none() && show.file.is_none() && show.body.trim() == report.text.trim());
+        let image = |item: &question::Item| item.show.as_ref().and_then(|show| show.image.clone());
+        let file = |item: &question::Item| item.show.as_ref().and_then(|show| show.file.clone());
+        let own = |item: &question::Item| item.show.as_ref().is_none_or(|show| show.image.is_none() && show.file.is_none() && show.body.trim() == report.text.trim());
         if items.len() < 2 && items.iter().all(own) {
             return Vec::new();
         }
@@ -567,7 +438,7 @@ impl Pill {
         self.took = false;
         (self.plan, self.asked, self.sent) = (None, None, None);
         self.phase = Phase::Thinking;
-        let agent = target.strip_prefix(tell::AGENT_TARGET).unwrap_or_default();
+        let agent = target.strip_prefix(targets::AGENT_TARGET).unwrap_or_default();
         let mine = |question: &Question| question.is_from(target) || threads.contains(&question.conversation);
         // Sa carte montre son plan, pas sa question : elle part seulement si ces mots y répondent clairement.
         let (question, contexts) = self.answered_by(&text, agent, mine, i64::MAX, false);
@@ -576,7 +447,7 @@ impl Pill {
             text: text.clone(),
             question,
             contexts: [super::pill_context()].into_iter().chain(contexts).collect(),
-            said: questions::Said { words: Some(text), mockup: None },
+            said: answer::Said { words: Some(text), mockup: None },
         }
     }
 
@@ -604,7 +475,7 @@ impl Pill {
     /// Écartée pour de bon : l’agent apprend que sa question est fermée.
     pub(super) fn discard_card(&mut self, id: &str) -> Effect {
         // Retirée de la cloche : la ligne d’un contenu porte son identifiant.
-        if id.starts_with(contents::PREFIX) {
+        if id.starts_with(announcing::PREFIX) {
             self.content_read(id);
             self.take_later_content(id);
             self.settle_stack();
@@ -656,7 +527,7 @@ impl Pill {
 
     /// Lue dans la cloche : par son numéro, ou par le contenu qu’elle annonce.
     pub(super) fn read_elsewhere(&mut self, id: &str) {
-        if id.starts_with(contents::PREFIX) {
+        if id.starts_with(announcing::PREFIX) {
             self.content_read(id);
         } else {
             self.read_news(id);
@@ -795,7 +666,7 @@ impl Pill {
         // « Montre-le » : le contenu de la carte devant.
         if let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack.agent.is_none()) {
             let known = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id));
-            if let Some(question) = known.map(|known| known.question.clone()).filter(|question| contents::asked_for(text, question)) {
+            if let Some(question) = known.map(|known| known.question.clone()).filter(|question| asks::asked_for(text, question)) {
                 self.phase = Phase::Closed;
                 self.open_content(question);
                 return Ok(Effect::None);
@@ -861,7 +732,7 @@ impl Pill {
 /// « Montre mes notifications », « mes notifs ».
 fn asks_for_all(words: &[String]) -> bool {
     words.iter().any(|word| NOTIFICATIONS.contains(&word.as_str()))
-        && words.iter().all(|word| NOTIFICATIONS.contains(&word.as_str()) || MINE.contains(&word.as_str()) || contents::is_asking(word))
+        && words.iter().all(|word| NOTIFICATIONS.contains(&word.as_str()) || MINE.contains(&word.as_str()) || asks::is_asking(word))
 }
 
 /// La question fermée, dite à qui l’a posée.
@@ -878,6 +749,7 @@ fn closed(question: Question) -> Effect {
 
 #[cfg(test)]
 mod tests {
+
     use serde_json::{json, Value};
 
     use super::super::{pill_context, questions, Answer};
@@ -894,7 +766,7 @@ mod tests {
     fn approval(pill: &mut Pill) -> String {
         let id = asked(pill, "Écrire à Paul ?", "c9");
         let question = pill.queue.iter_mut().find(|question| question.id == id).unwrap();
-        question.approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+        question.approval = Some(crate::pill::question::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
         id
     }
 

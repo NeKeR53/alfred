@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::adapters::shown_files;
 use super::consent::plain;
-use super::questions::{Question, Show};
+use super::question::{Question, Show};
 use crate::kernel::error::{AppError, AppResult};
 
 /// Tient la place du fichier du corps pendant la comparaison.

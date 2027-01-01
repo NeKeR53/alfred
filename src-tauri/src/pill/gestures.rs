@@ -6,94 +6,21 @@
 //! La lecture du modèle se fait hors du verrou de la pastille. Au retour, elle ne vaut que pour la même question et le
 //! même contenu devant.
 
+pub(super) use super::asks::described;
+use super::question;
+pub(super) use super::ranks::rank_of;
+pub use super::gesture::{Act, Screen, Heard};
 use std::collections::HashSet;
 use std::sync::Arc;
-
 use super::consent;
-use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
+use super::answer::{Answer, Browse, Spoken, SpokenPreview};
+use super::question::{Item, Question};
+use super::questions::{self};
 use super::{voices, Pill};
 use crate::kernel::error::{AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{Gesture, GESTURE_MAX_WORDS};
 use crate::kernel::state::AppState;
-
-/// Ce que des mots font de la question ou du contenu affiché.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Act {
-    Browse(Browse),
-    Close,
-    /// Le contenu de cet élément s’ouvre.
-    Show(String),
-    /// L’accord pour l’action de cet élément.
-    Approve(String),
-    Decline(String),
-    Change { item: String, text: String },
-    /// « Modifie », sans dire quoi : la saisie s’ouvre.
-    AskChange(String),
-    /// Un élément, un choix ou un bouton.
-    Answer(Answer),
-    /// Le nom d’une voix, pour une question d’Alfred (`voices.rs`). `sure` : il s’applique ; sinon il se montre d’abord.
-    Named { name: String, sure: bool },
-    /// Rien de reconnu : l’agent interprète.
-    Words,
-}
-
-/// Ce qui est affiché quand les mots arrivent : la question, et le contenu devant s’il y en a un.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Screen {
-    pub question: Question,
-    pub front: Option<String>,
-    /// Les pages du seul document montré ; 1 s’il ne se parcourt pas.
-    pub pages: usize,
-}
-
-impl Screen {
-    /// Il y a un suivant et un précédent : plusieurs contenus, ou les pages d’un seul.
-    fn has_several(&self) -> bool {
-        self.pages > 1 || self.question.items.iter().filter(|item| item.show.is_some()).count() > 1
-    }
-
-    /// L’élément dont « envoie » parle, et le libellé de son bouton.
-    fn proposed(&self) -> Option<(&Item, &str)> {
-        let item = match &self.front {
-            Some(front) => self.question.item(self.question.meant(front)?)?.1,
-            None => self.question.proposal()?.0,
-        };
-        let action = item.show.as_ref()?.action.as_ref()?;
-        Some((item, &action.label))
-    }
-
-    /// Le bouton principal de la carte.
-    fn primary(&self) -> Option<&questions::Action> {
-        self.question.actions.iter().find(|action| action.primary && action.id != questions::SHOW_ACTION)
-    }
-
-    fn is(&self, question: &str, front: Option<&str>) -> bool {
-        self.question.id == question && self.front.as_deref() == front
-    }
-}
-
-/// Un geste compris par Laya, pour l’écran qu’elle a lu.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Heard {
-    question: String,
-    front: Option<String>,
-    pub gesture: Gesture,
-    pub act: Act,
-}
-
-impl Heard {
-    /// Un geste tel que Laya l’aurait lu.
-    #[cfg(test)]
-    pub fn read(screen: &Screen, gesture: Gesture, act: Act) -> Self {
-        Self { question: screen.question.id.clone(), front: screen.front.clone(), gesture, act }
-    }
-
-    /// Vaut encore pour ce qui est affiché maintenant.
-    pub fn holds_for(&self, screen: &Screen) -> bool {
-        screen.is(&self.question, self.front.as_deref())
-    }
-}
 
 /// Les phrases exactes.
 pub fn ruled(text: &str, screen: &Screen) -> Act {
@@ -223,7 +150,7 @@ fn options(question: &Question) -> (Vec<Name>, Vec<Answer>) {
     let buttons = question
         .actions
         .iter()
-        .filter(|action| action.id != questions::SHOW_ACTION)
+        .filter(|action| action.id != question::SHOW_ACTION)
         .map(|action| (Name { rank: 0, text: action.label.clone() }, Answer::Action { id: action.id.clone(), item: None }));
     items.chain(choices).chain(buttons).unzip()
 }
@@ -315,22 +242,6 @@ pub fn gesture_of(act: &Act) -> Option<Gesture> {
     })
 }
 
-/// Le champ qui dit de qui vient un mail, dans les cinq langues (`reading/people.ts`).
-const SENDERS: [&str; 8] = ["de", "from", "von", "da", "expéditeur", "absender", "remitente", "mittente"];
-
-/// Le nom d’un élément tel que l’utilisateur le lit : titre, nom du contenu, petite ligne, expéditeur (« celui de Paul »).
-pub(super) fn described(item: &Item) -> String {
-    let show = item.show.as_ref();
-    let label = show.map(|show| show.label.as_str()).unwrap_or_default();
-    let caption = show.and_then(|show| show.caption.as_deref()).unwrap_or_default();
-    let from = show
-        .and_then(|show| show.fields.iter().find(|field| SENDERS.contains(&field.label.trim().to_lowercase().as_str())))
-        // Le nom suffit : une adresse ajouterait ses mots (« exemple », « com ») à ceux de l’élément.
-        .map(|field| field.value.split('<').next().unwrap_or_default().trim())
-        .unwrap_or_default();
-    format!("{} {label} {caption} {from}", item.title)
-}
-
 /// Un nom à l’écran, et son rang (0 : aucun).
 struct Name {
     rank: usize,
@@ -343,33 +254,6 @@ enum Named {
     None,
     /// Deux noms, ou un rang et un nom qui ne vont pas ensemble : l’agent demandera.
     Unclear,
-}
-
-/// « Le dernier », dans les cinq langues, sans accents.
-pub(super) const LAST: &[&str] = &["dernier", "derniere", "last", "letzte", "letzten", "letztes", "ultimo", "ultima"];
-
-/// Rang de 1 à 9 dit par un mot, dans les cinq langues, sans accents. « Un » n’en est pas un : c’est aussi un article.
-pub(super) fn ordinal(word: &str) -> Option<usize> {
-    const RANKS: [&[&str]; 9] = [
-        &["premier", "premiere", "first", "1er", "1re", "erste", "ersten", "erster", "erstes", "primero", "primera", "primer", "primo", "prima"],
-        &["deux", "deuxieme", "second", "seconde", "two", "zwei", "zweite", "zweiten", "zweites", "dos", "segundo", "segunda", "due", "secondo", "seconda"],
-        &["trois", "troisieme", "three", "third", "drei", "dritte", "dritten", "drittes", "tres", "tercero", "tercera", "tercer", "tre", "terzo", "terza"],
-        &["quatre", "quatrieme", "four", "fourth", "vier", "vierte", "vierten", "viertes", "cuatro", "cuarto", "cuarta", "quattro", "quarto", "quarta"],
-        &["cinq", "cinquieme", "five", "fifth", "funf", "funfte", "funften", "cinco", "quinto", "quinta", "cinque"],
-        &["six", "sixieme", "sixth", "sechs", "sechste", "sechsten", "seis", "sexto", "sexta", "sei", "sesto", "sesta"],
-        &["sept", "septieme", "seven", "seventh", "sieben", "siebte", "siebten", "siete", "septimo", "septima", "sette", "settimo", "settima"],
-        &["huit", "huitieme", "eight", "eighth", "acht", "achte", "achten", "ocho", "octavo", "octava", "otto", "ottavo", "ottava"],
-        &["neuf", "neuvieme", "nine", "ninth", "neun", "neunte", "neunten", "nueve", "noveno", "novena", "nove", "nono", "nona"],
-    ];
-    RANKS.iter().position(|words| words.contains(&word)).map(|index| index + 1)
-}
-
-/// Le rang dit par un mot, ou écrit en chiffres, parmi `count` lignes.
-pub(super) fn rank_of(word: &str, count: usize) -> Option<usize> {
-    if LAST.contains(&word) {
-        return (count > 0).then_some(count);
-    }
-    word.parse().ok().or_else(|| ordinal(word)).filter(|rank| (1..=count).contains(rank))
 }
 
 /// Le seul nom que ces mots désignent : par son rang, ou par des mots qu’aucun autre ne porte.
@@ -461,13 +345,6 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
     let known = crate::kernel::blocking::run(|| laya().agreements(state));
     let act = act(gesture, text, &screen, &known)?;
     Some(Heard { question: screen.question.id, front: screen.front, gesture, act })
-}
-
-#[cfg(test)]
-impl Heard {
-    pub fn of(gesture: Gesture, act: Act, question: &str, front: Option<&str>) -> Self {
-        Self { question: question.to_string(), front: front.map(str::to_string), gesture, act }
-    }
 }
 
 #[cfg(test)]

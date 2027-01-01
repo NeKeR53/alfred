@@ -1,6 +1,9 @@
 //! La grande vue : ce qui s’y lit, page après page, et ce qui la referme.
 
-use super::*;
+use super::order;
+use super::opened;
+use super::answer;
+use super::{Pages, Passing, Phase, Pill, Showing};
 
 impl Pill {
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
@@ -8,7 +11,7 @@ impl Pill {
         // Fermé depuis la vidéo d’un lien, c’est la diapo du lien qui se ferme.
         self.drop_clip();
         let Some((question, _)) = self.preview.take() else { return };
-        self.closed = Some(orders::Closed::Content(question.clone()));
+        self.closed = Some(order::Closed::Content(question.clone()));
         if self.question(&question).is_ok_and(|question| !question.awaits()) {
             self.forget(&question);
         }
@@ -40,7 +43,7 @@ impl Pill {
                 self.close_preview();
                 // Un contenu annoncé attend de nouveau, compté : c’est le chemin pour le retrouver (AP-167).
                 if self.opening.as_ref().is_some_and(|opening| opening.question.id == *id) {
-                    self.leave_view(kept::Exit::Waits);
+                    self.leave_view(opened::Exit::Waits);
                     if let Some(known) = self.contents.iter_mut().find(|known| known.question.id == *id) {
                         known.changed();
                     }
@@ -61,7 +64,7 @@ impl Pill {
     }
 
     /// Un autre contenu passe devant. `false` : on était déjà au bout (pas de boucle, AP-92).
-    pub(super) fn browse(&mut self, to: &questions::Browse) -> bool {
+    pub(super) fn browse(&mut self, to: &answer::Browse) -> bool {
         let Some((question, front)) = self.preview.clone() else { return false };
         if self.pages().is_some() {
             return self.turn(to);
@@ -88,15 +91,15 @@ impl Pill {
     }
 
     /// Une autre page passe devant. `false` : on était déjà au bout.
-    pub(super) fn turn(&mut self, to: &questions::Browse) -> bool {
+    pub(super) fn turn(&mut self, to: &answer::Browse) -> bool {
         let Some(Pages { count, at, .. }) = self.pages().cloned() else { return false };
         let page = match to {
-            questions::Browse::Next => (at + 1).min(count),
-            questions::Browse::Previous => (at - 1).max(1),
-            questions::Browse::First => 1,
-            questions::Browse::Last => count,
-            questions::Browse::Page(page) => (*page).clamp(1, count),
-            questions::Browse::Item(_) => at,
+            answer::Browse::Next => (at + 1).min(count),
+            answer::Browse::Previous => (at - 1).max(1),
+            answer::Browse::First => 1,
+            answer::Browse::Last => count,
+            answer::Browse::Page(page) => (*page).clamp(1, count),
+            answer::Browse::Item(_) => at,
         };
         if let Some(pages) = &mut self.pages {
             pages.at = page;

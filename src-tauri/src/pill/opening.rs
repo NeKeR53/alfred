@@ -4,38 +4,13 @@
 //! La page n’a rien pu montrer (`pill.undrawn`, silence, page arrêtée par le système) : la vue se ferme, le contenu attend
 //! dans la pile et Alfred dit pourquoi. Un fond flou vide ne reste jamais à l’écran.
 
-use super::adapters::journal;
-use super::kept::{Exit, Seen};
-use super::{contents, Phase, Pill, Question, Report};
+pub(crate) use super::publish::view_failed as failed;
+pub(super) use super::opened::{Opening, report_of};
+use super::opened::unshown_text;
+use super::opened::Exit;
+use super::{contents, Phase, Pill, Question};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
-
-/// Un contenu ouvert, et ses cartes tant que la vue reste.
-#[derive(Debug)]
-pub(super) struct Opening {
-    pub(super) question: Question,
-    /// Ses annonces, sorties de la pile à l’ouverture.
-    pub(super) news: Vec<Report>,
-    /// Ses cartes sorties d’« à retrouver » (AP-167).
-    pub(super) kept: Vec<Seen>,
-    pub(super) drawn: bool,
-}
-
-/// La carte d’un contenu qui attend.
-pub(super) fn report_of(question: &Question) -> Report {
-    let agent = (question.agent != "Alfred").then(|| {
-        let id = question.conversation.strip_prefix(super::tell::AGENT_TARGET).unwrap_or(&question.agent);
-        super::activities::Worker { id: id.to_string(), name: question.agent.clone(), icon: None }
-    });
-    let body = question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)).unwrap_or_default();
-    let mut report = Report { title: Some(question.question.clone()), agent, content: Some(question.id.clone()), asked_to_see: true, ..Report::of(&question.conversation, &body) };
-    report.stamp.at = question.asked_at;
-    report
-}
-
-fn unshown_text() -> String {
-    crate::kernel::i18n::tr("Je n’ai pas réussi à afficher ce contenu. Il reste dans vos notifications.")
-}
 
 impl Pill {
     /// Le contenu s’ouvre : ses cartes quittent la pile, sans être lues.
@@ -85,7 +60,7 @@ impl Pill {
     }
 
     /// La raison à dire à voix haute : la vue a été demandée à la voix.
-    fn failure_aloud(&self) -> Option<String> {
+    pub(super) fn failure_aloud(&self) -> Option<String> {
         let shown = self.preview.as_ref().map(|(question, _)| question)?;
         (self.opened_aloud.as_ref() == Some(shown)).then(unshown_text)
     }
@@ -141,24 +116,9 @@ pub(super) fn seen(state: &AppState, content: &str) -> AppResult<()> {
     crate::kernel::blocking::run(|| contents::read_in_base(state, content))
 }
 
-/// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
-pub(crate) fn failed(cause: &'static str, place: &str) {
-    journal::view_failed(cause, place);
-    log::error!("Grande vue vide : {cause}");
-    let (closed, phrase) = {
-        let mut pill = super::pill();
-        let phrase = pill.failure_aloud();
-        (pill.unshown(), phrase)
-    };
-    let Some(state) = super::shared().filter(|_| closed) else { return };
-    super::publish(&state, false);
-    if let Some(phrase) = phrase {
-        super::tell::say_later(state, phrase, Default::default());
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::pill::report::Report;
     use super::*;
 
     const BODY: &str = "Une ligne.\nUne autre.";

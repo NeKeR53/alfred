@@ -9,15 +9,17 @@
 //!   d’une réunion restent jusqu’à son geste (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
 //! - **Redémarrage** : le réglage [`CARDS_SETTING`] garde les cartes, et un tour direct coupé par l’arrêt donne une panne.
 
+use super::activities::Worker;
+use super::opened;
+pub use super::opened::Seen;
+pub(super) use super::opened::Exit;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-use super::opening::{self, Opening};
-use super::{activities, contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use super::opened::Opening;
+use super::{contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -54,23 +56,6 @@ fn is_plain(report: &Report) -> bool {
     }
 }
 
-/// Une carte « à retrouver ».
-#[derive(Debug, Clone, PartialEq)]
-pub struct Seen {
-    pub report: Report,
-    /// Son contenu a été montré : la carte le dit, et elle part seulement quand il l’écarte.
-    pub opened: bool,
-}
-
-/// Comment la grande vue se ferme.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Exit {
-    /// ×, Échap, clic sur l’icône, un autre contenu.
-    Closed,
-    /// Un lien suivi, ou une page qui n’a rien montré : la carte attend de nouveau, comptée.
-    Waits,
-}
-
 /// Une carte, telle que la base la garde.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,7 +69,7 @@ struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    agent: Option<activities::Worker>,
+    agent: Option<Worker>,
     #[serde(default)]
     failed: bool,
     #[serde(default)]
@@ -163,7 +148,7 @@ fn outcome(opening: &Opening, exit: Exit) -> (Vec<Report>, Vec<Seen>) {
     }
     let mut all: Vec<Report> = news.chain(opening.kept.iter().map(|seen| seen.report.clone())).collect();
     if all.is_empty() {
-        all.push(opening::report_of(&opening.question));
+        all.push(opened::report_of(&opening.question));
     }
     for report in &mut all {
         report.said = true;

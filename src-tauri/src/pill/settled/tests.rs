@@ -1,9 +1,10 @@
 //! AP-182 : la suite d’une question répondue s’annonce et ne se garde pas ; tout le reste reste.
 
+
+
 use std::sync::Arc;
-
 use serde_json::json;
-
+use crate::pill::answered_turns::KEPT;
 use super::super::questions::{self, Answer};
 use super::super::stack::Card;
 use super::super::tell::{self, Told};
@@ -204,7 +205,7 @@ fn an_answer_given_in_the_conversation_settles_the_turn_that_asked() {
     assert!(pill.is_settled("t1"));
 
     let accord = asked(&mut pill, "Écrire à Paul ?", "c9", "t2");
-    pill.queue.iter_mut().find(|question| question.id == accord).unwrap().approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+    pill.queue.iter_mut().find(|question| question.id == accord).unwrap().approval = Some(crate::pill::question::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
     pill.approval_answered("accord-1");
     assert!(pill.is_settled("t2"));
 }
@@ -249,7 +250,7 @@ async fn the_result_of_an_answered_run_keeps_no_line() {
     said("Relance impossible", true, None);
     said("Le devis", false, Some(LONG));
     assert_eq!(lines(), ["Relance impossible", "Le devis"]);
-    tell::passage_ended("a182-veille");
+    crate::pill::ended_runs::passage_ended("a182-veille");
     said("Relevé du soir", false, None);
     assert_eq!(lines(), ["Relevé du soir"]);
 }

@@ -16,12 +16,13 @@
 //! - Prendre ou rendre un raccourci passe par le fil principal, qui lit aussi `STATE` à chaque appui : `STATE` n’est
 //!   jamais tenu pendant cet appel, sinon les deux s’attendraient.
 
+pub use super::slot::Slot;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use super::adapters::hotkeys::{self, Hotkey};
-use super::Screen;
+use super::adapters::screen::Screen;
 use crate::kernel::error::{AppError, AppResult};
 
 /// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).
@@ -29,72 +30,8 @@ pub const HOLD_MS: u128 = 350;
 /// Une saisie de touches laissée ouverte (fenêtre fermée, interface en panne) rend les raccourcis après ce délai.
 pub const PAUSE_MAX: Duration = Duration::from_secs(30);
 
-/// Les raccourcis globaux de la pastille.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Slot {
-    /// Dicter : maintenu, ou un appui pour commencer et un autre pour envoyer (AP-2, AP-71).
-    #[default]
-    Pill,
-    /// Une seconde touche pour dicter (AP-34).
-    Dictate,
-    /// Écrire à Alfred (AP-34).
-    Write,
-    /// Parler en continu (AP-34).
-    Live,
-    /// Afficher ou masquer la pastille (AP-69).
-    Bar,
-    /// Répondre en réunion (AP-13).
-    Meeting,
-}
-
 /// Nombre de raccourcis.
 const COUNT: usize = Slot::ALL.len();
-
-impl Slot {
-    pub const ALL: [Slot; 6] = [Slot::Pill, Slot::Dictate, Slot::Write, Slot::Live, Slot::Bar, Slot::Meeting];
-
-    /// Son nom pour l’interface.
-    pub fn id(self) -> &'static str {
-        match self {
-            Slot::Pill => "pill",
-            Slot::Dictate => "dictate",
-            Slot::Write => "write",
-            Slot::Live => "live",
-            Slot::Bar => "bar",
-            Slot::Meeting => "meeting",
-        }
-    }
-
-    pub fn from_id(id: &str) -> AppResult<Slot> {
-        Slot::ALL
-            .into_iter()
-            .find(|slot| slot.id() == id)
-            .ok_or_else(|| AppError::new(format!("Raccourci inconnu : « {id} ».")))
-    }
-
-    pub fn setting(self) -> &'static str {
-        match self {
-            Slot::Pill => "pill.shortcut",
-            Slot::Dictate => "pill.dictateShortcut",
-            Slot::Write => "pill.writeShortcut",
-            Slot::Live => "pill.liveShortcut",
-            Slot::Bar => "pill.barShortcut",
-            Slot::Meeting => "pill.meetingShortcut",
-        }
-    }
-
-    /// Actif dès l’installation. Vide : pas de raccourci tant que l’utilisateur n’en choisit pas.
-    pub fn default_shortcut(self) -> &'static str {
-        match self {
-            Slot::Pill => "Alt+Space",
-            Slot::Bar => "Alt+Shift+P",
-            Slot::Meeting => "Alt+Shift+Space",
-            Slot::Write => "Alt+Shift+E",
-            Slot::Live => "Alt+Shift+C",
-            Slot::Dictate => "",
-        }
-    }
-}
 
 struct Registered {
     /// Le raccourci voulu (forme canonique), vide s’il est coupé.

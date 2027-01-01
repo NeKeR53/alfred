@@ -6,14 +6,15 @@
 //! - La lecture des boutons peut se bloquer dans Windows : elle a son fil et un délai, jamais deux à la fois.
 //! - Un seul Alfred à la fois : son icône près de l’heure part quand il est dans la barre, et revient au repli.
 
+use super::publish::hovered;
+use super::home_place::{WANTED, follower};
+pub use super::home_place::spot;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
 use serde_json::Value;
-
 use super::adapters::journal;
-use super::Screen;
+use super::adapters::screen::Screen;
 use super::home::{self, Away, Bar, Follower, Lives, Spot};
 use super::stage::{self, Glance};
 use crate::kernel::state::AppState;
@@ -23,17 +24,10 @@ pub const SETTING: &str = "background.home";
 const IN_BAR: &str = "bar";
 const BY_THE_CLOCK: &str = "clock";
 
-static WANTED: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// Agents que la page met en ligne ; inconnu tant qu’elle ne l’a pas dit.
 static AGENTS: AtomicUsize = AtomicUsize::new(UNKNOWN);
 const UNKNOWN: usize = usize::MAX;
-static FOLLOWER: Mutex<Follower> = Mutex::new(Follower::new());
-
-fn follower() -> std::sync::MutexGuard<'static, Follower> {
-    FOLLOWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 /// Applique la valeur enregistrée : absente, inconnue ou hors de Windows, près de l’heure.
 pub fn apply_setting(value: Option<&Value>) {
     WANTED.store(cfg!(windows) && value.and_then(Value::as_str) == Some(IN_BAR), Ordering::Relaxed);
@@ -42,11 +36,6 @@ pub fn apply_setting(value: Option<&Value>) {
 /// Le réglage en cours ; `None` : ce système n’a pas ce choix.
 pub fn setting() -> Option<&'static str> {
     cfg!(windows).then(|| if WANTED.load(Ordering::Relaxed) { IN_BAR } else { BY_THE_CLOCK })
-}
-
-/// Sa place dans la barre, s’il y vit en ce moment.
-pub fn spot() -> Option<Spot> {
-    WANTED.load(Ordering::Relaxed).then(|| follower().spot()).flatten()
 }
 
 /// La page dit combien d’agents elle met en ligne : ils ont tous leur place.
@@ -188,7 +177,7 @@ async fn settle(screen: &Screen, lives: Lives, moved: bool, icon: &mut Icon) {
         match lives {
             Lives::Bar(_) => {
                 if !stage::shown() {
-                    stage::show(&screen);
+                    stage::show(&screen, hovered);
                 } else if moved {
                     stage::refresh(&screen);
                 }

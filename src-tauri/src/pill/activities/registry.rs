@@ -1,6 +1,11 @@
 //! Le registre des activités : qui travaille, ce qui s’affiche, sans effet sur le reste.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use serde::Serialize;
+use serde_json::json;
+use serde::Deserialize;
+use crate::kernel::contracts::user::{Stage, Task};
 
 /// Genre d’une activité : le signe et l’animation de la pastille (`FloatingActivityKind` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -549,3 +554,40 @@ impl Registry {
         agents.filter_map(|busy| busy.tasks.first().map(|task| (format!("{MENU_TASK}{}", task.conversation), busy.worker.name.clone()))).collect()
     }
 }
+
+pub const MAX_LABEL: usize = 40;
+
+pub const MAX_DETAIL: usize = 70;
+
+/// Titre d’une tâche d’agent, au plus ; plus long, il est coupé (c’est la demande de l’utilisateur, pas un libellé).
+pub(super) const MAX_TITLE: usize = 120;
+
+/// Étapes d’un plan montrées, au plus.
+pub(super) const MAX_STAGES: usize = 40;
+
+/// Activités d’une même conversation d’agent, au plus.
+pub const MAX_PER_CONVERSATION: usize = 8;
+
+/// Activités en tout, au plus.
+pub(super) const MAX_TOTAL: usize = if cfg!(test) { 256 } else { 32 }; // Les essais se partagent un seul registre et y laissent leurs missions.
+
+/// Un tour d’agent qui ne se termine jamais (harnais muet) ne garde pas son activité plus longtemps.
+pub(super) const TURN_SAFETY_MS: i64 = 4 * 60 * 60 * 1000;
+
+pub(super) fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Ce qui avance en ce moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Running {
+    /// Alfred travaille lui-même, workers compris : l’anneau de l’icône tourne (AP-115).
+    pub alfred: bool,
+    /// Alfred ou un autre agent travaille : au survol, la pastille a quelque chose à dire.
+    pub anyone: bool,
+    /// Une réunion s’écoute.
+    pub listens: bool,
+}
+
+/// Ligne du menu qui nomme un agent : la suite est la conversation où il travaille.
+pub(super) const MENU_TASK: &str = "task:";

@@ -11,15 +11,15 @@
 //!   une relance d’Alfred ne le refait jamais. Un lancement coupé reste « parti, sans réponse » : l’agent vérifie.
 //! - **Échec** : dit en clair, jamais « envoyé » ; l’agent reçoit l’accord avec l’erreur et reprend la main.
 
+pub use super::plan::{Prepared, Plan};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
 use super::adapters::shown_files;
-use super::questions::{Answer, Question, Show};
+use super::answer::Answer;
+use super::question::{Question, Show};
 use super::shown::{self, Seen};
 use crate::skills::api::{SessionGates, SkillCommands};
 use crate::kernel::error::{AppError, AppResult};
@@ -33,35 +33,6 @@ const KEPT: usize = 300;
 const MAX_DURATION: Duration = Duration::from_secs(60);
 /// Erreur gardée pour l’agent, en caractères.
 const MAX_ERROR: usize = 1_500;
-
-/// Une action prête à partir.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Prepared {
-    /// Programme et arguments, sans shell.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub command: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stdin: Option<String>,
-    /// Script gardé, « <agent>/scripts/<nom>.ts ».
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<String>,
-    #[serde(default, skip_serializing_if = "Value::is_null")]
-    pub input: Value,
-    /// Le script tel qu’il était à la proposition : c’est lui que l’accord lance.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub code: Option<String>,
-}
-
-/// Les actions préparées d’une question, par réponse, et l’agent qui les a préparées.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Plan {
-    /// La conversation où elle a été posée : ses droits, tant que sa session est ouverte.
-    pub conversation: String,
-    pub agent: String,
-    pub runs: BTreeMap<String, Prepared>,
-}
 
 /// La réponse qui lance l’action `key`.
 fn key_of(answer: &Answer) -> Option<String> {

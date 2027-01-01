@@ -10,16 +10,19 @@
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).
 
+pub use super::home::Rect;
+use super::home_place;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::presence;
 use super::home::{Button, Spot};
 use super::adapters::{bar as native, window};
 use super::adapters::window::PillWindow;
-use super::Screen;
+use super::adapters::screen::Screen;
 
 /// La place, vers la fenêtre de la pastille.
 pub const PLACE_EVENT: &str = "pill:place";
@@ -64,29 +67,6 @@ pub enum Side {
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     Bottom,
     Top,
-}
-
-/// Rectangle dans l’unité du système : pixels sous Windows, points sur le Mac.
-#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Deserialize)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-impl Rect {
-    pub fn right(&self) -> f64 {
-        self.x + self.width
-    }
-
-    pub fn bottom(&self) -> f64 {
-        self.y + self.height
-    }
-
-    fn holds(&self, (x, y): (f64, f64)) -> bool {
-        x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
-    }
 }
 
 /// Ce que le système dit de sa barre.
@@ -144,7 +124,7 @@ fn shown_icon() -> Option<f64> {
 }
 
 fn read(screen: &Screen, fresh: bool) -> Option<Bar> {
-    native::read(screen, fresh, Asked { home: super::home_life::spot(), icon: shown_icon })
+    native::read(screen, fresh, Asked { home: home_place::spot(), icon: shown_icon })
 }
 
 /// Les boutons de la barre principale et la zone de l’heure, ou pourquoi ils n’ont pas été lus.
@@ -267,7 +247,7 @@ pub fn shown() -> bool {
 }
 
 /// Lit la place, y met la fenêtre et la montre, sans prendre le clavier. À appeler hors du fil principal.
-pub fn show(screen: &Screen) {
+pub fn show(screen: &Screen, hovered: fn(bool)) {
     let Some(window) = window::pill_window(screen) else { return };
     let Some(bar) = read(screen, true) else {
         log::warn!("Barre du système illisible : la pastille ne se montre pas");
@@ -275,12 +255,12 @@ pub fn show(screen: &Screen) {
     };
     put(&window, &bar, true);
     // Refermée pendant cette lecture : personne ne la cachait, elle n’était pas encore à l’écran.
-    if !super::stays() {
+    if !presence::stays() {
         return hide(screen);
     }
     if !WATCHED.swap(true, Ordering::Relaxed) {
         let screen = screen.clone();
-        super::background(async move { watch(screen).await });
+        super::background(async move { watch(screen, hovered).await });
     }
 }
 
@@ -371,7 +351,7 @@ fn pace(rests: bool, by_the_bar: bool, idle: Duration) -> Duration {
 }
 
 /// La ronde, tant que la scène est là.
-async fn watch(screen: Screen) {
+async fn watch(screen: Screen, hovered: fn(bool)) {
     let (mut catching, mut on_face, mut pause) = (None, false, TICK);
     let (mut left, mut read_at) = (Some(Instant::now()), Instant::now());
     loop {
@@ -388,7 +368,7 @@ async fn watch(screen: Screen) {
         // L’icône près de l’heure annonce la souris ; son visage dans la barre, non.
         let was_on_face = std::mem::replace(&mut on_face, face.is_some_and(|(_, over)| over));
         if let Some((face, true)) = face.filter(|_| !was_on_face) {
-            pointed(face);
+            pointed(face, hovered);
         }
         // Un bouton tenu garde la souris : un texte se sélectionne jusque hors de la bulle.
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
@@ -404,9 +384,9 @@ async fn watch(screen: Screen) {
             left = Some(Instant::now());
         } else if left.is_some_and(|left| left.elapsed() >= LEFT_AFTER) {
             left = None;
-            super::hovered(false);
+            hovered(false);
         }
-        pause = pace(face.is_some() && !super::wants_window(), by_the_bar, idle());
+        pause = pace(face.is_some() && !presence::wants_window(), by_the_bar, idle());
         if read_at.elapsed() >= REREAD.max(12 * pause) {
             read_at = Instant::now();
             let screen = screen.clone();
@@ -424,17 +404,17 @@ async fn watch(screen: Screen) {
     WATCHED.store(false, Ordering::Relaxed);
     // Remontrée pendant que la ronde finissait.
     if shown() && !WATCHED.swap(true, Ordering::Relaxed) {
-        Box::pin(watch(screen)).await;
+        Box::pin(watch(screen, hovered)).await;
     }
 }
 
 /// Le pointeur arrive sur l’icône. Il y reste un instant : Alfred dit ce qu’il fait.
-pub fn pointed(icon: Rect) {
+pub fn pointed(icon: Rect, hovered: fn(bool)) {
     const REST: Duration = Duration::from_millis(300);
     super::background(async move {
         tokio::time::sleep(REST).await;
         if icon.holds(native::pointer().0) {
-            super::hovered(true);
+            hovered(true);
         }
     });
 }

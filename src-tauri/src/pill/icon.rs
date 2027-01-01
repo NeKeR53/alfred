@@ -4,11 +4,10 @@
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-
 use super::face::{self, Badge, Face, Rgb};
 use super::adapters::tray;
 pub use super::adapters::tray::{first_image as first, with_icon};
-use super::Screen;
+use super::adapters::screen::Screen;
 
 /// Ce que l’icône doit montrer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

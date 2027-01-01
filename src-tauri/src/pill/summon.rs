@@ -1,6 +1,13 @@
 //! Appeler la pastille : un contenu à ouvrir, Échap, la réunion, les raccourcis de parole.
 
-use super::*;
+use super::held_back;
+pub(super) use super::meeting_shown::{meeting_show, meeting_ended, meeting_close};
+
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use super::Agents;
+use super::{Effect, cancel_listening, live, meeting, pill, request, run, shared, write, publish};
 
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
@@ -9,7 +16,7 @@ use super::*;
 pub(crate) async fn open_if_asked(state: &Arc<AppState>, conversation: &str, id: &str, told: bool, now: bool) -> bool {
     let opened = match request::take(state, conversation, told, now) {
         Some(request::Asked::Launch) => pill().open_launched(id),
-        Some(request::Asked::See) => news::may_come().await && pill().open_asked(id),
+        Some(request::Asked::See) => held_back::may_come().await && pill().open_asked(id),
         None => false,
     };
     if opened {
@@ -41,52 +48,10 @@ pub fn on_escape() {
     }
 }
 
-/// La pastille montre l’étape de « Répondre en réunion ».
-pub(super) fn meeting_show(state: &AppState, view: meeting::View) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            pill.set_news_aside();
-            pill.generation += 1;
-            pill.dismissed = None;
-            pill.agents = Agents::Closed;
-            pill.preview = None;
-        }
-        pill.phase = Phase::Meeting { view };
-    }
-    publish(state, false);
-}
-
-/// Le parcours est fini : la pastille se ferme, ou garde la panne affichée (« Ouvrir », « Fermer »).
-pub(super) fn meeting_ended(state: &AppState, end: meeting::End) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            return;
-        }
-        if !matches!(end, meeting::End::Failed(_)) {
-            pill.phase = Phase::Closed;
-        }
-    }
-    publish(state, false);
-}
-
-/// Ferme une carte de « Répondre en réunion » restée affichée.
-pub(super) fn meeting_close(state: &AppState) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            return;
-        }
-        pill.phase = Phase::Closed;
-    }
-    publish(state, false);
-}
-
 /// « Parler en continu » (menu de l’icône, AP-146) : la conversation commence.
 pub fn talk_live() {
     if let Some(state) = shared() {
-        live::start(&state);
+        live::alfred::start(&state, super::effects::run);
     }
 }
 

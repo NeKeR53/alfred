@@ -1,20 +1,21 @@
 //! Ce qu’un ordre fait à la pastille.
 
-use super::*;
-
-/// Ce qui vient d’être fermé.
-#[derive(Debug, Clone, PartialEq)]
-pub(in crate::pill) enum Closed {
-    Content(String),
-    Meeting(String),
-}
+use super::super::asks;
+use super::super::gesture;
+pub(in crate::pill) use super::super::order::Closed;
+use serde_json::Value;
+use serde_json::json;
+#[cfg(test)]
+use super::OFF;
+use super::{Browse, Effect, Front, Kind, Order, Phase, Pill, Question, SpokenPreview, Surface, bare, consent, contents, library, media_words, questions, read};
+use super::super::gestures;
 
 impl Pill {
     /// Les règles existantes lisent déjà ces mots : accord, choix, bouton, « suivant », nom d’une voix.
     pub(in crate::pill) fn read_by_rules(&self, text: &str) -> bool {
         let approving = self.in_words_reach().is_some_and(|question| question.approval.is_some()) && (consent::allows(text) || consent::denies(text));
         approving
-            || self.screen().is_some_and(|screen| gestures::ruled(text, &screen) != gestures::Act::Words || contents::asked_on(text, &screen).is_some())
+            || self.screen().is_some_and(|screen| gestures::ruled(text, &screen) != gesture::Act::Words || contents::asked_on(text, &screen).is_some())
     }
 
     /// L’ordre de vidéo que disent ces mots devant une vidéo, un son, ou une page qui en lie une (AP-179).
@@ -362,7 +363,7 @@ impl Pill {
                     }
                     other => other,
                 };
-                self.act(&screen.question.id, gestures::Act::Browse(to), String::new())
+                self.act(&screen.question.id, gesture::Act::Browse(to), String::new())
             }
             None => {
                 self.done_order();
@@ -422,7 +423,7 @@ impl Pill {
         // « Tu peux me montrer celui de Claire » : le nom se relit sans les politesses.
         let screen = self.screen().filter(|screen| screen.front.is_some())?;
         match questions::interpret_browse(&bare(text), &screen.question, screen.pages) {
-            Some(SpokenPreview::Browse(to @ Browse::Item(_))) => Some(self.act(&screen.question.id, gestures::Act::Browse(to), String::new())),
+            Some(SpokenPreview::Browse(to @ Browse::Item(_))) => Some(self.act(&screen.question.id, gesture::Act::Browse(to), String::new())),
             _ => None,
         }
     }
@@ -431,7 +432,7 @@ impl Pill {
     pub(in crate::pill) fn screen_state(&self, speaking: bool) -> Value {
         let preview = self.preview.as_ref().and_then(|(id, item)| {
             let question = self.question(id).ok()?;
-            let front = question.item(item).map(|(_, item)| gestures::described(item).trim().to_string());
+            let front = question.item(item).map(|(_, item)| asks::described(item).trim().to_string());
             let pages = self.pages().map(|pages| json!({ "at": pages.at, "count": pages.count }));
             Some(json!({ "content": id, "title": question.question, "item": front, "items": question.contents().count(), "page": pages }))
         });

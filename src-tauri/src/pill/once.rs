@@ -4,21 +4,13 @@
 //! second complète seulement : attendu par l’utilisateur, sujet et demande qui manquaient. Il en va de même à voix haute.
 //! Sans identifiant (ancien appel, suite d’une fin déjà reçue), rien n’est retenu.
 
+use super::activities::Worker;
 use std::collections::VecDeque;
-
 use super::subject::Reminder;
-use super::{activities, written, Phase, Pill, Report};
+use super::{written, Phase, Pill, Report, pill};
 
 /// Tours retenus : bien plus que ce qui peut finir entre les deux chemins.
 const KEPT: usize = 256;
-
-#[derive(Debug, Default)]
-pub(super) struct Turns {
-    told: VecDeque<(String, String)>,
-    said: VecDeque<(String, String)>,
-    /// Le tour qu’on annonce : ses nouvelles le gardent.
-    pub(super) announcing: Option<String>,
-}
 
 fn holds(list: &VecDeque<(String, String)>, conversation: &str, turn: &str) -> bool {
     list.iter().any(|(known, id)| known == conversation && id == turn)
@@ -100,7 +92,7 @@ impl Pill {
 
     /// La coquille raconte un tour fini (`pill.report`). `true` : la pastille le dit, ou l’a déjà dit.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn worked(&mut self, turn: Option<&str>, conversation: &str, text: &str, since: i64, asks: bool, failed: bool, agent: Option<activities::Worker>, reminder: Option<Reminder>) -> bool {
+    pub(super) fn worked(&mut self, turn: Option<&str>, conversation: &str, text: &str, since: i64, asks: bool, failed: bool, agent: Option<Worker>, reminder: Option<Reminder>) -> bool {
         // Un contenu montré pendant le travail parle pour sa fin. Une question et une panne se disent toujours.
         let mut shown = false;
         let told = self.once(conversation, turn, None, reminder, |pill, reminder| {
@@ -134,4 +126,14 @@ impl Pill {
         remember(&mut self.turns.said, conversation, turn);
         true
     }
+}
+
+/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
+pub(crate) fn news_of(conversation: &str) -> Option<String> {
+    pill().news_line(conversation, None)
+}
+
+/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
+pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
+    pill().says_first(conversation, turn)
 }

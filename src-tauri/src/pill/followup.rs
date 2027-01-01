@@ -1,11 +1,11 @@
 //! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, la carte à cocher, et l’envoi des
 //! demandes que `meetings` en tire.
 
+use super::targets;
+use super::answer;
 use std::sync::Arc;
-
 use serde_json::Value;
-
-use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
+use super::{pill, pill_context, send_routed, send_to_alfred, FreeRequest, Report, publish};
 use crate::ai::api::Routed;
 #[cfg(test)]
 use crate::meetings::api;
@@ -15,7 +15,7 @@ use crate::kernel::state::AppState;
 /// Une information : une phrase, et un clic ouvre la réunion.
 fn inform(state: &AppState, id: &str, phrase: &str) {
     let wanted = state.port::<dyn Recording>().recording();
-    let target = format!("{}{id}", tell::MEETING_TARGET);
+    let target = format!("{}{id}", targets::MEETING_TARGET);
     pill().told(Report { wanted, ..Report::of(&target, phrase) });
     publish(state, false);
 }
@@ -38,7 +38,7 @@ pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready) {
 
 fn card_of(state: &AppState, id: &str) -> Option<Report> {
     let view = state.port::<dyn Followups>().card(state, id)?;
-    let target = format!("{}{id}", tell::MEETING_TARGET);
+    let target = format!("{}{id}", targets::MEETING_TARGET);
     let title = Some(view.title.clone());
     Some(Report { title, suite: Some(Box::new(view)), ..Report::of(&target, &crate::kernel::i18n::tr("Je m’en occupe ?")) })
 }
@@ -71,25 +71,6 @@ pub(super) fn withdraw(state: &AppState, id: &str) {
     }
 }
 
-/// Les cartes fermées depuis le dernier affichage : leurs propositions sont écartées pour de bon.
-pub(super) fn dismiss_later(state: &AppState) {
-    let closed = std::mem::take(&mut pill().stack.dismissed);
-    if closed.is_empty() {
-        return;
-    }
-    let Some(state) = super::shared() else {
-        closed.iter().for_each(|id| dismiss(state, id));
-        return;
-    };
-    super::adapters::tasks::aside(move || closed.iter().for_each(|id| dismiss(&state, id)));
-}
-
-fn dismiss(state: &AppState, id: &str) {
-    if let Err(error) = state.port::<dyn Followups>().take(state, id, &[]) {
-        log::warn!("Réunion {id} : carte fermée non notée ({})", error.message);
-    }
-}
-
 impl super::Pill {
     /// Retire la carte « suite » de cette réunion, où qu’elle attende.
     fn drop_suite(&mut self, meeting: &str) -> bool {
@@ -114,7 +95,7 @@ pub(super) async fn request(state: Arc<AppState>, text: String, passage: Vec<Val
     let contexts: Vec<Value> = [pill_context()].into_iter().chain(passage).collect();
     // Une génération passée : la barre garde sa phrase, la réponse paraît comme une nouvelle.
     let generation = pill().generation.wrapping_sub(1);
-    let said = questions::Said { words: Some(text.clone()), mockup: None };
+    let said = answer::Said { words: Some(text.clone()), mockup: None };
     let by = routed.as_ref().map(Routed::by);
     let (request, target) = match routed {
         Some(routed) => (Some(routed.request), routed.target),

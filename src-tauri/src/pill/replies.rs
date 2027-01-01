@@ -1,6 +1,7 @@
 //! Les réponses et les comptes rendus des agents : ce que la pastille en montre et en garde.
 
-use super::*;
+use super::announcing;
+use super::{Phase, Pill, Report, about, activities, shown_text, subject, written};
 
 impl Pill {
     /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la
@@ -32,7 +33,7 @@ impl Pill {
         }
         let text = written::readable(text);
         let text = text.as_str();
-        if !contents::is_long(text) && say.as_deref().is_none_or(|say| say == text) {
+        if !announcing::is_long(text) && say.as_deref().is_none_or(|say| say == text) {
             self.opened = false;
             self.phase = Phase::Reply { text: text.to_string(), reminder };
         } else {
@@ -125,7 +126,7 @@ impl Pill {
     /// ne ferait que le redire. Un long compte rendu se dit toujours.
     pub(super) fn already_told(&self, conversation: &str, since: i64, text: &str) -> bool {
         let since_then = |id: &String| self.contents.iter().any(|known| known.question.id == *id && known.question.asked_at >= since);
-        !contents::is_long(text) && self.news().into_iter().any(|report| report.conversation == conversation && report.content.as_ref().is_some_and(since_then))
+        !announcing::is_long(text) && self.news().into_iter().any(|report| report.conversation == conversation && report.content.as_ref().is_some_and(since_then))
     }
 
     /// Cette conversation, ou cette réunion, est effacée : ce qu’elle demandait et ses nouvelles simples ne mènent plus à

@@ -9,43 +9,25 @@
 //!
 //! Un envoi refusé rend la question. Les cartes d’accord du harnais gardent la leur (`forget_approval`).
 
-use serde::Deserialize;
-use serde_json::{json, Value};
+use super::targets;
+use super::order;
+pub(super) use super::typed_notes::{Typed, Note};
 
-use super::gestures::{self, Screen};
-use super::questions::{self, Answer, Question};
-use super::{consent, orders, tell, Pill};
+use serde_json::{json, Value};
+use super::gesture::Screen;
+use super::gestures::{self};
+use super::answer::Answer;
+use super::question::Question;
+use super::questions::{self};
+use super::{consent, orders, Pill};
 
 /// Notes gardées pour le prochain message de leur fil, au plus.
 const MAX_NOTES: usize = 20;
 
-/// Ce que la fenêtre dit d’un message tapé par l’utilisateur.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Typed {
-    pub conversation: String,
-    /// L’agent de cette conversation.
-    pub agent: String,
-    /// C’est le fil de cet agent.
-    #[serde(default)]
-    pub thread: bool,
-    /// Début du dernier tour, avant ce message.
-    #[serde(default)]
-    pub since: i64,
-    pub text: String,
-}
-
-/// Ce que l’agent doit lire avec le prochain message de ce fil.
-#[derive(Debug, Clone)]
-pub(super) struct Note {
-    conversation: String,
-    context: Value,
-}
-
 impl Pill {
     /// Ces mots partent dans un fil. Rend la question à laquelle ils répondent : cachée, elle part à la fin de l’envoi.
     pub(super) fn typed(&mut self, typed: &Typed) -> Option<String> {
-        let address = format!("{}{}", tell::AGENT_TARGET, typed.agent);
+        let address = format!("{}{}", targets::AGENT_TARGET, typed.agent);
         let mine = |question: &Question| question.is_from(&typed.conversation) || question.is_from(&address);
         let alfred = typed.thread && typed.agent == crate::agents::api::ALFRED;
         let (answered, contexts) = self.answered_by(&typed.text, &typed.agent, mine, typed.since, alfred);
@@ -56,7 +38,7 @@ impl Pill {
     }
 
     /// Un ordre d’affichage écrit dans le fil d’Alfred (AP-171) : il se fait, et Alfred apprend qu’il est fait.
-    pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<orders::Order> {
+    pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<order::Order> {
         if typed.agent != crate::agents::api::ALFRED {
             return None;
         }
@@ -167,6 +149,7 @@ fn joined(text: String, contexts: &[Value]) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use super::super::now_ms;
     use super::*;
 
@@ -257,7 +240,7 @@ mod tests {
     fn approvals_and_contents_keep_their_own_rule() {
         let mut pill = Pill::default();
         let id = asked(&mut pill, "c1", "Publier ?", 2_000);
-        pill.queue[0].approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+        pill.queue[0].approval = Some(crate::pill::question::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
         assert_eq!(pill.typed(&typed("c1", "mails", 1_000, "oui")), None);
         assert_eq!(cards(&pill), [id]);
     }
