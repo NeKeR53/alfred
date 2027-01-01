@@ -119,8 +119,6 @@ fn start_core(state: &AppState, new: New) -> Option<String> {
     }
 }
 
-/// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
-
 /// Un agent travaille, ou s’est arrêté (`activities::work`).
 pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
     let changed = pill().agent_works(agent, busy);
@@ -151,6 +149,7 @@ pub(super) fn work_entrusted(conversation: &str) {
     }
 }
 
+/// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
 #[cfg(test)]
 pub(crate) fn forget_delegation(coordinator: &str) {
     registry().end_where(|activity| activity.owner == Owner::Delegation(coordinator.to_string()));

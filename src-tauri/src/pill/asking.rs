@@ -184,8 +184,6 @@ impl Drop for Asked<'_> {
     }
 }
 
-/// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
-
 /// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
 fn request_of(state: &AppState, conversation: &str) -> Option<String> {
     let data = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Conversations>().saved(state, conversation, None))?;
@@ -193,6 +191,7 @@ fn request_of(state: &AppState, conversation: &str) -> Option<String> {
     super::subject::clean_request(turn["user"]["text"].as_str()?)
 }
 
+/// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
 #[cfg(test)]
 pub fn queued(id: &str) -> Option<Question> {
     let mut pill = pill();

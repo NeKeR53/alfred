@@ -303,7 +303,6 @@ mod tests {
     use super::*;
     use crate::accounts::clients::testing::test_state;
 
-    /// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
     use super::super::speak_later::HEARD;
 
     fn heard(words: &str) -> Vec<String> {

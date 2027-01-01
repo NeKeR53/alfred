@@ -16,7 +16,7 @@ pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: crate::vo
     });
 }
 
-/// Ce que la voix aurait dit, dans les essais.
+/// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
 #[cfg(test)]
 pub(super) static HEARD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
