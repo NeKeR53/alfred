@@ -12,7 +12,12 @@ use std::sync::Arc;
 use crate::kernel::Base;
 
 use super::identity::{self, Kind, Moment};
-use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, meeting_of, known_people, voice_print, EXPECTED_VOICE_MATCH, VOICE_MATCH};
+use super::adapters::store;
+use super::api::VOICE_MATCH;
+use super::known_voices::EXPECTED_VOICE_MATCH;
+use super::status::changed;
+use super::stored::{db, known_people, meeting_of, valid_id, voice_print};
+use super::{alfred, diarize, naming, replay};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::text::{close, plain};
 use crate::kernel::state::AppState;

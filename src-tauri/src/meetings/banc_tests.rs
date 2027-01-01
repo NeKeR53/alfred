@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use super::diarize::cluster::Source;
-use super::providers::{Diarization, Turn};
-use super::{apply_diarization, chunker, keep_people, adapters::store, Names};
+use super::diarize::{Diarization, Turn};
+use super::separating::keep_people;
+use super::speakers::{apply_diarization, Names};
+use super::{adapters::store, chunker};
 use crate::kernel::state::AppState;
 
 fn floats(value: &Value) -> Vec<f32> {

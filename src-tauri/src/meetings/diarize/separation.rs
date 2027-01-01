@@ -1,6 +1,16 @@
 //! Des fenêtres aux locuteurs : sources, pistes, regroupement, et le journal qui dit ce qui a été fait.
 
-use super::*;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::cluster::{self, Local as LocalSpeaker};
+use super::diarization::Diarization;
+use super::frames::{FRAME_SAMPLES, SPAN};
+use super::replies::locals_of;
+use super::source::{Source, MIC, SYSTEM};
+use crate::kernel::error::AppResult;
+use crate::meetings::adapters::files;
 
 /// Une voix vient du micro quand son énergie y est au moins `SOURCE_RATIO` fois celle du son du système sur les images
 /// où elle parle (et l’inverse pour le son du système) ; entre les deux, sa source reste inconnue.
@@ -74,9 +84,6 @@ pub(super) fn tracks_of(wav: &Path) -> PathBuf {
     wav.with_file_name("tracks.wav")
 }
 
-/// Piste du micro (à gauche) et du son du système (à droite) dans `tracks.wav`.
-pub const MIC: usize = 0;
-pub const SYSTEM: usize = 1;
 
 /// Les fenêtres qui commencent entre `from` et `upper` (secondes), par tranches de [`SPAN`] : `channel` absent, celles
 /// du son mono `wav` ; sinon celles d’une piste des pistes `wav`. `ask` calcule une tranche (le processus de

@@ -15,21 +15,15 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::cluster::{self, Source};
-use super::{model_error, Ask, MIC, SYSTEM};
+use super::cluster;
+use super::diarization::{Diarization, Turn};
+use super::models::model_error;
+pub use super::models::VOICES;
+use super::separation::{journal, similarities, tracks_of};
+use super::source::{Source, MIC, SYSTEM};
 use crate::kernel::error::{AppError, AppResult};
 use crate::meetings::adapters::voice_listener;
-use crate::meetings::audio_file;
-use crate::meetings::providers::{Diarization, Turn};
-use crate::ai::api::ModelSpec;
-
-pub const VOICES: ModelSpec = ModelSpec {
-    repo: "handy-computer/Nemotron-3-Diarization-gguf",
-    legacy_dir: "",
-    legacy_revision: "dfb4385f5adcd8a108821404b787dbf3835b4590",
-    files: &["Nemotron-3-Diarization-Q8_0.gguf"],
-};
-pub const VOICES_BYTES: u64 = 108_664_384;
+use crate::meetings::adapters::audio_file;
 
 const RATE: f64 = 16_000.0;
 /// Son écouté par demande : 2 minutes, loin du délai de réponse du processus, même sur un processeur lent.
@@ -43,6 +37,9 @@ const MAX_PRINT: f64 = 30.0;
 // ---------------------------------------------------------------------------------------------------------------
 // Dans le processus de séparation
 // ---------------------------------------------------------------------------------------------------------------
+
+/// Calcule une tranche : le processus de séparation (ou les modèles d’un essai).
+pub(super) type Ask = Box<dyn FnMut(&Value) -> AppResult<Value> + Send>;
 
 /// Une piste écoutée, et son flux dans le moteur.
 struct Listener {
@@ -113,7 +110,7 @@ fn read(wav: &Path, channel: Option<usize>, from: u64, to: u64) -> AppResult<Vec
         Some(channel) => audio_file::read_channel(wav, channel, from, to),
         None => audio_file::read_range(wav, from, to),
     }
-    .map_err(|error| model_error(crate::meetings::unreadable_sound(error)))
+    .map_err(|error| model_error(crate::meetings::folder::unreadable_sound(error)))
 }
 
 /// `{"wav", "channel", "ranges"}` : le son de ces plages (échantillons), bout à bout, pour l’empreinte d’une voix.
@@ -170,7 +167,7 @@ impl Voices {
     /// Écoute ce qui est écrit et pas encore entendu. Rend `false` s’il n’y a rien de neuf.
     pub fn advance(&mut self, last: bool, progress: &dyn Fn(f32)) -> AppResult<bool> {
         if self.tracks.is_empty() {
-            let tracks = super::tracks_of(&self.wav);
+            let tracks = tracks_of(&self.wav);
             let track = |wav: &Path, channel, source| Track { wav: wav.to_path_buf(), channel, source, fed: 0, turns: Vec::new() };
             self.tracks = if audio_file::track_samples(&tracks) > 0 {
                 vec![track(&tracks, Some(MIC), Source::Mic), track(&tracks, Some(SYSTEM), Source::System)]
@@ -307,8 +304,22 @@ impl Voices {
             })
             .collect();
         let prints: Vec<Vec<f32>> = self.voices.iter().map(|voice| voice.print.clone()).collect();
-        format!("{} (participants : {}). Similarité des empreintes : {}", voices.join(" ; "), self.max_voices.map_or("inconnu".into(), |max| max.to_string()), super::similarities(&prints))
+        format!("{} (participants : {}). Similarité des empreintes : {}", voices.join(" ; "), self.max_voices.map_or("inconnu".into(), |max| max.to_string()), similarities(&prints))
     }
+}
+
+/// Écoute tout ce qui reste d’une réunion et rend la séparation finale.
+pub(super) fn whole(voices: &mut Voices, what: &str, progress: &dyn Fn(f32)) -> AppResult<Diarization> {
+    let started = std::time::Instant::now();
+    voices.advance(true, progress)?;
+    let diarization = voices.diarization()?;
+    journal_voices(voices, what, started);
+    Ok(diarization)
+}
+
+pub(super) fn journal_voices(voices: &Voices, what: &str, started: std::time::Instant) {
+    let line = format!("{what} : calcul {:.1} s. {}", started.elapsed().as_secs_f64(), voices.describe());
+    journal(voices.wav().parent().unwrap_or(Path::new("")), &line);
 }
 
 fn turns_of(reply: &Value) -> Vec<(f64, f64, i64)> {
@@ -360,6 +371,7 @@ fn alone(turns: &[(f64, f64, i64)], id: i64) -> Vec<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::api::ModelSpec;
     use std::sync::{Arc, Mutex};
 
     fn recording(dir: &Path, seconds: u32, tracks: bool) -> PathBuf {

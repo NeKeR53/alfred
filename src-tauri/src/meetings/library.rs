@@ -1,6 +1,17 @@
 //! Les réunions gardées : lire, supprimer, et effacer le son des conversations finies.
 
-use super::*;
+use serde_json::{json, Value};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::meetings::api::MeetingScreen;
+
+use super::activity::activity;
+use super::adapters::{store, files};
+use super::folder::dir;
+use super::live::CHANGED;
+use super::status::changed;
+use super::stored::{db, meeting_of, valid_id};
+use super::{kept_followup, live};
 
 /// Le son d’une conversation finie reste ce temps ; son texte, toujours.
 pub(crate) const SOUND_KEPT_DAYS: i64 = 7;
@@ -37,7 +48,7 @@ pub(super) fn get(state: &AppState, id: &str) -> AppResult<Value> {
     meeting["segments"] = json!(store::segments(&db, id)?);
     meeting["speakers"] = json!(store::speakers(&db, id)?);
     meeting["progress"] = json!(activity().busy.get(id).copied());
-    followup::show(&db, id, &mut meeting)?;
+    kept_followup::show(&db, id, &mut meeting)?;
     Ok(meeting)
 }
 
@@ -66,9 +77,9 @@ pub(super) fn delete(state: &AppState, id: &str) -> AppResult<Value> {
         activity().cancelled.insert(id.to_string());
         return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
     }
-    let memory = followup::load(&*db(state)?, id).ok().flatten().and_then(|followup| followup.memory);
+    let memory = kept_followup::load(&*db(state)?, id).ok().flatten().and_then(|followup| followup.memory);
     store::delete(&*db(state)?, id)?;
-    followup::forget(state, memory);
+    kept_followup::forget(state, memory);
     state.port::<dyn MeetingScreen>().forget_meeting(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);

@@ -1,6 +1,20 @@
 //! La boucle d’enregistrement : le son mélangé et les deux pistes s’écrivent au fil de l’eau et se découpent.
 
-use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use serde_json::json;
+use tokio::sync::mpsc;
+use crate::kernel::contracts::user::{Activity as Signs, MeetingSign};
+use crate::kernel::state::AppState;
+
+use super::adapters::store;
+use super::folder::{dir, audio_path, SAMPLE_RATE};
+use super::items::Item;
+use super::live::LEVEL;
+use super::status::add_notice;
+use super::stored::db;
+use super::adapters::audio_file;
+use super::{alfred, capture, cutter, diarize, echo, live};
 
 /// Sans aucun échantillon du micro depuis ce délai, il est perdu (casque débranché, micro par défaut changé).
 pub(super) const MIC_LOST: Duration = Duration::from_secs(3);

@@ -9,7 +9,11 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::{alfred, db, speaker_clip, adapters::{files, store}, valid_id, voice_clip_path, SAMPLE_RATE};
+use super::adapters::{files, store};
+use super::alfred;
+use super::clips::{speaker_clip, voice_clip_path};
+use super::folder::SAMPLE_RATE;
+use super::stored::{db, valid_id};
 use crate::voice::api::Speech;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;

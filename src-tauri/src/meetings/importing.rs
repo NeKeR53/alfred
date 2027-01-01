@@ -1,6 +1,25 @@
 //! Importer un fichier audio ou vidéo.
 
-use super::*;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+
+use super::activity::activity;
+use super::adapters::{store, files};
+use super::chunker::Chunker;
+use super::folder::{dir, audio_path, SAMPLE_RATE};
+use super::live::LEVEL;
+use super::preferences::{settings, transcription_model_id, local_transcriber};
+use super::separating::finish;
+use super::status::{changed, set_status};
+use super::stored::{db, meeting_of, new_id, default_title};
+use super::transcribing::transcribe_chunks;
+use super::adapters::audio_file;
+use super::{followup, kept_followup, live, providers};
 
 /// Importe un fichier audio ou vidéo : copie décodée en WAV, transcription pendant le décodage, puis voix.
 pub(super) async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> AppResult<Value> {
@@ -18,7 +37,7 @@ pub(super) async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<S
     let model = transcription_model_id(state);
     store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &model })?;
     if titled {
-        followup::set_titled(&*db(state)?, &id)?;
+        kept_followup::set_titled(&*db(state)?, &id)?;
     }
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();

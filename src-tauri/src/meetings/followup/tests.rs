@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::*;
+use crate::meetings::kept_followup::set_titled;
 
 /// Une fausse interface : garde chaque demande, et y répond par `answer`.
 struct Shell {
@@ -84,7 +85,7 @@ fn trip() -> Value {
 async fn analysed(state: &Arc<AppState>) -> Value {
     mark_pending(state, ID);
     run(state.clone(), ID.into()).await;
-    super::super::get(state, ID).unwrap()
+    super::super::library::get(state, ID).unwrap()
 }
 
 fn memory_notes(state: &AppState) -> Vec<String> {
@@ -119,7 +120,7 @@ async fn the_end_of_a_meeting_gives_a_title_a_summary_proposals_and_a_memory() {
     // Redemandée : la mémoire se met à jour, sans doublon. Réunion effacée : l’entrée part avec elle.
     analysed(&state).await;
     assert_eq!(memory_notes(&state).len(), 1);
-    super::super::delete(&state, ID).unwrap();
+    super::super::library::delete(&state, ID).unwrap();
     assert!(memory_notes(&state).is_empty());
 }
 
@@ -192,7 +193,7 @@ async fn an_interrupted_analysis_resumes_once() {
     cut(TRIES);
     run(state.clone(), ID.into()).await;
     assert_eq!(shell.asked().len(), 1);
-    assert_eq!(super::super::get(&state, ID).unwrap()["followup"], "failed");
+    assert_eq!(super::super::library::get(&state, ID).unwrap()["followup"], "failed");
 }
 
 /// Une heure de parole : deux parties et une fusion, cinq propositions au plus.
@@ -243,7 +244,7 @@ async fn three_checked_actions_reach_alfred_in_one_message() {
     let second = crate::meetings::suite::accept(&state, ID.into(), checked).await.unwrap();
     assert_eq!((first["launched"].as_u64(), second["launched"].as_u64()), (Some(3), Some(0)));
     let done = || {
-        let proposals: Vec<Proposal> = serde_json::from_value(super::super::get(&state, ID).unwrap()["proposals"].clone()).unwrap();
+        let proposals: Vec<Proposal> = serde_json::from_value(super::super::library::get(&state, ID).unwrap()["proposals"].clone()).unwrap();
         proposals.iter().map(|p| p.state).collect::<Vec<_>>() == [Step::Done, Step::Done, Step::Done, Step::Dismissed]
     };
     for _ in 0..500 {
@@ -274,7 +275,7 @@ async fn the_card_waits_comes_back_and_closes_for_good() {
     assert_eq!(waiting(&state), [ID]);
     crate::meetings::suite::accept(&state, ID.into(), Vec::new()).await.unwrap();
     assert!(card(&state, ID).is_none() && waiting(&state).is_empty());
-    let got = super::super::get(&state, ID).unwrap();
+    let got = super::super::library::get(&state, ID).unwrap();
     let proposals: Vec<Proposal> = serde_json::from_value(got["proposals"].clone()).unwrap();
     assert!(proposals.iter().all(|p| p.state == Step::Dismissed));
 }

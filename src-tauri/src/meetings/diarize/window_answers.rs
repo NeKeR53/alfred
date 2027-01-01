@@ -1,6 +1,17 @@
 //! Ce qu’une demande au processus calcule : les fenêtres de la séparation d’avant et leurs voix, ou une empreinte.
 
-use super::*;
+use std::path::PathBuf;
+
+use serde_json::{json, Value};
+
+use super::frames::{FRAME_SAMPLES, MIN_EXCLUSIVE, STEP, WINDOW_SAMPLES};
+use super::listen;
+use super::models::model_error;
+use super::replies::ranges;
+use crate::kernel::error::{AppError, AppResult};
+use crate::meetings::adapters::voice_models::{Models, Voiced};
+use crate::meetings::adapters::audio_file;
+use crate::meetings::folder::unreadable_sound;
 
 impl Voiced {
     pub(super) fn answer(&self, args: &Value) -> AppResult<Value> {
@@ -37,10 +48,10 @@ impl Models {
                 let first = (s * 16_000.0) as u64;
                 let last = first + WINDOW_SAMPLES as u64;
                 let mut samples = match channel {
-                    Some(channel) => super::audio_file::read_channel(&wav, channel, first, last),
-                    None => super::audio_file::read_range(&wav, first, last),
+                    Some(channel) => audio_file::read_channel(&wav, channel, first, last),
+                    None => audio_file::read_range(&wav, first, last),
                 }
-                .map_err(|error| model_error(crate::meetings::unreadable_sound(error)))?;
+                .map_err(|error| model_error(unreadable_sound(error)))?;
                 samples.resize(WINDOW_SAMPLES, 0.0);
                 Ok(samples)
             })
@@ -75,44 +86,4 @@ impl Models {
         }
         Ok(json!({ "windows": out }))
     }
-}
-
-/// Plages `[début, fin)` des images actives.
-pub(super) fn ranges(active: &[bool]) -> Vec<[usize; 2]> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < active.len() {
-        if active[i] {
-            let start = i;
-            while i < active.len() && active[i] {
-                i += 1;
-            }
-            out.push([start, i]);
-        } else {
-            i += 1;
-        }
-    }
-    out
-}
-
-pub(super) fn locals_of(reply: &Value) -> Vec<LocalSpeaker> {
-    let mut out = Vec::new();
-    for window in reply["windows"].as_array().into_iter().flatten() {
-        let frames = window["frames"].as_u64().unwrap_or(0) as usize;
-        for local in window["locals"].as_array().into_iter().flatten() {
-            let mut active = vec![false; frames];
-            for range in local["ranges"].as_array().into_iter().flatten() {
-                let (a, b) = (range[0].as_u64().unwrap_or(0) as usize, range[1].as_u64().unwrap_or(0) as usize);
-                active[a.min(frames)..b.min(frames)].iter_mut().for_each(|v| *v = true);
-            }
-            out.push(LocalSpeaker {
-                window_start: window["start"].as_f64().unwrap_or(0.0),
-                active,
-                exclusive: local["exclusive"].as_f64().unwrap_or(0.0) as f32,
-                embedding: local["embedding"].as_array().map(|e| e.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect()),
-                source: Source::Unknown,
-            });
-        }
-    }
-    out
 }

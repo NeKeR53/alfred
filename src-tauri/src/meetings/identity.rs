@@ -19,7 +19,7 @@
 
 use crate::kernel::Base;
 
-use super::providers::{Diarization, Turn};
+use super::diarize::{Diarization, Turn};
 use super::adapters::identity_store::{self, absorb, rows, Row};
 use super::scrub;
 use super::adapters::store::{self, Span};

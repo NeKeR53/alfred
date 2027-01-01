@@ -20,423 +20,59 @@ pub mod cluster;
 pub mod fbank;
 pub mod listen;
 
+mod diarization;
+mod fetching;
 mod following;
-use self::following::*;
-pub use self::following::Live;
+mod frames;
+mod local;
+mod models;
+mod process;
+mod replies;
 mod separation;
-use self::separation::*;
-#[cfg(test)]
-pub use self::separation::assemble;
-pub use self::separation::{assign_sources, join_tracks, journal, separate, similarities, system_speaks, track_levels, Tracks, MIC, SYSTEM};
+mod source;
 mod window_answers;
-use self::window_answers::*;
+mod worker;
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-
-use serde_json::{json, Value};
-
-use crate::meetings::adapters::files;
-use crate::meetings::audio_file;
-use crate::meetings::adapters::voice_models::{self, Models, VoiceProcess, Voiced};
-use crate::kernel::error::{AppError, AppResult};
-use crate::meetings::providers::{Diarization, Diarizer};
-use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
-use crate::kernel::state::AppState;
-use crate::voice::api::BoxFuture;
-
-use cluster::{Local as LocalSpeaker, Source};
-
-pub const SEGMENTATION: ModelSpec = ModelSpec {
-    repo: "onnx-community/pyannote-segmentation-3.0",
-    legacy_dir: "",
-    legacy_revision: "733a93b6473d019a773298e08cefa686894b1854",
-    files: &["onnx/model.onnx"],
-};
-pub const EMBEDDING: ModelSpec = ModelSpec {
-    repo: "hbredin/wespeaker-voxceleb-resnet34-LM",
-    legacy_dir: "",
-    legacy_revision: "0ae88dcaf48cacdf741275d6d1a8101f45eee220",
-    files: &["speaker-embedding.onnx"],
-};
-const EMBEDDING_BYTES: u64 = 26_530_309;
-const DOWNLOAD_BYTES: u64 = listen::VOICES_BYTES + EMBEDDING_BYTES;
-pub const MODEL: &str = "Nemotron-3-Diarization et WeSpeaker ResNet34";
-pub const MODEL_SIZE_MB: u64 = DOWNLOAD_BYTES / (1024 * 1024);
-pub const EVENT: &str = "meetings:diarization-model";
-
-pub const WORKER_FLAG: &str = "--diarize-worker";
-const WINDOW: f64 = 10.0;
-pub(in crate::meetings) const WINDOW_SAMPLES: usize = 160_000;
-/// Pas des fenêtres : 2 s, pour des changements de locuteur précis à la seconde près (pyannote en prend 1 s ; 5 s
-/// collait les tours sur une grille de 5 s).
-const STEP: f64 = 2.0;
-/// Son traité par demande au processus.
-const SPAN: f64 = 120.0;
-/// Parole seule nécessaire pour une empreinte.
-const MIN_EXCLUSIVE: f32 = 1.0;
-pub const FRAME_SAMPLES: usize = 270;
-
-pub(in crate::meetings) fn model_error(error: impl std::fmt::Display) -> AppError {
-    AppError::new(format!("Séparation des voix : {error}"))
-}
-
-fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
-    voice_models::load(segmentation, embedding).map_err(model_error)
-}
-
-fn load_voices(voices: &Path, embedding: &Path) -> AppResult<Voiced> {
-    let print = voice_models::load_print(embedding).map_err(model_error)?;
-    Ok(Voiced { listeners: listen::Listeners::load(voices)?, print })
-}
-
-pub fn missing_model() -> AppError {
-    AppError::new(format!(
-        "La séparation des voix n’est pas installée : téléchargez son modèle ({MODEL_SIZE_MB} Mo) depuis la page Réunions."
-    ))
-}
-
-/// Qui sépare les voix.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Engine {
-    /// Nemotron-3-Diarization ([`listen`]).
-    Voices,
-    /// La méthode d’avant : des fenêtres de 10 s, puis un regroupement.
-    Windows,
-}
-
-impl Engine {
-    fn spec(self) -> &'static ModelSpec {
-        match self {
-            Engine::Voices => &listen::VOICES,
-            Engine::Windows => &SEGMENTATION,
-        }
-    }
-
-    fn flag(self) -> &'static str {
-        match self {
-            Engine::Voices => "voices",
-            Engine::Windows => "windows",
-        }
-    }
-}
-
-/// Les modèles d’un moteur : ses voix, et l’empreinte. L’empreinte est la même pour les deux : une personne connue
-/// reste reconnue.
-fn installed_pair(data_dir: &Path, engine: Engine) -> Option<(Installed, Installed)> {
-    Some((engine.spec().installed(data_dir)?, EMBEDDING.installed(data_dir)?))
-}
-
-/// Le moteur qui sert : Nemotron, sauf s’il manque ou n’a pas pu se charger et que celui d’avant est là.
-fn engine(installed: &dyn Fn(&ModelSpec) -> Option<Installed>, voices_damaged: bool) -> Option<Engine> {
-    installed(&EMBEDDING)?;
-    let has = |engine: Engine| installed(engine.spec()).is_some();
-    [(Engine::Voices, !voices_damaged), (Engine::Windows, true), (Engine::Voices, true)].into_iter().find(|&(engine, usable)| usable && has(engine)).map(|(engine, _)| engine)
-}
-
-fn engine_of(state: &AppState) -> Option<Engine> {
-    let damaged = lock().damaged.as_ref().is_some_and(|(engine, _)| *engine == Engine::Voices);
-    engine(&|spec| spec.installed(&state.data_dir), damaged)
-}
-
-/// Le processus de diarisation, jusqu’à la fin de son entrée.
-pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [engine, voices, embedding] = &args[..] else { return 2 };
-    if engine == Engine::Voices.flag() {
-        return voice_models::serve(
-            || Ok((load_voices(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
-            |models, args| models.answer(args),
-        );
-    }
-    voice_models::serve(
-        || Ok((load(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
-        |models, args| models.answer(args),
-    )
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Dans Alfred : modèle, processus, diarisation
-// ---------------------------------------------------------------------------------------------------------------
-
-#[derive(Default)]
-struct ModelState {
-    loaded: Option<(Engine, Arc<VoiceProcess>)>,
-    downloading: Option<(u64, u64)>,
-    /// Le téléchargement est celui de [`ensure_after_startup`] : la séparation d’avant sert toujours, rien à montrer.
-    quiet: bool,
-    error: Option<String>,
-    damaged: Option<(Engine, String)>,
-}
-
-fn lock() -> std::sync::MutexGuard<'static, ModelState> {
-    static STATE: OnceLock<Mutex<ModelState>> = OnceLock::new();
-    STATE.get_or_init(Mutex::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn worker(state: &AppState, engine: Engine) -> AppResult<Arc<VoiceProcess>> {
-    static START: Mutex<()> = Mutex::new(());
-    let _start = START.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, worker)) = lock().loaded.clone().filter(|(loaded, _)| *loaded == engine) {
-        return Ok(worker);
-    }
-    let (voices, embedding) = installed_pair(&state.data_dir, engine).ok_or_else(missing_model)?;
-    let exe = std::env::current_exe().map_err(model_error)?;
-    let voices_dir = voices.dir.to_string_lossy().to_string();
-    match VoiceProcess::start(&exe, &[WORKER_FLAG, engine.flag(), &voices_dir], &embedding.dir) {
-        Ok(worker) => {
-            let worker = Arc::new(worker);
-            let mut current = lock();
-            current.damaged = current.damaged.take().filter(|(damaged, _)| *damaged != engine);
-            current.loaded = Some((engine, worker.clone()));
-            Ok(worker)
-        }
-        Err(error) => {
-            let (spec, installed) = if engine == Engine::Voices { (&listen::VOICES, &voices) } else { (&EMBEDDING, &embedding) };
-            let error = model_error(unsupported(spec, installed, &error.message));
-            lock().damaged = Some((engine, error.message.clone()));
-            crate::meetings::live::emit(state, EVENT, Value::Null);
-            Err(error)
-        }
-    }
-}
-
-/// Une demande au processus ; tombé, il est relancé une fois.
-fn call(state: &AppState, engine: Engine, args: &Value) -> AppResult<Value> {
-    let mut last = None;
-    for _ in 0..2 {
-        let worker = worker(state, engine)?;
-        match worker.call(args) {
-            Ok(reply) => return Ok(reply),
-            Err(error) => {
-                let mut current = lock();
-                if current.loaded.as_ref().is_some_and(|(_, loaded)| Arc::ptr_eq(loaded, &worker)) {
-                    current.loaded = None;
-                }
-                last = Some(error);
-            }
-        }
-    }
-    Err(model_error(last.map(|error| error.message).unwrap_or_else(|| "calcul impossible".into())))
-}
-
-/// L’empreinte d’une voix, prise sur ces plages (échantillons) d’une piste : pour garder la voix de quelqu’un après la
-/// réunion, quand les empreintes sont effacées.
-pub fn print(state: &AppState, wav: &Path, track: Option<usize>, ranges: &[[u64; 2]]) -> AppResult<Vec<f32>> {
-    let engine = engine_of(state).ok_or_else(missing_model)?;
-    let wav = if track.is_some() { tracks_of(wav) } else { wav.to_path_buf() };
-    let reply = call(state, engine, &json!({ "wav": wav, "channel": track, "ranges": ranges }))?;
-    let print: Vec<f32> = reply["embedding"].as_array().into_iter().flatten().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect();
-    if print.is_empty() {
-        return Err(model_error("aucune empreinte"));
-    }
-    Ok(print)
-}
-
-/// Arrête le processus (fin d’une diarisation) : il rend sa mémoire.
-pub fn release() {
-    lock().loaded = None;
-}
-
-pub fn model_status(state: &AppState) -> Value {
-    let installed = engine_of(state).and_then(|engine| installed_pair(&state.data_dir, engine));
-    let current = lock();
-    let downloading = current.downloading.filter(|_| !current.quiet);
-    let status = if downloading.is_some() {
-        "downloading"
-    } else if current.damaged.is_some() {
-        "damaged"
-    } else if installed.is_some() {
-        "ready"
-    } else {
-        "missing"
-    };
-    json!({
-        "model": MODEL,
-        "sizeMb": MODEL_SIZE_MB,
-        "status": status,
-        "received": downloading.map(|(received, _)| received),
-        "total": downloading.map(|(_, total)| total),
-        "error": current.error,
-        "damaged": current.damaged.as_ref().map(|(_, message)| message),
-        "revision": installed.map(|(voices, _)| short_revision(&voices.revision)),
-    })
-}
-
-pub fn installed(state: &AppState) -> bool {
-    engine_of(state).is_some()
-}
-
-/// Attente au démarrage d’Alfred avant le téléchargement de fond : le démarrage passe d’abord, puis l’aiguilleur.
-const STARTUP_DELAY: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Un poste qui sépare déjà les voix avec les modèles d’avant reçoit Nemotron en arrière-plan, une fois par lancement
-/// d’Alfred. Ce qui est installé sert en attendant. Une panne va au journal : le prochain lancement réessaie.
-pub fn ensure_after_startup(state: &Arc<AppState>) {
-    if cfg!(test) {
-        return;
-    }
-    let state = Arc::downgrade(state);
-    let _ = std::thread::Builder::new().name("voices-download".into()).spawn(move || {
-        std::thread::sleep(STARTUP_DELAY);
-        let Some(state) = state.upgrade() else { return };
-        if installed_pair(&state.data_dir, Engine::Windows).is_some() && listen::VOICES.installed(&state.data_dir).is_none() {
-            log::info!("Séparation des voix : nouveau modèle, téléchargement en arrière-plan ({} Mo)", listen::VOICES_BYTES / (1024 * 1024));
-            fetch(state, true);
-        }
-    });
-}
-
-/// Télécharge les deux modèles, en vérifiant chaque fichier.
-pub fn download(state: Arc<AppState>) {
-    fetch(state, false);
-}
-
-fn fetch(state: Arc<AppState>, quiet: bool) {
-    {
-        let mut current = lock();
-        if current.downloading.is_some() {
-            // Demandé pendant le téléchargement de fond : il se montre.
-            current.quiet &= quiet;
-            return;
-        }
-        current.downloading = Some((0, DOWNLOAD_BYTES));
-        current.quiet = quiet;
-        current.error = None;
-    }
-    crate::kernel::blocking::spawn(async move {
-        let mut result = Ok(String::new());
-        for (spec, offset, bytes) in [(&listen::VOICES, 0, listen::VOICES_BYTES), (&EMBEDDING, listen::VOICES_BYTES, EMBEDDING_BYTES)] {
-            // En arrière-plan, l’empreinte est déjà là : elle ne change pas toute seule.
-            if quiet && spec.installed(&state.data_dir).is_some() {
-                continue;
-            }
-            let notifier = state.clone();
-            let notified = std::sync::atomic::AtomicU64::new(0);
-            let models = state.port::<dyn LocalModels>();
-            result = models.fetch(spec, &state, bytes, &model_error, Box::new(move |received, _| {
-                lock().downloading = Some((offset + received, DOWNLOAD_BYTES));
-                if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 2 * 1024 * 1024 {
-                    notified.store(received, std::sync::atomic::Ordering::Relaxed);
-                    crate::meetings::live::emit(&notifier, EVENT, Value::Null);
-                }
-            }))
-            .await;
-            if result.is_err() {
-                break;
-            }
-        }
-        {
-            let mut current = lock();
-            current.downloading = None;
-            let error = result.err().map(|error| error.message);
-            if let Some(error) = &error {
-                log::warn!("{error}");
-            } else {
-                current.damaged = None;
-            }
-            current.error = error.filter(|_| !current.quiet);
-        }
-        crate::meetings::live::emit(&state, EVENT, Value::Null);
-    });
-}
-
-/// La diarisation sur cet ordinateur.
-pub struct Local {
-    state: Arc<AppState>,
-}
-
-impl Local {
-    pub fn new(state: Arc<AppState>) -> Self {
-        Self { state }
-    }
-}
-
-impl Diarizer for Local {
-    fn diarize<'a>(&'a self, wav: &'a Path, participants: Option<usize>, progress: &'a (dyn Fn(f32) + Send + Sync)) -> BoxFuture<'a, AppResult<Diarization>> {
-        Box::pin(async move {
-            let started = std::time::Instant::now();
-            if engine_of(&self.state).ok_or_else(missing_model)? == Engine::Voices {
-                let mut voices = listen_with(self.state.clone(), wav.to_path_buf());
-                voices.max_voices = participants;
-                let result = crate::kernel::blocking::run(|| whole(&mut voices, "Séparation complète", progress));
-                // Le modèle ne se charge pas : la séparation d’avant prend le relais si elle est là.
-                if result.is_ok() || engine_of(&self.state) == Some(Engine::Voices) {
-                    return result;
-                }
-            }
-            let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
-            let upper = (duration - WINDOW).max(0.0) + STEP;
-            let state = self.state.clone();
-            let mut ask = |args: &Value| crate::kernel::blocking::run(|| call(&state, Engine::Windows, args));
-            let stereo = super::audio_file::track_samples(&tracks_of(wav)) > 0;
-            let (mut locals, tracks) = all_windows(&mut ask, wav, stereo, upper, duration, progress)?;
-            let (wav, dir) = (wav.to_path_buf(), wav.parent().map(Path::to_path_buf).unwrap_or_default());
-            Ok(crate::kernel::blocking::run(move || {
-                let energies = super::audio_file::read_energies(&tracks_of(&wav), 0, FRAME_SAMPLES).unwrap_or_default();
-                if !tracks.per_track {
-                    assign_sources(&mut locals, &energies);
-                }
-                let separation = separate(locals, duration, participants);
-                let levels = track_levels(&energies);
-                journal_separation(&dir, &format!("Séparation complète ({})", wav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), &separation, participants, started.elapsed(), &levels, &tracks);
-                separation.diarization
-            }))
-        })
-    }
-}
-
-fn listen_with(state: Arc<AppState>, wav: PathBuf) -> listen::Voices {
-    listen::Voices::new(Box::new(move |args: &Value| call(&state, Engine::Voices, args)), wav)
-}
-
-/// Écoute tout ce qui reste d’une réunion et rend la séparation finale.
-fn whole(voices: &mut listen::Voices, what: &str, progress: &dyn Fn(f32)) -> AppResult<Diarization> {
-    let started = std::time::Instant::now();
-    voices.advance(true, progress)?;
-    let diarization = voices.diarization()?;
-    journal_voices(voices, what, started);
-    Ok(diarization)
-}
-
-fn journal_voices(voices: &listen::Voices, what: &str, started: std::time::Instant) {
-    let line = format!("{what} : calcul {:.1} s. {}", started.elapsed().as_secs_f64(), voices.describe());
-    journal(voices.wav().parent().unwrap_or(Path::new("")), &line);
-}
-
-pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Option<AppResult<Value>> {
-    match command {
-        "meetings.diarization.model" => Some(Ok(model_status(state))),
-        "meetings.diarization.download" => Some({
-            download(state.clone());
-            Ok(model_status(state))
-        }),
-        _ => None,
-    }
-}
-
-/// Pour les essais sur de vrais enregistrements : la diarisation complète de chaque son dans ce processus (ONNX
-/// Runtime n’y charge les modèles qu’une fois), avec les modèles du cache de Hugging Face. Rend aussi le temps de calcul.
+pub use diarization::{Diarization, Diarizer, Turn};
+pub use fetching::{download, ensure_after_startup, handle, model_status};
+pub use process::{installed, print, release};
+pub use following::Live;
+pub(super) use frames::WINDOW_SAMPLES;
+pub use frames::FRAME_SAMPLES;
+pub use local::Local;
 #[cfg(test)]
-pub(crate) fn diarize_with_hub_models(wavs: &[PathBuf]) -> Vec<(Diarization, std::time::Duration)> {
-    let cache = crate::ai::api::hub_cache();
-    let segmentation = SEGMENTATION.installed_in(Path::new("/nonexistent"), &cache).expect("segmentation dans le cache");
-    let embedding = EMBEDDING.installed_in(Path::new("/nonexistent"), &cache).expect("empreinte dans le cache");
-    let models = load(&segmentation.dir, &embedding.dir).unwrap();
-    wavs.iter()
-        .map(|wav| {
-            let started = std::time::Instant::now();
-            let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
-            let mut locals = Vec::new();
-            let mut from = 0.0;
-            while from < (duration - WINDOW).max(0.0) + STEP {
-                locals.extend(locals_of(&models.answer(&json!({ "wav": wav, "from": from, "to": from + SPAN })).unwrap()));
-                from += SPAN;
-            }
-            let diarization = assemble(locals, duration, None);
-            (diarization, started.elapsed())
-        })
-        .collect()
-}
+pub(crate) use local::diarize_with_hub_models;
+pub use models::{EMBEDDING, SEGMENTATION, WORKER_FLAG};
+pub use separation::{journal, track_levels};
+pub use source::{MIC, SYSTEM};
+pub use worker::worker_main;
+
+#[cfg(test)]
+use crate::ai::api::ModelSpec;
+#[cfg(test)]
+use crate::kernel::error::AppResult;
+#[cfg(test)]
+use crate::meetings::adapters::voice_models::{Models, Voiced};
+#[cfg(test)]
+use cluster::Local as LocalSpeaker;
+#[cfg(test)]
+use process::engine;
+#[cfg(test)]
+use frames::{SPAN, STEP, WINDOW};
+#[cfg(test)]
+use models::Engine;
+#[cfg(test)]
+use replies::{locals_of, ranges};
+#[cfg(test)]
+use separation::{all_windows, assemble, assign_sources, classify_sources, separate, tracks_of, SOURCES};
+#[cfg(test)]
+use serde_json::{json, Value};
+#[cfg(test)]
+use source::Source;
+#[cfg(test)]
+use std::path::{Path, PathBuf};
+#[cfg(test)]
+use worker::{load, load_voices};
 
 #[cfg(test)]
 mod tests {
@@ -605,7 +241,7 @@ mod tests {
         let (a, b) = (halves("ALFRED_PRINT_A"), halves("ALFRED_PRINT_B"));
         let (same, other) = ([cluster::cosine(&a[0], &a[1]), cluster::cosine(&b[0], &b[1])], cluster::cosine(&a[0], &b[1]));
         eprintln!("même voix : {same:.2?} ; l’autre : {other:.2}");
-        assert!(same.iter().all(|same| *same >= super::super::VOICE_MATCH) && other < super::super::EXPECTED_VOICE_MATCH);
+        assert!(same.iter().all(|same| *same >= crate::meetings::api::VOICE_MATCH) && other < crate::meetings::known_voices::EXPECTED_VOICE_MATCH);
     }
 
     /// Bout à bout sur les vrais modèles, s’ils sont dans le cache de Hugging Face, et un son de test :

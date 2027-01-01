@@ -7,15 +7,15 @@ use super::*;
 
 const ID: &str = "20261223-100000-aaaaaa";
 
-fn turn(start: f64, end: f64, speaker: usize) -> providers::Turn {
-    providers::Turn { start, end, speaker }
+fn turn(start: f64, end: f64, speaker: usize) -> diarize::Turn {
+    diarize::Turn { start, end, speaker }
 }
 
 fn axis(at: usize) -> Vec<f32> {
     (0..4).map(|i| if i == at { 1.0 } else { 0.0 }).collect()
 }
 
-fn found(turns: Vec<providers::Turn>, voices: &[usize]) -> Diarization {
+fn found(turns: Vec<diarize::Turn>, voices: &[usize]) -> Diarization {
     Diarization { turns, embeddings: voices.iter().map(|at| axis(*at)).collect(), ..Default::default() }
 }
 
@@ -292,7 +292,7 @@ async fn forgetting_someone_erases_their_prints_everywhere_and_keeps_the_names()
     }
     let kept = {
         let db = db(&state).unwrap();
-        let voice = crate::meetings::remember_voice(&state, &db, ID, 0, "Paul", axis(0)).unwrap();
+        let voice = crate::meetings::known_voices::remember_voice(&state, &db, ID, 0, "Paul", axis(0)).unwrap();
         store::set_speaker(&db, ID, 0, Some("Paul"), Some(&voice)).unwrap();
         // Dans l’autre réunion, il n’est nommé qu’à la main.
         store::set_speaker(&db, other, 0, Some("paul"), None).unwrap();

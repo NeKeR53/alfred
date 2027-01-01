@@ -1,7 +1,10 @@
 //! Des locuteurs vus fenêtre par fenêtre aux locuteurs de la réunion : regroupement hiérarchique des empreintes de
 //! voix (liaison moyenne, distance cosinus), puis vote image par image et tours de parole.
 
-use crate::meetings::providers::{Diarization, Turn};
+use super::diarization::{Diarization, Turn};
+#[cfg(test)]
+use super::diarization::speaker_of;
+pub use super::source::Source;
 pub use crate::meetings::api::cosine;
 
 /// Un locuteur repéré par la segmentation dans une fenêtre de 10 s.
@@ -16,46 +19,6 @@ pub struct Local {
     pub embedding: Option<Vec<f32>>,
     /// D’où vient la voix : micro, son du système, ou inconnu (import, pas de son du système, les deux pistes).
     pub source: Source,
-}
-
-/// D’où vient une voix, d’après les deux pistes de l’enregistrement (`tracks.wav` : micro à gauche, son du système à
-/// droite). Une voix du micro et une voix du son du système ne sont jamais la même personne : elles ne se regroupent
-/// jamais. Une voix d’origine inconnue reste libre.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Source {
-    #[default]
-    Unknown,
-    Mic,
-    System,
-}
-
-impl Source {
-    /// La source d’une piste de `tracks.wav`.
-    pub fn of_track(track: usize) -> Source {
-        if track == super::MIC { Source::Mic } else { Source::System }
-    }
-
-    /// Micro d’un côté, son du système de l’autre.
-    pub fn conflicts(self, other: Source) -> bool {
-        matches!((self, other), (Source::Mic, Source::System) | (Source::System, Source::Mic))
-    }
-
-    /// La source d’un groupe qui réunit les deux : la connue l’emporte sur l’inconnue.
-    pub fn join(self, other: Source) -> Source {
-        if self == Source::Unknown {
-            other
-        } else {
-            self
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Source::Unknown => "inconnue",
-            Source::Mic => "micro",
-            Source::System => "son du système",
-        }
-    }
 }
 
 /// Pas des images de pyannote segmentation-3.0 (270 échantillons à 16 kHz).
@@ -527,29 +490,6 @@ pub fn turns(locals: &[(Local, Option<usize>)], speakers: usize, duration: f64) 
         }
     }
     merged
-}
-
-/// Le locuteur d’un passage : celui qui y parle le plus longtemps ; à défaut, le tour le plus proche à moins de 2 s.
-pub fn speaker_of(turns: &[Turn], start: f64, end: f64) -> Option<usize> {
-    let mut overlap: Vec<(usize, f64)> = Vec::new();
-    for turn in turns {
-        let shared = turn.end.min(end) - turn.start.max(start);
-        if shared > 0.0 {
-            match overlap.iter_mut().find(|(s, _)| *s == turn.speaker) {
-                Some((_, total)) => *total += shared,
-                None => overlap.push((turn.speaker, shared)),
-            }
-        }
-    }
-    if let Some((speaker, _)) = overlap.iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
-        return Some(*speaker);
-    }
-    turns
-        .iter()
-        .map(|turn| (turn.speaker, (turn.start - end).max(start - turn.end)))
-        .filter(|(_, gap)| *gap < 2.0)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(speaker, _)| speaker)
 }
 
 /// Parole d’un autre locuteur qui justifie de couper un passage, en secondes.
