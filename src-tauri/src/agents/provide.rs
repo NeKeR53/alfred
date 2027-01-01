@@ -46,7 +46,7 @@ impl Roster for Fiches {
         Ok(crate::agents::agent_roster::automation_problem(space, id))
     }
     fn successor(&self, state: &AppState, id: &str) -> String {
-        crate::agents::agent_roster::trash::successor(state, id)
+        crate::agents::agent_roster::successor(state, id)
     }
     fn applied_autonomy(&self, state: &AppState, conversation: &Value) -> Option<String> {
         crate::agents::agent_roster::applied_autonomy(state, conversation)

@@ -1,12 +1,23 @@
 //! Les outils des agents sur les agents : les lister, leur confier une mission.
 
-use super::*;
+use super::successor::successor;
+use super::trash;
+use super::look;
+use super::widen;
+use super::notebook::{notebook_read, notebook_write};
+use super::proposals::propose;
+use super::lateral::send_lateral;
+use crate::agents::PROVIDERS;
+use serde_json::{json, Value};
 
-/// Les outils des agents forment un groupe : une seule ligne dans l’aide courte de la CLI (`alfred help`).
-pub(super) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({ "name": name, "description": description, "group": "agents",
-            "inputSchema": { "type": "object", "properties": properties, "required": required } })
-}
+use super::card::{is_creator, all, find, usable, trimmed};
+use super::bindings::agent_of;
+use super::icon::icon_names;
+use super::covers::{covers, excerpt};
+use super::tool_spec::tool;
+use crate::agents::api::{ALFRED, BUILDER};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Outils des agents : les mêmes pour tous, délégué et passage d’automatisation compris (AP-101).
 pub fn tools() -> Vec<Value> {
@@ -167,7 +178,7 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
     let Some(target) = opt_arg::<String>(args, "agent")?.filter(|agent| !agent.trim().is_empty()) else {
         return Err(AppError::new(WORKER_IS_NATIVE));
     };
-    let target = trash::successor(state, &target);
+    let target = successor(state, &target);
     if target == from {
         return Err(AppError::new("Un agent ne s’écrit pas à lui-même."));
     }
@@ -211,7 +222,7 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
     Some(match name {
         "agents" => list_for_agent(state),
         "propose_agent" => propose(state, conversation, args),
-        "attach_module" => crate::agents::agent_modules::attach(state, conversation, args),
+        "attach_module" => super::attach::attach(state, conversation, args),
         "widen_agent" => widen::widen(state, conversation, args),
         "notebook_read" => notebook_read(state, conversation, args),
         "notebook_write" => notebook_write(state, conversation, args),

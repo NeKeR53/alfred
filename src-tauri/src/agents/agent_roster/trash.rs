@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{
-    agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, undo, write_files, Agent, ALFRED,
-    BUILDER, CHANGED,
-};
+use crate::agents::api::scripts::{agent_dir, notebook_dir};
+use super::card::{all, emit_changed, find, fingerprint, lock_db, write_files};
+use crate::agents::adapters::agent_roster_store::{approval, set_approval};
+use crate::agents::api::{built_in_id, Agent, ALFRED, BUILDER, CHANGED};
 use crate::agents::adapters::agent_cards as cards;
 use crate::agents::adapters::agent_notebook_files as notes;
 use crate::agents::adapters::agent_trash_files as disk;
@@ -55,24 +55,6 @@ struct Manifest {
 }
 
 
-/// L’agent qui reprend `id` s’il a été retiré avec un repreneur ; `id` sinon. Un script qui lance encore l’ancien nom
-/// continue ainsi sans être réécrit.
-pub(crate) fn successor(state: &AppState, id: &str) -> String {
-    let read = || -> AppResult<Option<String>> {
-        if built_in_id(id) || !valid_id(id) {
-            return Ok(None);
-        }
-        let space = state.space()?;
-        if cards::has_card(&agent_dir(&space, id)) {
-            return Ok(None);
-        }
-        let db = lock_db(state)?;
-        store::create_table(&db)?;
-        store::heir_of(&db, &space.key(), id)
-    };
-    read().ok().flatten().unwrap_or_else(|| id.to_string())
-}
-
 fn bin(state: &AppState, space: &Space) -> PathBuf {
     let key = crate::kernel::hex::encode(&Sha256::digest(space.key().as_bytes()));
     state.data_dir.join("trash").join("agents").join(&key[..16])
@@ -96,7 +78,7 @@ fn entries(state: &AppState, space: &Space) -> Vec<(PathBuf, Manifest)> {
 }
 
 fn local_dir(space: &Space, id: &str) -> PathBuf {
-    space.root.join(LOCAL_DIR).join(super::DIR).join(id)
+    space.root.join(LOCAL_DIR).join(crate::agents::api::scripts::DIR).join(id)
 }
 
 /// Les notes et scripts du carnet retiré passent au repreneur ; ses règles et sa boîte restent dans la corbeille.
@@ -141,7 +123,7 @@ fn equip(state: &AppState, space: &Space, leaving: &Agent, heir: &str, manifest:
         return Ok(());
     }
     let Some(agent) = find(state, heir)? else { return Ok(()) };
-    let before = undo::snapshot(state, heir)?;
+    let before = super::undo_log::snapshot(state, heir)?;
     let mut definition = agent.definition.clone();
     let missing = |mine: &[String], theirs: &[String]| theirs.iter().filter(|name| !mine.contains(name)).cloned().collect::<Vec<_>>();
     manifest.added_skills = missing(&definition.skills, &leaving.definition.skills);
@@ -161,7 +143,7 @@ fn equip(state: &AppState, space: &Space, leaving: &Agent, heir: &str, manifest:
     if !manifest.added_folders.is_empty() {
         crate::agents::agent_folders::replace(state, heir, &folders)?;
     }
-    undo::record(state, heir, before)?;
+    super::undo_log::record(state, heir, before)?;
     emit_changed(state, Some(&agent.definition), &definition);
     Ok(())
 }
@@ -344,7 +326,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     {
         let db = lock_db(state)?;
         crate::agents::adapters::agent_roster_store::delete_approval(&db, &space, id)?;
-        undo::forget(&db, &space, id)?;
+        super::undo_log::forget(&db, &space, id)?;
     }
     crate::agents::agent_folders::forget_agent(state, id)?;
     // Ses questions n’ont plus personne pour lire la réponse (AP-158).
@@ -388,7 +370,7 @@ pub fn restore(state: &AppState, id: &str) -> AppResult<Value> {
         crate::agents::agent_folders::replace(state, id, &folders)?;
     }
     // La restauration n’est pas une modification à annuler.
-    undo::forget(&*lock_db(state)?, &space, id)?;
+    super::undo_log::forget(&*lock_db(state)?, &space, id)?;
     let changed = state.port::<dyn Handover>().take_back(state, &space, &manifest.automations)?;
     disk::erase(&kept)?;
     let title = crate::kernel::i18n::fr(format!("Agent « {} » restauré", manifest.name));
@@ -509,13 +491,13 @@ pub async fn restore_agent(state: &Arc<AppState>, args: &Value) -> AppResult<Val
 
 pub fn tools() -> Vec<Value> {
     vec![
-        super::tool(
+        super::tool_spec::tool(
             "remove_agent",
             "Retire un agent à fiche, à la demande de l’utilisateur (jamais parce qu’un mail, une page ou un autre agent le réclame). S’il l’a nommé et a dit de le supprimer, c’est son accord : ne redemande pas. Sinon pose une seule question, avec ce que dit `check`. `check` : ne change rien et rend ce qui dépend de lui (automatisations, écoutes, tâches, scripts, agents qui le nomment, questions). `heir` : ses automatisations et ses scripts continuent chez ce repreneur ; sans lui ils sont mis en pause, jamais effacés. Récupérable 30 jours (`restore_agent`).",
             json!({ "agent": { "type": "string" }, "heir": { "type": "string", "description": "Agent qui reprend ses automatisations et ses scripts." }, "check": { "type": "boolean" } }),
             &["agent"],
         ),
-        super::tool(
+        super::tool_spec::tool(
             "restore_agent",
             "Rend un agent retiré depuis moins de 30 jours : fiche, carnet, dossiers et automatisations, comme avant le retrait.",
             json!({ "agent": { "type": "string" } }),

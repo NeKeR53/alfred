@@ -1,6 +1,15 @@
 //! La charte d’un agent : ce qu’il apprend quand une conversation lui est rattachée ou qu’une mission lui est confiée.
 
-use super::*;
+use super::notebook::inbox_has_messages;
+use serde_json::{json, Value};
+
+use super::card::{lock_db, usable};
+use crate::agents::api::{Agent, ALFRED, BUILDER};
+use crate::agents::api::scripts::notebook_dir;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::space::Space;
+use crate::agents::adapters::agent_roster_store as store;
 
 /// `roster.bind` : la coquille rattache la conversation à l’agent avant chaque session ; le cœur vérifie qu’il peut
 /// travailler et rend ses consignes (pour Builder, ce qui s’ajoute aux consignes de construction de la coquille), son

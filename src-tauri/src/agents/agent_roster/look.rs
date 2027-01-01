@@ -4,9 +4,15 @@
 //! La couleur est une des teintes d’identité de socle-ui. Alfred, l’agent lui-même ou l’utilisateur la changent à la
 //! demande, sans carte d’accord (principe du 2026-12-22, AP-93).
 
+use super::icon::is_image;
 use serde_json::{json, Value};
 
-use super::{agent_dir, glyph, find, fingerprint, icon_names, lock_db, set_approval, write_files, Definition, ALFRED, BUILDER, CHANGED};
+use crate::agents::api::scripts::agent_dir;
+use super::glyph;
+use super::card::{find, fingerprint, lock_db, write_files};
+use super::icon::icon_names;
+use crate::agents::adapters::agent_roster_store::set_approval;
+use crate::agents::api::{Definition, ALFRED, BUILDER, CHANGED};
 use crate::kernel::error::{AppError, AppResult};
 use crate::agents::adapters::agent_images::{self as images, Picture};
 use crate::kernel::space::Space;
@@ -16,11 +22,6 @@ use crate::kernel::state::AppState;
 pub const HUES: [&str; 8] = ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"];
 /// Nom de l’image d’un agent dans son dossier, sans l’extension.
 const IMAGE: &str = "icon";
-
-/// Une icône image d’agent : `icon.<svg|png|webp|ico>`, rien d’autre.
-pub fn is_image(icon: &str) -> bool {
-    icon.strip_prefix("icon.").is_some_and(|extension| ["svg", "png", "webp", "ico"].contains(&extension))
-}
 
 /// L’icône est acceptable : un nom de la liste, ou l’image déjà rangée dans le dossier de l’agent.
 pub fn checked_icon(space: &Space, id: &str, icon: &str) -> AppResult<()> {
@@ -168,7 +169,7 @@ pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
     }
     let space = state.space()?;
     let dir = agent_dir(&space, id);
-    let before = super::undo::snapshot(state, id)?;
+    let before = super::undo_log::snapshot(state, id)?;
     let mut definition = agent.definition.clone();
     if let Some(Some(icon)) = &change.icon {
         checked_icon(&space, id, icon)?;
@@ -197,7 +198,7 @@ pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
         set_approval(&db, &space, id, Some(&fingerprint(&definition, instructions)), &agent.created_by)?;
     }
     keep_only_image(&dir, definition.icon.as_deref());
-    super::undo::record(state, id, before)?;
+    super::undo_log::record(state, id, before)?;
     state.emit(CHANGED, Value::Null);
     Ok(json!({
         "agent": id,
@@ -223,7 +224,7 @@ pub async fn set_agent_icon(state: &std::sync::Arc<AppState>, args: &Value, http
 }
 
 pub fn tool() -> Value {
-    super::tool(
+    super::tool_spec::tool(
         "set_agent_icon",
         "Change l’icône ou la couleur d’un agent, à la demande (« mets le logo de Telegram sur l’agent Telegram ») : sans carte. Logo d’une marque : `brand` (« Telegram », « Gmail », « Jira » : Alfred prend le logo officiel chez Simple Icons, en couleur de marque) ; sinon `url`, l’adresse https:// du logo officiel (site ou kit presse de la marque, jamais une image d’origine douteuse) ; ou `path`, une image donnée par l’utilisateur (SVG, PNG, WebP ou ICO, 256 Ko au plus). `svg` : le texte d’un SVG que tu dessines (24×24, trait 2, bouts ronds, `currentColor`, sans texte) ; un SVG d’une seule couleur prend la couleur du texte, en clair comme en sombre. Alfred vérifie le format, nettoie un SVG et range l’image dans le dossier de l’agent ; en cas d’échec, rien ne change. `icon` : à la place, une icône de la liste ou tout autre nom Lucide (« bike », « shuttlecock ») (vide : celle de son métier). `hue` : sa couleur (vide : celle de l’app) ; un logo garde ses couleurs. Alfred et Builder gardent la leur.",
         json!({

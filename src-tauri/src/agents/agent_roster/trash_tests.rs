@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::*;
+use super::super::successor::successor;
 use crate::accounts::clients::testing::test_state;
 use crate::kernel::state::AppState;
 

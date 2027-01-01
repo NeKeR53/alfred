@@ -21,26 +21,32 @@
 //!   Alfred, `agent:<id>` pour les autres), et chaque agent est une source réglable dans Réglages › Mémoire. Chaque agent
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
 
-pub use crate::agents::api::scripts::{notebook_dir, DIR};
+pub use crate::agents::api::scripts::notebook_dir;
 pub(crate) use crate::agents::kept_scripts::{note_path, notes_of};
+#[cfg(test)]
 pub(crate) use crate::agents::api::scripts::agent_dir;
-pub(crate) use crate::agents::api::built_in_id;
-pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANGED};
-use std::collections::HashMap;
+#[cfg(test)]
+pub use crate::agents::api::{Agent, Routable};
+pub use crate::agents::api::{ALFRED, BUILDER, CHANGED};
 use std::sync::Arc;
 
-use crate::kernel::Base;
-use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
-use crate::agents::adapters::agent_cards as cards;
-use crate::agents::adapters::agent_roster_store::{self as store, approval, lateral_db, set_approval};
-use crate::agents::PROVIDERS;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 
+use covers::covers;
+
+mod attach;
+mod bindings;
+mod card;
+mod covers;
+mod icon;
+mod lateral_queue;
+mod permissions;
+mod successor;
+mod tool_spec;
+pub(crate) mod undo_log;
 mod widen;
 pub(crate) mod undo;
 pub mod trash;
@@ -53,258 +59,27 @@ mod notebook;
 mod lateral;
 mod tools;
 
+pub use bindings::{agent_of, bind_delegate, hands_off};
+#[cfg(test)]
+pub use bindings::bind_for_test;
+pub(crate) use bindings::assign;
+pub use card::{all, automation_problem, find, is_creator, memory_source, memory_sources, usable};
+pub use covers::routable;
+pub(crate) use covers::still_on_the_skill;
+pub use permissions::{applied_autonomy, card_autonomy, default_autonomy, microphone, passage_is_free};
+pub(crate) use successor::successor;
+pub(crate) use lateral_queue::queue_lateral;
 pub use proposals::*;
 pub use charter::*;
+#[cfg(test)]
 pub use notebook::*;
 pub use lateral::*;
 pub use tools::*;
 
 
-/// Icônes que peut prendre un agent, et les mots de son métier qui les choisissent : la même liste que l’interface.
-#[derive(Deserialize)]
-struct IconChoice {
-    name: String,
-    words: Vec<String>,
-}
-
-fn icon_choices() -> &'static [IconChoice] {
-    static CHOICES: std::sync::OnceLock<Vec<IconChoice>> = std::sync::OnceLock::new();
-    CHOICES.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../src/features/roster/agentIcons.json")).expect("agentIcons.json lisible")
-    })
-}
-
-fn icon_names() -> Vec<&'static str> {
-    icon_choices().iter().map(|choice| choice.name.as_str()).collect()
-}
-
-impl Definition {
-    /// Icône de l’agent (AP-52) : celle de la fiche, sinon celle de son métier, lue dans son nom puis sa mission.
-    pub fn icon(&self) -> &str {
-        // Une image (D-722) se lit à part (`iconUrl`) : l’icône reste celle du métier, montrée si l’image manque.
-        if let Some(icon) = self.icon.as_deref().filter(|icon| !look::is_image(icon)) {
-            return icon;
-        }
-        [&self.name, &self.mission]
-            .into_iter()
-            .map(|text| text.to_lowercase())
-            .find_map(|text| {
-                // Le premier mot de métier du texte l’emporte : « Trie les mails et classe les factures » → mails.
-                icon_choices()
-                    .iter()
-                    .filter_map(|choice| choice.words.iter().filter_map(|word| text.find(word.as_str())).min().map(|at| (at, choice)))
-                    .min_by_key(|(at, _)| *at)
-                    .map(|(_, choice)| choice.name.as_str())
-            })
-            .unwrap_or("bot")
-    }
-
-}
-
-impl Agent {
-    fn view(&self, creator: bool) -> Value {
-        let available = self.error.is_none() && (self.definition.id != BUILDER || creator);
-        json!({
-            "id": self.definition.id,
-            "name": self.definition.name,
-            "mission": self.definition.mission,
-            "icon": self.definition.icon(),
-            "hue": self.definition.hue,
-            "instructions": self.instructions,
-            "skills": self.definition.skills,
-            "provider": self.definition.provider,
-            "model": self.definition.model,
-            "effort": self.definition.effort,
-            "modules": if self.built_in { Value::Null } else { json!(self.definition.modules) },
-            "autonomy": self.definition.autonomy,
-            "microphone": if self.built_in { Value::Null } else { json!(self.definition.microphone.unwrap_or(false)) },
-            "removedTools": self.definition.removed_tools,
-            "removedServers": self.definition.removed_servers,
-            "triggers": self.definition.triggers,
-            "builtIn": self.built_in,
-            "createdBy": self.created_by,
-            "available": available,
-            "memorySource": memory_source(&self.definition.id),
-            "error": self.error,
-        })
-    }
-}
-
-fn built_in(id: &str) -> Option<Agent> {
-    let (name, mission) = match id {
-        ALFRED => ("Alfred", "L’agent principal : il confie chaque demande à l’agent de son métier, et propose d’en créer un quand il manque."),
-        BUILDER => ("Builder", "Construit pages et modules : il connaît le SDK d’Alfred et pilote les outils de construction."),
-        _ => return None,
-    };
-    Some(Agent {
-        definition: Definition { id: id.into(), name: name.into(), mission: mission.into(), ..Definition::default() },
-        instructions: String::new(),
-        built_in: true,
-        created_by: "alfred".into(),
-        error: None,
-    })
-}
-
-/// Le profil créateur est-il en vigueur ? Choisi, et sans refus des marketplaces (comme `isCreator` de la coquille).
-pub fn is_creator(state: &AppState) -> bool {
-    let chosen = state
-        .app_db
-        .lock()
-        .ok()
-        .and_then(|db| crate::kernel::app_db::get_setting(&db, crate::studio::api::PROFILE_SETTING).ok().flatten())
-        .is_some_and(|value| value == "creator");
-    chosen && state.port::<dyn crate::studio::api::Creation>().blocked_notice(state).is_none()
-}
-
-/// Source de la mémoire qui signe les notes de l’agent : `agent` pour Alfred (celle d’avant les agents), `agent:<id>`.
-pub fn memory_source(agent: &str) -> String {
-    if agent == ALFRED { crate::memory::api::AGENT_SOURCE.to_string() } else { format!("agent:{agent}") }
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Fiches dans l’espace
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Empreinte de la fiche et de ses consignes : dit si une demande change quelque chose.
-fn fingerprint(definition: &Definition, instructions: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(serde_json::to_string(definition).unwrap_or_default());
-    hasher.update(b"\n--\n");
-    hasher.update(instructions.replace("\r\n", "\n").trim_end());
-    crate::kernel::hex::encode(&hasher.finalize())
-}
-
-/// Lit la fiche `id` de l’espace, avec ses consignes (limites d’une ancienne fiche comprises) : `None` si elle n’existe pas ; une fiche illisible rend son erreur dans `Agent`.
-fn read_custom(space: &Space, id: &str) -> Option<(Definition, String, Option<String>)> {
-    let (text, instructions) = cards::read(&agent_dir(space, id))?;
-    match serde_json::from_str::<Definition>(&text) {
-        Ok(mut definition) => {
-            definition.id = id.to_string();
-            let listens = definition.capabilities.as_ref().is_some_and(|list| list.iter().any(|id| id == "meetings"));
-            definition.microphone.get_or_insert(listens);
-            let instructions = match &definition.without_asking {
-                Some(free) => old_limits::carried(free, &instructions),
-                None => instructions,
-            };
-            Some((definition, instructions, None))
-        }
-        Err(error) => Some((
-            Definition { id: id.into(), name: id.into(), ..Definition::default() },
-            instructions,
-            Some(format!("agent.json illisible : {error}")),
-        )),
-    }
-}
-
-fn custom_ids(space: &Space) -> Vec<String> {
-    let mut ids: Vec<String> = cards::folders(&space.root.join(DIR))
-        .into_iter()
-        .filter(|id| valid_id(id) && built_in(id).is_none())
-        .take(200)
-        .collect();
-    ids.sort();
-    ids
-}
-
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
-    let db = state.app_db()?;
-    // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
-    store::create_tables(&db)?;
-    Ok(db)
-}
-
-fn custom(db: &Base, space: &Space, id: &str) -> Option<Agent> {
-    let (definition, instructions, error) = read_custom(space, id)?;
-    let created_by = approval(db, space, id).ok().flatten().map(|(_, by)| by).unwrap_or_else(|| "agent".into());
-    Some(Agent { definition, instructions, built_in: false, created_by, error })
-}
-
-/// Toutes les fiches : Alfred, Builder, puis celles de l’espace par identifiant.
-pub fn all(state: &AppState) -> AppResult<Vec<Agent>> {
-    let mut agents: Vec<Agent> = [ALFRED, BUILDER].iter().filter_map(|id| built_in(id)).collect();
-    let Some(space) = state.try_space() else { return Ok(agents) };
-    let db = lock_db(state)?;
-    agents.extend(custom_ids(&space).iter().filter_map(|id| custom(&db, &space, id)));
-    Ok(agents)
-}
-
-/// Un module s’appuie sur un skill, et un agent lance encore ce skill lui-même : à rebrancher sur le module, pour un seul
-/// code et un seul historique (marche « page-skill », étape 6). Un `hint` joint à une réponse réussie, jamais un refus.
-pub(crate) fn still_on_the_skill(state: &AppState, module: &str) -> Option<String> {
-    let skill = state.port::<dyn crate::skills::api::ModuleSkills>().module_skill(&state.try_space()?, module)?;
-    let agents: Vec<String> = all(state)
-        .ok()?
-        .into_iter()
-        .filter(|agent| !agent.built_in && agent.definition.skills.contains(&skill) && !agent.definition.modules.iter().any(|known| known == module))
-        .map(|agent| format!("{} (`{}`)", agent.definition.name, agent.definition.id))
-        .collect();
-    (!agents.is_empty()).then(|| {
-        format!(
-            "Reste à faire avant ton compte rendu : {} lance encore le skill « {skill} » sans passer par le module « {module} ». Rebranche l’agent (`alfred propose_agent` avec son `id`, `modules` avec ce module, `skills` sans ce skill), puis son automatisation (`alfred create_automation` avec son `id`) : `alfred guide page-skill`, étape 6. Si tu ne le fais pas, dis-le dans ton compte rendu.",
-            agents.join(", ")
-        )
-    })
-}
-
-pub fn find(state: &AppState, id: &str) -> AppResult<Option<Agent>> {
-    if let Some(agent) = built_in(id) {
-        return Ok(Some(agent));
-    }
-    if !valid_id(id) {
-        return Ok(None);
-    }
-    let space = state.space()?;
-    let db = lock_db(state)?;
-    Ok(custom(&db, &space, id))
-}
-
-/// L’agent `id`, s’il peut travailler : Builder demande le profil créateur, une fiche de l’espace d’être lisible.
-pub fn usable(state: &AppState, id: &str) -> AppResult<Agent> {
-    let Some(agent) = find(state, id)? else {
-        return Err(AppError::new(format!("L’agent « {id} » n’existe pas : `alfred agents` les liste.")));
-    };
-    if let Some(error) = &agent.error {
-        return Err(AppError::new(format!("La fiche de l’agent « {id} » est illisible : {error}")));
-    }
-    if id == BUILDER && !is_creator(state) {
-        return Err(AppError::new("Builder n’est disponible qu’avec le profil créateur."));
-    }
-    Ok(agent)
-}
-
-/// Agent d’une conversation : celui que la coquille a rattaché, Alfred sinon.
-pub fn agent_of(state: &AppState, conversation: &str) -> String {
-    let read = || -> AppResult<Option<String>> {
-        store::bound_agent(&*lock_db(state)?, conversation)
-    };
-    match read() {
-        Ok(agent) => agent.unwrap_or_else(|| ALFRED.to_string()),
-        // Une panne n’est pas une absence : un agent ne prend pas les droits d’Alfred parce que la base n’a pas répondu.
-        Err(error) => {
-            log::error!("agent de la conversation {conversation} illisible : {}", error.message);
-            UNREADABLE.to_string()
-        }
-    }
-}
-
-/// Agent d’une conversation dont le lien n’a pas pu se lire : aucun agent n’a cet identifiant, il n’a donc aucun droit.
-const UNREADABLE: &str = "?";
-
-fn trimmed(text: &str) -> String {
-    text.replace("\r\n", "\n").trim().to_string()
-}
-
-fn write_files(space: &Space, definition: &Definition, instructions: &str) -> AppResult<()> {
-    let card = format!("{}\n", serde_json::to_string_pretty(definition)?);
-    let instructions = if instructions.is_empty() { String::new() } else { format!("{instructions}\n") };
-    cards::write(&agent_dir(space, &definition.id), &card, &instructions)
-}
-
-fn excerpt(text: &str, limit: usize) -> String {
-    crate::kernel::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
-}
 
 /// Retire une fiche : elle part à la corbeille, ses automatisations en pause (`agent_roster/trash.rs`).
 #[cfg(test)]
@@ -312,157 +87,9 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     trash::retire(state, id, None)
 }
 
-/// Pourquoi l’agent `id` ne peut pas tenir la conversation d’une étape agent (A-21). Lit la fiche, sans la base.
-/// Alfred : toujours ; Builder : jamais (il construit, une automatisation tourne sans personne) ; une
-/// fiche : lisible.
-pub fn automation_problem(space: &Space, id: &str) -> Option<String> {
-    if id == ALFRED {
-        return None;
-    }
-    if id == BUILDER {
-        return Some(crate::kernel::i18n::fr("Builder construit pages et modules : une automatisation lance Alfred ou un agent à fiche.").into());
-    }
-    let Some((_, _, error)) = valid_id(id).then(|| read_custom(space, id)).flatten() else {
-        return Some(crate::kernel::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agents.")));
-    };
-    error.map(|error| crate::kernel::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
-}
-
-/// Sources de la mémoire réglables, une par agent hors Alfred (qui garde la source `agent`) : Builder pour un profil
-/// créateur, puis chaque fiche validée.
-pub fn memory_sources(state: &AppState) -> Vec<(String, String)> {
-    let creator = is_creator(state);
-    all(state)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|agent| agent.definition.id != ALFRED && agent.error.is_none())
-        .filter(|agent| agent.definition.id != BUILDER || creator)
-        .map(|agent| (memory_source(&agent.definition.id), agent.definition.name))
-        .collect()
-}
-
-/// Le script gardé de cet agent tourne-t-il en « Ne jamais demander » dans un passage ? Oui si c’est le mode d’Alfred, ou
-/// celui du fil de l’agent : ce qui marche à l’essai dans son fil marche aussi dans l’automatisation (AP-99). Une fiche avec ses
-/// autorisations décide seule, comme pour tout passage (AP-100).
-pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
-    if let Some(card) = card_autonomy(state, agent) {
-        return card == "auto";
-    }
-    let own = || -> Option<String> {
-        let space = state.space().ok()?;
-        store::thread_autonomy(&*lock_db(state).ok()?, &space.root.to_string_lossy(), agent).ok().flatten()
-    };
-    default_autonomy(state) == "auto" || own().as_deref() == Some("auto")
-}
-
-/// Mode d’Alfred, donc de tout agent dont la fiche n’en dit pas (AP-68, AP-100) : celui de son fil, sinon celui d’une conversation neuve (`agents.defaults`,
-/// réglage de la coquille). Une limite posée sur le seul fil d’Alfred ne vaut pas pour les autres. Même règle dans
-/// `alfredAutonomy` (`threadActions.ts`).
-pub fn default_autonomy(state: &AppState) -> String {
-    let thread: Option<String> = state.space().ok().and_then(|space| {
-        let db = lock_db(state).ok()?;
-        store::alfred_thread_autonomy(&db, &space.root.to_string_lossy()).ok().flatten()
-    });
-    if let Some(thread) = thread.filter(|mode| matches!(mode.as_str(), "ask" | "auto")) {
-        return thread;
-    }
-    let saved = lock_db(state).ok().and_then(|db| crate::kernel::app_db::get_setting(&db, "agents.defaults").ok().flatten());
-    saved.and_then(|saved| saved["autonomy"].as_str().map(str::to_owned)).unwrap_or_else(|| "ask".into())
-}
-
-/// Nom d’un mode de permission, comme sur l’écran ; `None` : mode inconnu.
-fn mode_label(mode: &str) -> Option<&'static str> {
-    Some(match mode {
-        "ask" => crate::kernel::i18n::fr("Demander hors de ses dossiers"),
-        "auto" => crate::kernel::i18n::fr("Ne jamais demander"),
-        "strict" => crate::kernel::i18n::fr("Toujours demander"),
-        "workspace" => crate::kernel::i18n::fr("Seulement dans son dossier"),
-        _ => return None,
-    })
-}
-
-/// « Autorisations » de la fiche (AP-100) ; `None` : celles d’Alfred.
-pub fn card_autonomy(state: &AppState, agent: &str) -> Option<String> {
-    find(state, agent).ok().flatten()?.definition.autonomy.filter(|mode| mode_label(mode).is_some())
-}
-
-/// Mode appliqué dans une conversation enregistrée : celui choisi sous sa saisie, sinon celui de la fiche de son agent,
-/// sinon le sien. Une page, un module, un passage et un délégué gardent le leur. Même règle dans `appliedAutonomy`
-/// (`src/features/agent/autonomy.ts`).
-pub fn applied_autonomy(state: &AppState, conversation: &Value) -> Option<String> {
-    let own = conversation["autonomyOwn"] == json!(true) || ["origin", "module", "parent"].iter().any(|key| !conversation[*key].is_null());
-    let agent = conversation["agent"].as_str().filter(|_| !own);
-    agent.and_then(|agent| card_autonomy(state, agent)).or_else(|| conversation["autonomy"].as_str().map(str::to_owned))
-}
-
-/// Accès au micro d’un agent, la seule permission qu’Alfred garde : Alfred et Builder, et une fiche qui le donne.
-pub fn microphone(state: &AppState, agent: &str) -> bool {
-    built_in_id(agent) || find(state, agent).ok().flatten().is_some_and(|found| found.definition.microphone == Some(true))
-}
-
-/// Attribue une conversation à un agent, sans espace ouvert : les essais de parcours commencent là.
-pub(crate) fn assign(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
-    store::bind(&*lock_db(state)?, conversation, agent)
-}
-
-/// Rattache le délégué d’une tâche à l’agent qui la mène (AP-22), par le cœur et avant sa première session : sa fiche
-/// le borne (skills, dossiers, autorisations) sans attendre la coquille. Une fiche qui ne peut pas travailler
-/// refuse le délégué, qui ne part jamais sans elle.
-pub fn bind_delegate(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
-    usable(state, agent)?;
-    store::bind(&*lock_db(state)?, conversation, agent)?;
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Outils des agents
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
-#[cfg(test)]
-pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
-    store::bind_once(&lock_db(state).unwrap(), conversation, agent).unwrap();
-}
-
-/// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y reste disponible. Ni celle d’un
-/// worker qu’il a lancé, ni une conversation tenue à un module, une page ou un passage d’automatisation.
-pub fn hands_off(state: &AppState, conversation: &str) -> bool {
-    agent_of(state, conversation) == ALFRED
-        && crate::kernel::conversation_scope::scope_of(state, conversation).is_none()
-        && !crate::agents::delegation::is_delegate_conversation(state, conversation)
-}
-
-/// Longueur gardée de la description d’un skill : assez pour dire ce qu’il couvre.
-const MAX_COVER: usize = 220;
-
-/// Ce que les skills de chaque agent savent faire (AP-85) : Alfred choisit par capacité réelle, pas par nom. Une seule
-/// lecture du disque pour tous. Un skill sans description n’a que son nom.
-fn covers(state: &AppState, agents: &[Agent]) -> HashMap<String, Vec<String>> {
-    let names: Vec<String> = agents.iter().flat_map(|agent| agent.definition.skills.iter().cloned()).collect();
-    let Some(space) = state.try_space().filter(|_| !names.is_empty()) else { return HashMap::new() };
-    let known = state.port::<dyn crate::skills::api::SkillCatalog>().named(&space, &crate::kernel::layout::home_dir(), &names);
-    let told = |skill: &String| match known.iter().find(|known| known.name == *skill).and_then(|known| known.description.as_deref()) {
-        Some(description) => format!("{skill} ({})", excerpt(description, MAX_COVER)),
-        None => skill.clone(),
-    };
-    agents.iter().map(|agent| (agent.definition.id.clone(), agent.definition.skills.iter().map(told).collect())).collect()
-}
-
-/// Les agents de métier valides, prêts à recevoir une demande (l’aiguilleur de la pastille, AP-91).
-pub fn routable(state: &AppState) -> AppResult<Vec<Routable>> {
-    let roster = all(state)?;
-    let covers = covers(state, &roster);
-    Ok(roster
-        .iter()
-        .filter(|agent| !agent.built_in && agent.error.is_none())
-        .map(|agent| Routable {
-            id: agent.definition.id.clone(),
-            name: agent.definition.name.clone(),
-            mission: agent.definition.mission.clone(),
-            skills: covers.get(&agent.definition.id).cloned().unwrap_or_default(),
-        })
-        .collect())
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Commandes de la coquille
@@ -554,6 +181,8 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::card::lock_db;
+    use crate::agents::adapters::agent_roster_store::lateral_db;
     use crate::accounts::clients::testing::test_state;
     use crate::agents::adapters::agent_cards::{FILE, INSTRUCTIONS};
 

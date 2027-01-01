@@ -38,6 +38,7 @@ pub struct GrantedFolder {
     pub granted_by: String,
 }
 
+#[track_caller]
 pub(super) fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
     let db = state.app_db()?;
     store::create_tables(&db)?;

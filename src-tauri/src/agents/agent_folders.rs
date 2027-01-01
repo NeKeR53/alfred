@@ -46,8 +46,6 @@ const MAX_FOLDERS: usize = 32;
 /// Raison d’une demande de dossier, au plus.
 const MAX_REASON: usize = 200;
 
-#[track_caller]
-
 /// Retient le chemin donné par l’utilisateur s’il n’est pas le vrai chemin : l’agent s’en servira aussi.
 fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> AppResult<()> {
     let given = Path::new(given.trim());
@@ -217,7 +215,7 @@ fn label_of(path: &Path) -> String {
 /// et son origine.
 pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> AppResult<Vec<GrantedFolder>> {
     checked_agent(agent)?;
-    let before = crate::agents::agent_roster::undo::snapshot(state, agent)?;
+    let before = crate::agents::agent_roster::undo_log::snapshot(state, agent)?;
     let previous = list(state, agent)?;
     let space = state.space()?.key();
     {
@@ -238,7 +236,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
         }
         transaction.commit()?;
     }
-    crate::agents::agent_roster::undo::record(state, agent, before)?;
+    crate::agents::agent_roster::undo_log::record(state, agent, before)?;
     let current = list(state, agent)?;
     let levels = |folders: &[GrantedFolder]| folders.iter().map(|folder| (folder.path.clone(), folder.writable)).collect::<Vec<_>>();
     // `harness` : la session ouverte reprend avec ces dossiers au message suivant (`agent/store.ts`).
@@ -249,7 +247,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
 /// Ajoute un dossier à l’agent (ou relève son niveau) : accord donné à une demande de l’agent.
 pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str) -> AppResult<GrantedFolder> {
     checked_agent(agent)?;
-    let before = crate::agents::agent_roster::undo::snapshot(state, agent)?;
+    let before = crate::agents::agent_roster::undo_log::snapshot(state, agent)?;
     let given = path;
     let path = grantable(state, given)?;
     remember_given(state, agent, given, &path)?;
@@ -279,7 +277,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
             store::upsert_folder(&db, &space, agent, folder)?;
         }
     }
-    crate::agents::agent_roster::undo::record(state, agent, before)?;
+    crate::agents::agent_roster::undo_log::record(state, agent, before)?;
     state.emit(crate::agents::agent_roster::CHANGED, json!({ "agent": agent, "folders": true, "harness": true }));
     current.into_iter().find(|folder| folder.path == text).ok_or_else(|| AppError::new("Le dossier n’a pas pu être accordé."))
 }
