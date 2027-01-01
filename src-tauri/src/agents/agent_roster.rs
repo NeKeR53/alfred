@@ -48,6 +48,7 @@ mod successor;
 mod tool_spec;
 pub(crate) mod undo_log;
 mod widen;
+mod worker;
 pub(crate) mod undo;
 pub mod trash;
 pub mod look;
@@ -75,6 +76,7 @@ pub use charter::*;
 pub use notebook::*;
 pub use lateral::*;
 pub use tools::*;
+pub use worker::WORKER_IS_NATIVE;
 
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 //! Les outils des agents sur les agents : les lister, leur confier une mission.
 
+use super::worker::WORKER_IS_NATIVE;
 use super::successor::successor;
 use super::trash;
 use super::look;
@@ -210,9 +211,6 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
         None => Err(AppError::new("La délégation est indisponible.")),
     }
 }
-
-/// Un worker : un sous-agent natif, lancé dans la conversation (AP-87).
-pub const WORKER_IS_NATIVE: &str = "Un worker est un sous-agent de ton harnais (Agent, spawn_agent, sous-agent) : lance-le ici, en arrière-plan, avec la mission complète. Il a tes droits, l’utilisateur le voit et l’arrête avec toi, et son résultat te revient dans cette conversation. Puis termine ton tour.";
 
 /// Appel d’un outil des agents ; `None` si ce n’en est pas un.
 pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> Option<AppResult<Value>> {

@@ -1,6 +1,17 @@
 //! La fin d’une tâche : son contrat de retour, ses dépendantes, la lecture de son rapport, la fin d’un passage.
 
-use super::*;
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use super::status::{SUMMARY_CHARS, REPORT_PAGE, ANSWER_CHARS, STATUSES, ENDED_WITH_PASSAGE, ENDED_WITH_DELEGATE};
+use super::stopping::{end_passage_tasks, settle_dependents};
+use super::batch::{open_passages, kept_result};
+use crate::agents::adapters::delegation_store::open;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::kernel::Base;
+use crate::agents::adapters::delegation_store as store;
 use crate::agents::adapters::folder_files as files;
 
 /// Fin d’un passage d’automatisation (AP-25), quelle que soit son issue : ses tâches encore au travail s’arrêtent,
@@ -24,20 +35,6 @@ pub(super) fn delegate_ended(state: &AppState, db: &Base, conversation: &str) ->
         state.emit("agent:tasks", json!({ "coordinator": conversation }));
     }
     Ok(())
-}
-
-/// Arrête les tâches d’un passage de `coordinator` qui travaillent encore, et clôt ce passage.
-pub(super) fn end_passage_tasks(db: &Base, coordinator: &str, reason: &str) -> AppResult<usize> {
-    let ids = store::passage_tasks(db, coordinator)?;
-    let mut stopped = 0;
-    for id in &ids {
-        if stop_one(db, coordinator, id)?.is_some() {
-            store::set_summary(db, id, reason)?;
-            stopped += 1;
-        }
-    }
-    store::close_passage(db, coordinator)?;
-    Ok(stopped)
 }
 
 /// Contrat de retour d’un délégué, vérifié : statut connu, résumé borné, livrables relatifs et présents dans son
@@ -170,33 +167,6 @@ pub fn follow_up(state: &AppState, id: &str, text: &str) -> AppResult<Value> {
         "Suite de la mission « {key} », après son premier rapport :\n\n{answer}\n\nDis à l’utilisateur ce qui est nouveau, avec le contenu lui-même. Si la demande est vocale, marque ta phrase à dire `<say>…</say>`."
     );
     Ok(json!({ "coordinator": coordinator, "message": message, "since": since }))
-}
-
-/// Les tâches en attente d’une coordinatrice : prêtes quand toutes leurs dépendances ont réussi, annulées dès que
-/// l’une a fini sans succès. Rend les clés des tâches annulées.
-pub(super) fn settle_dependents(db: &Base, coordinator: &str) -> AppResult<Vec<String>> {
-    let mut cancelled = Vec::new();
-    let waiting = store::waiting_tasks(db, coordinator)?;
-    let mut cascade = true;
-    while cascade {
-        cascade = false;
-        for (task, depends, key) in &waiting {
-            if store::status_of(db, task)? != "waiting" {
-                continue;
-            }
-            // Des dépendances illisibles ne valent pas « aucune » : la tâche partirait avant celles qu’elle attend.
-            let depends: Vec<String> = serde_json::from_str(depends)?;
-            let statuses: Vec<String> = depends.iter().map(|dependency| store::status_of(db, dependency)).collect::<AppResult<_>>()?;
-            if statuses.iter().all(|status| status == "success") {
-                store::mark_ready(db, task)?;
-            } else if statuses.iter().any(|status| STATUSES.contains(&status.as_str()) && status != "success") {
-                store::cancel_dependent(db, task, "Annulée : une tâche dont elle dépend n’a pas réussi.")?;
-                cancelled.push(key.clone());
-                cascade = true;
-            }
-        }
-    }
-    Ok(cancelled)
 }
 
 /// Rapport complet d’une tâche, par pages de 4 000 caractères.
