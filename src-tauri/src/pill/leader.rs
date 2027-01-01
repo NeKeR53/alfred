@@ -1,5 +1,9 @@
 //! Qui mène une conversation : Alfred, un agent ou un worker.
 
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use serde_json::json;
+use super::{CONVERSATION_SETTING};
 use super::targets;
 use crate::kernel::state::AppState;
 
@@ -20,4 +24,15 @@ pub(super) fn other_leader(state: &AppState, conversation: &str) -> Option<(Stri
 /// La réponse de cette conversation se lit-elle dans le fil d’Alfred (ni un autre agent, ni un délégué) ?
 pub(crate) fn in_alfred_thread(state: &AppState, conversation: &str) -> bool {
     other_leader(state, conversation).is_none()
+}
+
+/// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
+pub(super) fn pill_conversation(state: &AppState) -> AppResult<String> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    if let Some(id) = crate::kernel::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
+        return Ok(id);
+    }
+    let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
+    crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
+    Ok(id)
 }

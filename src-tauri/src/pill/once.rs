@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use super::subject::Reminder;
-use super::{activities, written, Phase, Pill, Report};
+use super::{activities, written, Phase, Pill, Report, pill};
 
 /// Tours retenus : bien plus que ce qui peut finir entre les deux chemins.
 const KEPT: usize = 256;
@@ -126,4 +126,14 @@ impl Pill {
         remember(&mut self.turns.said, conversation, turn);
         true
     }
+}
+
+/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
+pub(crate) fn news_of(conversation: &str) -> Option<String> {
+    pill().news_line(conversation, None)
+}
+
+/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
+pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
+    pill().says_first(conversation, turn)
 }

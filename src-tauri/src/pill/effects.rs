@@ -1,25 +1,16 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
+pub(super) use super::activities::{agent_works};
+pub(crate) use super::once::{news_of, first_aloud};
+pub(super) use super::leader::{pill_conversation};
 use super::answer;
 pub(super) use super::targets::{open_target};
-use crate::kernel::error::AppError;
-use crate::kernel::error::AppResult;
+
+
 use crate::kernel::state::AppState;
-use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{CONVERSATION_SETTING, Effect, OPEN_EVENT, UNDO_MS, ask_agent, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, publish, send};
-
-/// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
-pub(super) fn pill_conversation(state: &AppState) -> AppResult<String> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    if let Some(id) = crate::kernel::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
-        return Ok(id);
-    }
-    let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
-    crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
-    Ok(id)
-}
+use super::{Effect, OPEN_EVENT, UNDO_MS, ask_agent, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, publish, send};
 
 /// Fait ce que le changement demande, hors du verrou.
 pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
@@ -104,22 +95,4 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
         }
     })
-}
-
-/// Un agent travaille, ou s’est arrêté (`activities::work`).
-pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
-    let changed = pill().agent_works(agent, busy);
-    if changed {
-        publish(state, false);
-    }
-}
-
-/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
-pub(crate) fn news_of(conversation: &str) -> Option<String> {
-    pill().news_line(conversation, None)
-}
-
-/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
-pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
-    pill().says_first(conversation, turn)
 }

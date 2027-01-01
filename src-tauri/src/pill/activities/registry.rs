@@ -5,7 +5,7 @@ use crate::kernel::error::AppResult;
 use serde::Serialize;
 use serde_json::json;
 use serde::Deserialize;
-use super::{Stage, Task};
+use crate::kernel::contracts::user::{Stage, Task};
 
 /// Genre d’une activité : le signe et l’animation de la pastille (`FloatingActivityKind` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

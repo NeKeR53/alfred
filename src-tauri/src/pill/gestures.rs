@@ -6,6 +6,8 @@
 //! La lecture du modèle se fait hors du verrou de la pastille. Au retour, elle ne vaut que pour la même question et le
 //! même contenu devant.
 
+
+pub(super) use super::asks::{described};
 use super::question;
 pub(super) use super::ranks::{rank_of};
 pub use super::gesture::{Act, Screen, Heard};
@@ -239,22 +241,6 @@ pub fn gesture_of(act: &Act) -> Option<Gesture> {
         // Le nom d’une personne n’est jamais un exemple.
         Act::Named { .. } | Act::Words => return None,
     })
-}
-
-/// Le champ qui dit de qui vient un mail, dans les cinq langues (`reading/people.ts`).
-const SENDERS: [&str; 8] = ["de", "from", "von", "da", "expéditeur", "absender", "remitente", "mittente"];
-
-/// Le nom d’un élément tel que l’utilisateur le lit : titre, nom du contenu, petite ligne, expéditeur (« celui de Paul »).
-pub(super) fn described(item: &Item) -> String {
-    let show = item.show.as_ref();
-    let label = show.map(|show| show.label.as_str()).unwrap_or_default();
-    let caption = show.and_then(|show| show.caption.as_deref()).unwrap_or_default();
-    let from = show
-        .and_then(|show| show.fields.iter().find(|field| SENDERS.contains(&field.label.trim().to_lowercase().as_str())))
-        // Le nom suffit : une adresse ajouterait ses mots (« exemple », « com ») à ceux de l’élément.
-        .map(|field| field.value.split('<').next().unwrap_or_default().trim())
-        .unwrap_or_default();
-    format!("{} {label} {caption} {from}", item.title)
 }
 
 /// Un nom à l’écran, et son rang (0 : aucun).

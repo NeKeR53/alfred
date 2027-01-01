@@ -10,6 +10,8 @@
 //!
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
+use super::targets::{SUMMARY};
+pub(super) use super::targets::{offered};
 use super::targets;
 use super::order;
 pub(super) use super::listening::{Note};
@@ -165,14 +167,6 @@ pub(crate) fn open_asked(state: &AppState, meeting: &str, view: Option<Part>) ->
     show(state);
     super::voices::follow(state, meeting);
     true
-}
-
-const SUMMARY: &str = "#summary";
-
-/// Ce que l’utilisateur ouvre depuis cette nouvelle : la réunion et sa partie.
-pub(super) fn offered(target: &str) -> Option<(&str, Part)> {
-    let meeting = target.strip_prefix(targets::MEETING_TARGET)?;
-    Some(meeting.strip_suffix(SUMMARY).map_or((meeting, Part::Transcript), |meeting| (meeting, Part::Summary)))
 }
 
 /// L’utilisateur montre la réunion en grand, ou la ferme (`meeting` absent).

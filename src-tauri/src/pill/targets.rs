@@ -6,9 +6,9 @@ pub use crate::kernel::contracts::user::AGENT_TARGET;
 
 
 
+use crate::kernel::contracts::user::Part;
 use serde_json::Value;
 use serde_json::json;
-
 
 
 
@@ -35,4 +35,12 @@ pub(super) fn open_target(target: &str) -> Value {
         Some(agent) => json!({ "agent": agent }),
         None => json!({ "conversation": target }),
     }
+}
+
+pub(super) const SUMMARY: &str = "#summary";
+
+/// Ce que l’utilisateur ouvre depuis cette nouvelle : la réunion et sa partie.
+pub(super) fn offered(target: &str) -> Option<(&str, Part)> {
+    let meeting = target.strip_prefix(MEETING_TARGET)?;
+    Some(meeting.strip_suffix(SUMMARY).map_or((meeting, Part::Transcript), |meeting| (meeting, Part::Summary)))
 }

@@ -130,6 +130,9 @@ mod meeting_view;
 mod lock;
 mod ended_runs;
 mod targets;
+mod asks;
+mod announcing;
+mod checking;
 mod agents_row;
 mod app_screen;
 mod channels;
@@ -180,7 +183,6 @@ use view::shortcut_text;
 
 pub(crate) use publish::conversation_deleted;
 use meeting::free_escape;
-use activities::work_entrusted;
 use subject::known_about as about;
 use adapters::window;
 use aloud::{speak_reply, voice_context, voice_request, voiced};
