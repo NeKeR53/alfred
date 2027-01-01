@@ -1,5 +1,6 @@
 //! La conversation d’Alfred en vrai : son monde, son départ et ses commandes.
 
+use super::super::learning;
 pub use super::super::live_session::{Alfred, active, load};
 pub(super) use super::super::live_session::{Running, running};
 use super::super::Phase;
@@ -110,7 +111,7 @@ impl World for Alfred {
             pill.acted = false;
             pill.route_said(&request.text, heard.as_ref(), if busy { generation.wrapping_sub(1) } else { generation })
         };
-        super::super::lessons::learn_later(state);
+        learning::learn_later(state);
         super::super::voice_request(&mut effect);
         if let super::super::Effect::Send { contexts, .. } | super::super::Effect::Run { contexts, .. } = &mut effect {
             contexts.push(request_context(&request.context));

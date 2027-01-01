@@ -1,9 +1,10 @@
 //! Le pointeur et le clic sur l’icône d’Alfred, et la ligne des agents.
 
-use super::activities::live_view;
+use super::publish::hovered;
+
 use crate::kernel::state::AppState;
 use std::sync::Arc;
-use super::{AGENTS_AFTER, Agents, Phase, Pill, RECENT, background, home_life, pill, shared, stage, stop_what_runs, publish};
+use super::{Agents, Phase, Pill, RECENT, background, pill, shared, stage, stop_what_runs, publish};
 
 /// Clic sur l’icône d’Alfred.
 pub fn icon_pressed() {
@@ -31,42 +32,7 @@ pub fn icon_left() {
 
 /// Le pointeur arrive sur l’icône.
 pub fn icon_pointed(icon: stage::Rect) {
-    stage::pointed(icon);
-}
-
-/// Le pointeur attend sur l’icône (`true`), ou a quitté l’icône et la pastille.
-pub(super) fn hovered(over: bool) {
-    let Some(state) = shared() else { return };
-    let running = live_view::running();
-    // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
-    let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
-    let busy = works || running.listens || super::ties::muted().is_some();
-    let (changed, says, agents) = {
-        let mut pill = pill();
-        (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
-    };
-    if changed {
-        // Alfred le dit lui-même : le nom de l’icône ne le recouvre pas.
-        state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_tooltip(!says);
-        publish(&state, false);
-    }
-    if over || !agents {
-        return;
-    }
-    background(async move {
-        tokio::time::sleep(AGENTS_AFTER).await;
-        let closes = {
-            let mut pill = pill();
-            let closes = pill.agents == Agents::Pointed && !stage::pointed_at();
-            if closes {
-                pill.agents = Agents::Closed;
-            }
-            closes
-        };
-        if closes {
-            publish(&state, false);
-        }
-    });
+    stage::pointed(icon, hovered);
 }
 
 /// Le raccourci « Voir les agents » : leur ligne s’ouvre à côté de l’icône, un second appui la referme.

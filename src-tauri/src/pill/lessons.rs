@@ -6,7 +6,7 @@
 //! - **Corrigé** : Laya a fait un geste, et l’utilisateur l’annule ou commence par « non, … » dans les secondes qui
 //!   suivent. Sa première phrase vaut alors correction.
 
-pub(super) use super::learning::{learn_later};
+
 use super::learning::{learn};
 use super::targets;
 use super::question;

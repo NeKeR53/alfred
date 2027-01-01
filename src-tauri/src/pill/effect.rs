@@ -48,3 +48,12 @@ pub(super) fn leaves(question: Question, answer: Answer) -> Effect {
 
 /// Faire un effet, depuis un fichier d’en dessous des effets : la fonction lui est passée.
 pub(super) type Run = for<'a> fn(&'a std::sync::Arc<crate::kernel::state::AppState>, Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
+
+/// Ce que les fenêtres rappellent à la publication, d’en dessous d’elle : les fonctions leur sont passées.
+#[derive(Clone, Copy)]
+pub(super) struct Hooks {
+    /// Le pointeur attend sur l’icône, ou l’a quittée.
+    pub(super) hovered: fn(bool),
+    /// La grande vue n’a rien montré.
+    pub(super) failed: fn(&'static str, &str),
+}

@@ -16,6 +16,9 @@
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
 
+pub use super::meeting_view::{Decision};
+use super::meeting_session::{Running, running};
+pub use super::meeting_session::{active};
 pub use super::meeting_view::{Stage, View, End};
 use super::{meeting, pill, shortcut};
 use std::collections::HashMap;
@@ -62,13 +65,6 @@ pub struct Reply {
 pub struct Recent {
     pub title: String,
     pub transcript: String,
-}
-
-/// Le geste de l’utilisateur sur la carte.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Decision {
-    Say,
-    Cancel,
 }
 
 /// Temps mesurés, en millisecondes : de l’appui au texte prêt, de « Dire » au début de la voix.
@@ -400,21 +396,6 @@ fn context(recent: &Recent) -> Value {
 // ---------------------------------------------------------------------------------------------------------------
 // Dans Alfred
 // ---------------------------------------------------------------------------------------------------------------
-
-struct Running {
-    stop: watch::Sender<bool>,
-    decisions: mpsc::UnboundedSender<Decision>,
-}
-
-fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
-    static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
-    RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Le parcours est-il en cours ?
-pub fn active() -> bool {
-    running().is_some()
-}
 
 fn last_latency() -> std::sync::MutexGuard<'static, Option<Latency>> {
     static LAST: Mutex<Option<Latency>> = Mutex::new(None);

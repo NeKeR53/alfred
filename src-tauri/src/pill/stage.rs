@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use super::presence;
 use super::home::{Button, Spot};
 use super::adapters::{bar as native, window};
 use super::adapters::window::PillWindow;
@@ -267,7 +268,7 @@ pub fn shown() -> bool {
 }
 
 /// Lit la place, y met la fenêtre et la montre, sans prendre le clavier. À appeler hors du fil principal.
-pub fn show(screen: &Screen) {
+pub fn show(screen: &Screen, hovered: fn(bool)) {
     let Some(window) = window::pill_window(screen) else { return };
     let Some(bar) = read(screen, true) else {
         log::warn!("Barre du système illisible : la pastille ne se montre pas");
@@ -275,12 +276,12 @@ pub fn show(screen: &Screen) {
     };
     put(&window, &bar, true);
     // Refermée pendant cette lecture : personne ne la cachait, elle n’était pas encore à l’écran.
-    if !super::stays() {
+    if !presence::stays() {
         return hide(screen);
     }
     if !WATCHED.swap(true, Ordering::Relaxed) {
         let screen = screen.clone();
-        super::background(async move { watch(screen).await });
+        super::background(async move { watch(screen, hovered).await });
     }
 }
 
@@ -371,7 +372,7 @@ fn pace(rests: bool, by_the_bar: bool, idle: Duration) -> Duration {
 }
 
 /// La ronde, tant que la scène est là.
-async fn watch(screen: Screen) {
+async fn watch(screen: Screen, hovered: fn(bool)) {
     let (mut catching, mut on_face, mut pause) = (None, false, TICK);
     let (mut left, mut read_at) = (Some(Instant::now()), Instant::now());
     loop {
@@ -388,7 +389,7 @@ async fn watch(screen: Screen) {
         // L’icône près de l’heure annonce la souris ; son visage dans la barre, non.
         let was_on_face = std::mem::replace(&mut on_face, face.is_some_and(|(_, over)| over));
         if let Some((face, true)) = face.filter(|_| !was_on_face) {
-            pointed(face);
+            pointed(face, hovered);
         }
         // Un bouton tenu garde la souris : un texte se sélectionne jusque hors de la bulle.
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
@@ -404,9 +405,9 @@ async fn watch(screen: Screen) {
             left = Some(Instant::now());
         } else if left.is_some_and(|left| left.elapsed() >= LEFT_AFTER) {
             left = None;
-            super::hovered(false);
+            hovered(false);
         }
-        pause = pace(face.is_some() && !super::wants_window(), by_the_bar, idle());
+        pause = pace(face.is_some() && !presence::wants_window(), by_the_bar, idle());
         if read_at.elapsed() >= REREAD.max(12 * pause) {
             read_at = Instant::now();
             let screen = screen.clone();
@@ -424,17 +425,17 @@ async fn watch(screen: Screen) {
     WATCHED.store(false, Ordering::Relaxed);
     // Remontrée pendant que la ronde finissait.
     if shown() && !WATCHED.swap(true, Ordering::Relaxed) {
-        Box::pin(watch(screen)).await;
+        Box::pin(watch(screen, hovered)).await;
     }
 }
 
 /// Le pointeur arrive sur l’icône. Il y reste un instant : Alfred dit ce qu’il fait.
-pub fn pointed(icon: Rect) {
+pub fn pointed(icon: Rect, hovered: fn(bool)) {
     const REST: Duration = Duration::from_millis(300);
     super::background(async move {
         tokio::time::sleep(REST).await;
         if icon.holds(native::pointer().0) {
-            super::hovered(true);
+            hovered(true);
         }
     });
 }

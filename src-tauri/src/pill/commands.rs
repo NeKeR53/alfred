@@ -1,5 +1,6 @@
 //! Les commandes de la pastille (`pill.*`), reçues de ses fenêtres et de la fenêtre principale.
 
+use super::learning;
 use super::activities::live_view;
 use super::typed_notes;
 use super::targets;
@@ -16,7 +17,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, lessons, live, meeting, opening, orders, panels, pill, player, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, veil, viewer, voice_request, voices, write, written, publish, shown_path};
+use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, live, meeting, opening, orders, panels, pill, player, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, veil, viewer, voice_request, voices, write, written, publish, shown_path};
 
 /// « Copié » reste ce temps sur l’icône d’une carte.
 const COPIED: Duration = Duration::from_millis(1_600);
@@ -201,7 +202,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let text: String = arg(args, "text")?;
             let heard = gestures::understand(state, &text).await;
             let mut effect = pill().route_heard(&text, heard.as_ref());
-            lessons::learn_later(state);
+            learning::learn_later(state);
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
             if state.port::<dyn crate::voice::api::Silencing>().reads_typed(state) {
                 voice_request(&mut effect);
@@ -358,7 +359,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         "pill.undo" => {
             let id: String = arg(args, "id")?;
             let effect = pill().undo(&id);
-            lessons::learn_later(state);
+            learning::learn_later(state);
             effect
         }
         // « Ouvrir » : ce qui est annoncé, en grand (AP-113) ; sans contenu gardé, la conversation.

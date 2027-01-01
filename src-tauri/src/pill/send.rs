@@ -1,5 +1,6 @@
 //! L’envoi d’une demande : à l’agent choisi par l’aiguilleur, ou à Alfred, puis sa réponse dans la pastille.
 
+use super::learning;
 use super::activities::live_view;
 use super::targets;
 use super::speaking;
@@ -12,7 +13,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, lessons, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
+use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
 const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
@@ -121,7 +122,7 @@ impl FreeRequest {
     fn finished(&self, state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, answer: &AppResult<Value>) {
         let done = answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done");
         pill().sorted(text, done);
-        lessons::learn_later(state);
+        learning::learn_later(state);
         pill().alfred_done(generation);
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
         crate::kernel::blocking::run(|| state.port::<dyn crate::ai::api::Routing>().alfred_finished(state, conversation, &self.id, used, done));
@@ -280,7 +281,7 @@ pub(super) async fn send_routed(
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
     }
     pill().sorted(&text, answer.as_ref().is_ok_and(|answer| answer["status"].as_str().unwrap_or("done") == "done"));
-    lessons::learn_later(state);
+    learning::learn_later(state);
     pill().settle(&target.id);
     match answer {
         Ok(answer) => {

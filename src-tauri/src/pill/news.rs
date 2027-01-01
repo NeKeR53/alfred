@@ -11,47 +11,28 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
+
+pub(super) use super::held_back::{LONGEST};
+pub(super) use super::held_back::{AWAY, counted, leaves, may_come, release};
 use super::activities::Worker;
 use super::announcing;
 use super::targets;
 use super::question;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
 use super::exchange::Exchange;
 use super::question::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
-use crate::kernel::state::AppState;
+use super::{news, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
 pub(super) const NEWS_MS: u64 = 5_000;
-/// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Lire sans bouger ne compte pas comme une absence.
-pub(super) const AWAY: Duration = Duration::from_secs(12);
 /// Une nouvelle restée à l’écran en laisse passer une autre après ce temps.
 const BEHIND_NEWS: Duration = Duration::from_secs(20);
 const BEHIND_READING: Duration = Duration::from_secs(120);
 /// Un travail qui montre plus de contenus que cela commence une autre nouvelle.
 const MAX_JOINED: usize = question::MAX_SHOWS;
-const TICK: Duration = Duration::from_secs(1);
-
 /// Ce qui retient les nouvelles, et depuis quand.
 pub(super) type Behind = Option<(String, Instant)>;
-
-/// Vue ou non, une information ne reste pas affichée plus longtemps après son apparition (AP-157).
-pub(super) const LONGEST: Duration = Duration::from_secs(30);
-
-/// Le temps qu’une information a passé sous ses yeux, `step` plus tard. `held` : le pointeur est dessus, ou la voix la
-/// dit. `away` : il n’est pas là.
-pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
-    if held || away { seen } else { seen + step }
-}
-
-/// L’information affichée s’en va-t-elle ? Vue `seen` sur les `wait` qu’il lui faut, là depuis `age`. La voix qui la lit
-/// (`voiced`) la garde jusqu’à sa fin.
-pub(super) fn leaves(seen: u64, wait: u64, age: Duration, voiced: bool) -> bool {
-    !voiced && (seen >= wait || age >= LONGEST)
-}
 
 impl Pill {
     /// L’information à l’écran est apparue, à `now` si elle est nouvelle. Rend quand la plus ancienne de celles qu’elle
@@ -334,7 +315,7 @@ impl Pill {
     }
 
     /// Une nouvelle attend de paraître, ou devrait être à l’écran.
-    fn has_news(&self) -> bool {
+    pub(super) fn has_news(&self) -> bool {
         !self.reports.is_empty() || matches!(self.phase, Phase::Report { .. })
     }
 }
@@ -381,57 +362,6 @@ fn counted_title(questions: &[&Question]) -> String {
         _ => crate::kernel::i18n::fr(format!("{count} contenus")),
     };
     crate::kernel::i18n::tr(&title)
-}
-
-/// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
-pub(super) async fn may_come() -> bool {
-    !super::ties::in_call().await
-        && !crate::kernel::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
-        && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
-}
-
-/// Fait sortir ce qui attend, sans clic : une seule tâche, tant qu’il reste une nouvelle à montrer.
-pub(super) fn release(state: &AppState) {
-    static RUNNING: Mutex<bool> = Mutex::new(false);
-    let running = || RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !pill().has_news() {
-        return;
-    }
-    // Sans fenêtre (tests), rien n’occupe l’écran.
-    if super::APP.get().is_none() {
-        if pill().next_report() {
-            publish(state, false);
-        }
-        return;
-    }
-    if std::mem::replace(&mut *running(), true) {
-        return;
-    }
-    super::background(async move {
-        let mut behind = None;
-        let mut unseen = 0;
-        loop {
-            let Some(state) = super::shared() else { break };
-            let free = may_come().await;
-            let changed = pill().let_news(free, stage::pointed_at(), Instant::now(), &mut behind);
-            // La fenêtre n’a pas pu se poser (barre illisible) : elle se redemande.
-            unseen = if !stage::shown() && matches!(pill().phase, Phase::Report { .. }) { unseen + 1 } else { 0 };
-            if changed || unseen > 0 && unseen % 5 == 0 {
-                publish(&state, false);
-            }
-            {
-                // Sous le verrou : une nouvelle arrivée ici est vue, ou relance la tâche.
-                let mut running = running();
-                let pill = pill();
-                if pill.reports.is_empty() && (stage::shown() || !pill.has_news()) {
-                    *running = false;
-                    return;
-                }
-            }
-            tokio::time::sleep(TICK).await;
-        }
-        *running() = false;
-    });
 }
 
 impl Pill {

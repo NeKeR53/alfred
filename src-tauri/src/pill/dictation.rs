@@ -1,5 +1,6 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
+use super::learning;
 pub(super) use super::warmup::{prepare_to_hear};
 use super::slot;
 use crate::kernel::state::AppState;
@@ -9,7 +10,7 @@ use crate::voice::api::vad::VadEvent;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
-use super::{Agents, Effect, Phase, Pill, background, gestures, lessons, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, publish, send};
+use super::{Agents, Effect, Phase, Pill, background, gestures, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, publish, send};
 use crate::voice::api::Microphone;
 use crate::meetings::api::Recording;
 
@@ -199,7 +200,7 @@ pub(super) fn send_dictation(state: &Arc<AppState>) {
             Ok(text) => {
                 let heard = gestures::understand(&state, &text).await;
                 let (mut effect, newer) = pill().route_said(&text, heard.as_ref(), generation);
-                lessons::learn_later(&state);
+                learning::learn_later(&state);
                 voice_request(&mut effect);
                 match effect {
                     // La réponse de ces mots-là viendra en compte rendu, quand la pastille sera libre.

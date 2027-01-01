@@ -4,9 +4,9 @@
 //! La page n’a rien pu montrer (`pill.undrawn`, silence, page arrêtée par le système) : la vue se ferme, le contenu attend
 //! dans la pile et Alfred dit pourquoi. Un fond flou vide ne reste jamais à l’écran.
 
+pub(crate) use super::publish::view_failed as failed;
 pub(super) use super::opened::{Opening, report_of};
 use super::opened::{unshown_text};
-use super::adapters::journal;
 use super::opened::{Exit};
 use super::{contents, Phase, Pill, Question};
 use crate::kernel::error::AppResult;
@@ -60,7 +60,7 @@ impl Pill {
     }
 
     /// La raison à dire à voix haute : la vue a été demandée à la voix.
-    fn failure_aloud(&self) -> Option<String> {
+    pub(super) fn failure_aloud(&self) -> Option<String> {
         let shown = self.preview.as_ref().map(|(question, _)| question)?;
         (self.opened_aloud.as_ref() == Some(shown)).then(unshown_text)
     }
@@ -114,22 +114,6 @@ pub(super) fn seen(state: &AppState, content: &str) -> AppResult<()> {
     contents::save_later();
     // Rouvert depuis la cloche après un redémarrage, il n’est que dans la base.
     crate::kernel::blocking::run(|| contents::read_in_base(state, content))
-}
-
-/// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
-pub(crate) fn failed(cause: &'static str, place: &str) {
-    journal::view_failed(cause, place);
-    log::error!("Grande vue vide : {cause}");
-    let (closed, phrase) = {
-        let mut pill = super::pill();
-        let phrase = pill.failure_aloud();
-        (pill.unshown(), phrase)
-    };
-    let Some(state) = super::shared().filter(|_| closed) else { return };
-    super::publish(&state, false);
-    if let Some(phrase) = phrase {
-        super::tell::say_later(state, phrase, Default::default());
-    }
 }
 
 #[cfg(test)]

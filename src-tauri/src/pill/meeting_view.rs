@@ -69,3 +69,10 @@ pub enum End {
     /// Rien à proposer (pas de réunion, agent muet…) : dit dans la pastille.
     Failed(String),
 }
+
+/// Le geste de l’utilisateur sur la carte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Say,
+    Cancel,
+}

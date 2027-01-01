@@ -9,36 +9,22 @@
 //!   Une question à l’agent la laisse en pause.
 //! - **Un lien suivi** ([`Pill::open_clip`]) ouvre la vidéo à la place de la diapo, et la rend ensuite, au même mot.
 
+
+pub use super::sound::{playing};
+pub(super) use super::sound::{sounding, mirror};
 use super::announcing;
 use super::shown_file;
 pub(super) use super::playing::{Player, Heard, Detour};
 pub use super::playing::{Seek, MediaView};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+
 
 
 use super::question::Question;
 use super::shown_file::{Kind};
 use super::viewer::{self};
 use super::{media_words, Phase, Pill};
-
-/// Après la vidéo, sa transcription peut encore arriver.
-const LINGERS: Duration = Duration::from_secs(8);
-
-static PLAYING: AtomicBool = AtomicBool::new(false);
-static STOPPED: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// Une vidéo ou un son passe en ce moment.
-pub fn playing() -> bool {
-    PLAYING.load(Ordering::Relaxed)
-}
-
-/// Il passe, ou vient de passer : ce que le micro rend peut venir de lui.
-pub(super) fn sounding() -> bool {
-    playing() || STOPPED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some_and(|at| at.elapsed() < LINGERS)
-}
 
 fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -360,16 +346,6 @@ pub(super) async fn open_linked(state: &std::sync::Arc<crate::kernel::state::App
         }
         None => super::tell::card(state, &crate::kernel::i18n::tr("Aucune vidéo sur cette page."), false),
     }
-}
-
-/// Dit à la voix et au micro ce que la vue lit. `true` : la lecture vient de commencer, la voix se tait.
-pub(super) fn mirror(pill: &Pill) -> bool {
-    let now = pill.media_playing();
-    let before = PLAYING.swap(now, Ordering::Relaxed);
-    if before && !now {
-        *STOPPED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
-    }
-    now && !before
 }
 
 #[cfg(test)]

@@ -620,7 +620,7 @@ fn is_said(text: &str, phrases: &[&str]) -> bool {
 static VOICED: AtomicBool = AtomicBool::new(false);
 
 /// Après chaque affichage : la voix suit le récit, ou se tait avec lui.
-pub(super) fn follow(state: &Arc<AppState>) {
+pub(super) fn follow(state: &Arc<AppState>, publish: fn(&AppState, bool)) {
     static PLAYED: Mutex<Option<u64>> = Mutex::new(None);
     let live = super::live_session::active();
     let cue = {
@@ -642,7 +642,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
         play(
             run,
             super::pill,
-            || super::publish(&state, false),
+            || publish(&state, false),
             |phrase, title, conversation, voice, started| {
                 let state = state.clone();
                 async move {
@@ -652,7 +652,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
                     let speaker = Speaker { source: Some(source), written: true, voice, aloud, ..Speaker::of_reply(&state, &conversation) };
                     VOICED.store(true, Ordering::SeqCst);
                     super::heard_over::saying(&phrase);
-                    let told = say_step(&state, &phrase, &speaker, started).await;
+                    let told = say_step(&state, &phrase, &speaker, started, publish).await;
                     super::heard_over::said();
                     VOICED.store(false, Ordering::SeqCst);
                     told
@@ -669,7 +669,7 @@ const NOTHING_SAID: Duration = Duration::from_secs(6);
 /// La voix d’une étape, avec ce que l’enregistrement en cours demande. Au casque, en conversation continue, le micro
 /// reste entendu et un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué (`heard_over`). Dans
 /// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
-async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
+async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>, publish: fn(&AppState, bool)) -> Told {
     let live = super::live_session::active();
     let headset = live && super::live_session::load(state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
     let meeting = state.port::<dyn AlfredInMeeting>();
@@ -703,12 +703,12 @@ async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
             }
             _ = &mut interrupted => {
                 super::pill().tale_barged();
-                super::publish(state, false);
+                publish(state, false);
                 let state = state.clone();
                 super::background(async move {
                     tokio::time::sleep(NOTHING_SAID).await;
                     super::pill().tale_goes_on();
-                    super::publish(&state, false);
+                    publish(&state, false);
                 });
                 break Told::Stopped;
             }

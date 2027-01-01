@@ -136,6 +136,13 @@ mod checking;
 mod live_session;
 mod warmup;
 mod learning;
+mod dismissed;
+mod held_back;
+mod meeting_session;
+mod meeting_shown;
+mod sound;
+mod home_place;
+mod presence;
 mod agents_row;
 mod app_screen;
 mod channels;
@@ -204,14 +211,14 @@ use dictation::{cancel_listening, prepare_to_hear, send_dictation, write};
 #[cfg(test)]
 use dictation::{silence_verdict, Silence, NO_SPEECH_MS};
 pub use pointer::{icon_left, icon_pointed, icon_pressed};
-use pointer::{hovered, toggle_agents};
+use pointer::toggle_agents;
 use gestures::{Act, Heard};
 #[cfg(test)]
 pub(crate) use send::arrows;
 pub(crate) use send::{follows, send, send_corrected_later};
 use send::{ask_agent, perform, send_routed, send_to_alfred, FreeRequest};
 pub(crate) use publish::{keep_changed, refresh_icon};
-use publish::{holds_still, publish, rest, stays, wants_overlay, wants_window};
+use publish::{holds_still, publish, rest};
 use questions::{Answer, Question};
 
 #[cfg(test)]

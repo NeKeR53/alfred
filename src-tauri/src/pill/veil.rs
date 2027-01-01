@@ -124,7 +124,7 @@ pub fn cause(said: &str) -> &'static str {
 }
 
 /// Attend la page. Elle tarde : les clics passent au travers. Elle ne vient pas : la vue se ferme.
-pub async fn watch(screen: &Screen) {
+pub async fn watch(screen: &Screen, failed: fn(&'static str, &str)) {
     let run = RUN.load(Ordering::Relaxed);
     let waits = || RUN.load(Ordering::Relaxed) == run && window::has_overlay(screen);
     tokio::time::sleep(PATIENCE).await;
@@ -136,7 +136,7 @@ pub async fn watch(screen: &Screen) {
     native::let_through(screen, true);
     tokio::time::sleep(GIVE_UP - PATIENCE).await;
     if waits() {
-        super::opening::failed("la page n’a rien dessiné en 5 s", "");
+        failed("la page n’a rien dessiné en 5 s", "");
     }
 }
 

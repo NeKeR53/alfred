@@ -1,12 +1,12 @@
 //! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, la carte à cocher, et l’envoi des
 //! demandes que `meetings` en tire.
 
+pub(super) use super::dismissed::{dismiss_later};
+
 use super::targets;
 use super::answer;
 use std::sync::Arc;
-
 use serde_json::Value;
-
 use super::{pill, pill_context, publish, send_routed, send_to_alfred, FreeRequest, Report};
 use crate::ai::api::Routed;
 #[cfg(test)]
@@ -70,25 +70,6 @@ pub(crate) fn restore(state: &AppState, id: &str) {
 pub(super) fn withdraw(state: &AppState, id: &str) {
     if pill().drop_suite(id) {
         publish(state, false);
-    }
-}
-
-/// Les cartes fermées depuis le dernier affichage : leurs propositions sont écartées pour de bon.
-pub(super) fn dismiss_later(state: &AppState) {
-    let closed = std::mem::take(&mut pill().stack.dismissed);
-    if closed.is_empty() {
-        return;
-    }
-    let Some(state) = super::shared() else {
-        closed.iter().for_each(|id| dismiss(state, id));
-        return;
-    };
-    super::adapters::tasks::aside(move || closed.iter().for_each(|id| dismiss(&state, id)));
-}
-
-fn dismiss(state: &AppState, id: &str) {
-    if let Err(error) = state.port::<dyn Followups>().take(state, id, &[]) {
-        log::warn!("Réunion {id} : carte fermée non notée ({})", error.message);
     }
 }
 

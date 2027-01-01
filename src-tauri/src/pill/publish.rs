@@ -3,6 +3,9 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+pub(super) use super::effect::Hooks;
+use super::adapters::journal;
+use super::presence::{stays};
 use super::adapters::window;
 use super::activities::live_view;
 use super::adapters::tasks;
@@ -10,7 +13,7 @@ use crate::kernel::state::AppState;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
-use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale};
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, AGENTS_AFTER};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -53,9 +56,9 @@ pub(super) fn publish(state: &AppState, focus: bool) {
     pass_later(&view, passing);
     leave_later();
     rest_later();
-    news::release(state);
+    news::release(state, publish);
     if let Some(state) = shared() {
-        tale::follow(&state);
+        tale::follow(&state, publish);
     }
     sync_escape(view.hands_free);
     persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));
@@ -181,20 +184,6 @@ fn rest_later() {
     });
 }
 
-/// La pastille a-t-elle encore quelque chose à montrer ?
-pub(super) fn wants_window() -> bool {
-    pill().windows().0
-}
-
-pub(super) fn wants_overlay() -> bool {
-    pill().windows().1
-}
-
-/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
-pub(super) fn stays() -> bool {
-    wants_window() || home_life::spot().is_some()
-}
-
 /// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-126).
 pub(super) fn holds_still() -> bool {
     let says = {
@@ -299,7 +288,7 @@ pub(super) fn show_windows(change: panels::Change) {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 change.merge(std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())));
             }
-            panels::apply(&app, change).await;
+            panels::apply(&app, change, Hooks { hovered, failed: view_failed }).await;
         }
     });
 }
@@ -309,6 +298,57 @@ pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
     let changed = pill().forget_source(conversation);
     if changed {
         publish(state, false);
+    }
+}
+
+/// Le pointeur attend sur l’icône (`true`), ou a quitté l’icône et la pastille.
+pub(super) fn hovered(over: bool) {
+    let Some(state) = shared() else { return };
+    let running = live_view::running();
+    // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
+    let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
+    let busy = works || running.listens || super::ties::muted().is_some();
+    let (changed, says, agents) = {
+        let mut pill = pill();
+        (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
+    };
+    if changed {
+        // Alfred le dit lui-même : le nom de l’icône ne le recouvre pas.
+        state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_tooltip(!says);
+        publish(&state, false);
+    }
+    if over || !agents {
+        return;
+    }
+    background(async move {
+        tokio::time::sleep(AGENTS_AFTER).await;
+        let closes = {
+            let mut pill = pill();
+            let closes = pill.agents == Agents::Pointed && !stage::pointed_at();
+            if closes {
+                pill.agents = Agents::Closed;
+            }
+            closes
+        };
+        if closes {
+            publish(&state, false);
+        }
+    });
+}
+
+/// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
+pub(crate) fn view_failed(cause: &'static str, place: &str) {
+    journal::view_failed(cause, place);
+    log::error!("Grande vue vide : {cause}");
+    let (closed, phrase) = {
+        let mut pill = super::pill();
+        let phrase = pill.failure_aloud();
+        (pill.unshown(), phrase)
+    };
+    let Some(state) = super::shared().filter(|_| closed) else { return };
+    super::publish(&state, false);
+    if let Some(phrase) = phrase {
+        super::tell::say_later(state, phrase, Default::default());
     }
 }
 
