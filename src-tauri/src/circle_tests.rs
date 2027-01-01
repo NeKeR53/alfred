@@ -225,10 +225,12 @@ impl Code {
                 if code.words.contains(&import.name) || !(import.shared || self.child(module, &import.path[0])) {
                     used.push(path);
                 }
-            } else if let Some(from) = self.holder(&path, &mut BTreeSet::new()).filter(|_| !import.shared) {
+            } else if let Some(from) = self.holder(&path, &mut BTreeSet::new()) {
+                // Un import privé ne se voit que du fichier et de ses enfants.
+                let within = module.starts_with(&from);
                 let from = &self.0[&from];
-                let offered = from.defined.iter().chain(from.imports.iter().map(|import| &import.name));
-                used.extend(offered.filter(|name| code.words.contains(*name)).map(|name| [path.clone(), vec![name.clone()]].concat()));
+                let offered = from.defined.iter().chain(from.imports.iter().filter(|import| import.shared || within).map(|import| &import.name));
+                used.extend(offered.filter(|name| code.words.contains(*name) && !code.defined.contains(*name)).map(|name| [path.clone(), vec![name.clone()]].concat()));
             }
         }
         for path in &code.paths {
@@ -289,4 +291,8 @@ fn a_circle_is_seen_however_it_is_written() {
     assert_eq!(circles(&inline), pair, "un module écrit dans le fichier cite encore ses voisins");
     let parent = [("pill/mod.rs", "mod a; pub struct Pill; fn f() { a::run() }"), ("pill/a.rs", "use super::Pill; pub fn run(pill: Pill) {}")];
     assert_eq!(circles(&parent), vec![vec!["pill".to_string(), "pill/a".to_string()]], "un parent et son enfant comptent aussi");
+    let taken = [("pill/mod.rs", "mod a; pub use a::*; pub struct Pill; fn f() { run() }"), ("pill/a.rs", "use std::sync::Arc; use super::Pill; pub fn run(pill: Pill) {}")];
+    assert_eq!(circles(&taken), vec![vec!["pill".to_string(), "pill/a".to_string()]], "un parent qui se sert de ce qu’il reprend de son enfant");
+    let apart = [("pill/mod.rs", "mod a; pub use a::*; use std::sync::Arc; pub struct Pill(Arc<u8>);"), taken[1]];
+    assert!(circles(&apart).is_empty(), "un import privé de l’enfant n’est pas repris");
 }

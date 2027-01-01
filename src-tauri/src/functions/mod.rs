@@ -33,7 +33,7 @@ mod state_age;
 mod state_feeding;
 pub(crate) mod state_refresh;
 mod state_store;
-mod state_targets;
+pub(crate) mod state_targets;
 mod state_writing;
 pub(crate) mod states;
 pub(crate) mod states_disk;

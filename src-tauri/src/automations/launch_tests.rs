@@ -255,7 +255,7 @@ async fn every_trigger_launches() {
     assert_eq!(tick(&state, at("2026-12-26 10:10")), vec![cron.clone()]);
     wait_for_run(&state, &space, &cron, 1).await;
     let declared = space.module("outils").unwrap().states[0].clone();
-    state_changed(&state, &json!({ "state": "outils/boite", "key": crate::functions::states::params_key(&declared, &Value::Null), "params": {}, "instance": "" }));
+    state_changed(&state, &json!({ "state": "outils/boite", "key": crate::functions::state_targets::params_key(&declared, &Value::Null), "params": {}, "instance": "" }));
     wait_until(|| agent_requests(&asked).len() == 3).await;
     for id in [webhook, cron, watched] {
         wait_until(|| journal(&state, &space).iter().any(|entry| entry["subject"] == json!(id) && entry["detail"]["agent"] == "Agent lancé (Alfred) : Un.")).await;

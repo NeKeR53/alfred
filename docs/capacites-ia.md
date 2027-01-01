@@ -43,7 +43,7 @@ réponse (`<say>…</say>`, ou `<say aloud>…</say>` quand l’utilisateur a de
 ### Modèles locaux à venir : fait par la branche de la capacité
 
 Deux capacités reçoivent leur modèle local par leur propre branche. Cette branche-ci ne touche pas à leurs lignes de
-`src-tauri/src/ai/ai_providers.rs` (`Capability::has_local`, `local_ready`), pour que la fusion reste sans conflit.
+`src-tauri/src/ai/ai_providers/` (`Capability::has_local` dans `capability.rs`, `local_ready` dans `local.rs`), pour que la fusion reste sans conflit.
 
 - `diarization` : fait par la branche `claude/reunions`, avec `crate::meetings::diarize::installed(state)`.
 - `vision` : fait par la branche `claude/vision-qwen`, avec `crate::vision::model_status(state)`.
