@@ -184,7 +184,6 @@ use view::shortcut_text;
 pub(crate) use publish::conversation_deleted;
 use meeting::free_escape;
 use subject::known_about as about;
-use adapters::window;
 use aloud::{speak_reply, voice_context, voice_request, voiced};
 pub use aloud::end_of_turn;
 #[cfg(test)]

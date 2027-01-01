@@ -1,6 +1,7 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
 pub(super) use super::checking::{check_files};
+use super::adapters::window;
 use super::targets;
 use super::question;
 use crate::kernel::error::AppError;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 #[cfg(test)]
 use super::Answer;
-use super::{APP, NOT_ASKED, Question, closing, files, launch, news, now_ms, pill, prepared, questions, request, settled, shared, tell, window, publish};
+use super::{APP, NOT_ASKED, Question, closing, files, launch, news, now_ms, pill, prepared, questions, request, settled, shared, tell, publish};
 
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {

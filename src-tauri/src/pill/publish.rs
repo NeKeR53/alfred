@@ -3,13 +3,14 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use super::adapters::window;
 use super::activities::live_view;
 use super::adapters::tasks;
 use crate::kernel::state::AppState;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
-use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, window};
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);

@@ -9,6 +9,7 @@
 //!   d’une réunion restent jusqu’à son geste (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
 //! - **Redémarrage** : le réglage [`CARDS_SETTING`] garde les cartes, et un tour direct coupé par l’arrêt donne une panne.
 
+use super::activities::Worker;
 use super::opened;
 pub use super::opened::{Seen};
 pub(super) use super::opened::{Exit};
@@ -18,7 +19,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use super::opened::{Opening};
-use super::{activities, contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use super::{contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -68,7 +69,7 @@ struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    agent: Option<activities::Worker>,
+    agent: Option<Worker>,
     #[serde(default)]
     failed: bool,
     #[serde(default)]

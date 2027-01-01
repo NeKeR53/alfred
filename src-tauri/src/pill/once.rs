@@ -5,9 +5,10 @@
 //! Sans identifiant (ancien appel, suite d’une fin déjà reçue), rien n’est retenu.
 
 
+use super::activities::Worker;
 use std::collections::VecDeque;
 use super::subject::Reminder;
-use super::{activities, written, Phase, Pill, Report, pill};
+use super::{written, Phase, Pill, Report, pill};
 
 /// Tours retenus : bien plus que ce qui peut finir entre les deux chemins.
 const KEPT: usize = 256;
@@ -92,7 +93,7 @@ impl Pill {
 
     /// La coquille raconte un tour fini (`pill.report`). `true` : la pastille le dit, ou l’a déjà dit.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn worked(&mut self, turn: Option<&str>, conversation: &str, text: &str, since: i64, asks: bool, failed: bool, agent: Option<activities::Worker>, reminder: Option<Reminder>) -> bool {
+    pub(super) fn worked(&mut self, turn: Option<&str>, conversation: &str, text: &str, since: i64, asks: bool, failed: bool, agent: Option<Worker>, reminder: Option<Reminder>) -> bool {
         // Un contenu montré pendant le travail parle pour sa fin. Une question et une panne se disent toujours.
         let mut shown = false;
         let told = self.once(conversation, turn, None, reminder, |pill, reminder| {

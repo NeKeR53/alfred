@@ -9,7 +9,6 @@ use super::consent;
 
 
 
-use super::gestures::{self};
 use super::question::{Item, Question};
 
 
@@ -74,7 +73,7 @@ pub(super) fn asks_app(text: &str) -> Option<AppAsk> {
 /// Ces mots demandent-ils à voir `item`, et rien d’autre ? Un mot qui ne le désigne pas (« montre mes tickets »), un refus
 /// (« ne l’ouvre pas ») : non.
 pub(super) fn wants(text: &str, item: &Item) -> bool {
-    asks_for(text, &gestures::described(item))
+    asks_for(text, &described(item))
 }
 
 /// Ce mot demande à voir (« montre »).
@@ -86,7 +85,7 @@ pub(super) fn is_asking(word: &str) -> bool {
 pub(super) fn asked_for(text: &str, question: &Question) -> bool {
     // « Relance la présentation » : un contenu raconté se lance (AP-170).
     let tells = question.is_told() && asks_to_start(text);
-    question.items.iter().any(|item| wants(text, item) || tells && asks_with(text, &format!("{} {} {TALE}", question.question, gestures::described(item)), START))
+    question.items.iter().any(|item| wants(text, item) || tells && asks_with(text, &format!("{} {} {TALE}", question.question, described(item)), START))
 }
 
 pub(super) fn asks_for(text: &str, described: &str) -> bool {

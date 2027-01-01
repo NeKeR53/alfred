@@ -11,6 +11,7 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
+use super::activities::Worker;
 use super::announcing;
 use super::targets;
 use super::question;
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant};
 use super::exchange::Exchange;
 use super::question::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{activities, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
+use super::{news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 use crate::kernel::state::AppState;
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
@@ -214,7 +215,7 @@ impl Pill {
                     None => items.extend(announcing::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
                 }
             }
-            let name = agent.as_ref().map_or("Alfred", |agent: &activities::Worker| agent.name.as_str());
+            let name = agent.as_ref().map_or("Alfred", |agent: &Worker| agent.name.as_str());
             let held = members.iter().filter_map(|report| report.content.clone()).collect();
             self.hold(announcing::of_items(&conversation, name, &title, items), held)
         });
