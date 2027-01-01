@@ -1,6 +1,12 @@
 //! Où une requête peut aller : adresses permises, chemins confinés, en-têtes réservés, redirections.
 
-use super::*;
+use std::collections::BTreeMap;
+
+use axum::http::{HeaderName, HeaderValue};
+use serde_json::{Map, Value};
+use url::Url;
+
+use crate::kernel::error::{AppError, AppResult};
 
 /// En-têtes que ni le fichier d’un client ni une page ne fixent : l’authentification vient du coffre, et le reste
 /// est calculé par Alfred à partir de l’adresse et du corps.

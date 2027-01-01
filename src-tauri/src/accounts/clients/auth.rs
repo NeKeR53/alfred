@@ -1,31 +1,16 @@
 //! Authentification : ce qu’Alfred ajoute à la requête, lu au coffre ou obtenu d’un serveur de jetons.
 
-use super::*;
+use std::sync::Arc;
 
-/// Entrée du coffre d’un client et ses champs secrets. Les erreurs disent quoi faire, jamais ce que vaut le secret.
-pub async fn secret_of(state: &Arc<AppState>, client: &Client) -> AppResult<(vault::Entry, Option<Value>)> {
-    let id = client.auth.secret.as_deref().ok_or_else(|| {
-        AppError::new(format!(
-            "Le service « {} » n’a pas de mot de passe ou de clé. Le choisir dans Réglages › Comptes.",
-            client.label
-        ))
-    })?;
-    let entry = vault::entry(state, id)?.ok_or_else(|| {
-        AppError::new(format!(
-            "Le client « {} » attend l’entrée « {id} » du coffre, qui n’existe pas sur ce poste. La créer dans Réglages › Comptes.",
-            client.label
-        ))
-    })?;
-    if Some(entry.kind.as_str()) != client.auth.kind.vault_kind() {
-        return Err(AppError::new(format!(
-            "L’entrée « {} » du coffre n’est pas du type attendu par le client « {} ».",
-            entry.label, client.label
-        )));
-    }
-    state.port::<dyn ReservedKeys>().refuse_account(state, id)?;
-    let secret = vault::read_secret_async(id).await?;
-    Ok((entry, secret))
-}
+use axum::http::HeaderName;
+use axum::http::header::AUTHORIZATION;
+use base64::Engine;
+use url::Url;
+
+use super::{AuthKind, Client, check_url, missing_secret, secret_of};
+use crate::accounts::{oauth, vault};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Ce qu’Alfred ajoute à la requête pour l’authentifier.
 #[derive(Default)]
@@ -38,13 +23,6 @@ pub(super) struct Credential {
     pub(super) renewable: Option<String>,
     /// `secretUrl` : adresse complète du compte, lue au trousseau (paramètres compris).
     pub(super) base: Option<Url>,
-}
-
-pub(super) fn missing_secret(client: &Client) -> AppError {
-    AppError::new(format!(
-        "Le mot de passe ou la clé du service « {} » n’est pas renseigné. Le saisir dans Réglages › Comptes.",
-        client.label
-    ))
 }
 
 pub(super) async fn credential(state: &Arc<AppState>, client: &Client, stale: Option<&str>) -> AppResult<Credential> {

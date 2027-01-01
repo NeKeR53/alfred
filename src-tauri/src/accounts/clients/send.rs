@@ -1,40 +1,18 @@
 //! L’appel d’un compte : la seule sortie vers un service, sa réponse masquée et sa trace au journal.
 
-use super::*;
+use std::sync::Arc;
 
-pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use base64::Engine;
+use serde_json::{json, Map, Value};
 
-/// Usage d’un client HTTP : chacun a ses délais.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Profile {
-    /// Requête ordinaire : 60 s en tout.
-    Request,
-    /// Téléchargement : pas de limite totale, mais un service muet plus de deux minutes est abandonné.
-    Download,
-    /// Flux et WebSocket : connexion longue, qui peut rester silencieuse (journal suivi, console au repos).
-    Stream,
-}
-
-/// Délai d’établissement de la connexion, pour les connexions longues.
-pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Silence au-delà duquel un téléchargement est abandonné.
-pub(crate) const DOWNLOAD_STALL: Duration = Duration::from_secs(120);
-
-/// Client HTTP partagé. Une redirection n’est suivie que vers la même origine : l’authentification ajoutée par
-/// Alfred ne doit jamais partir vers un autre hôte que celui que l’utilisateur a déclaré.
-pub use crate::accounts::adapters::http::shared_default as http;
-
-impl From<adapter::BuildError> for AppError {
-    fn from(adapter::BuildError(error): adapter::BuildError) -> Self {
-        AppError::new(format!("Le client HTTP d’Alfred n’a pas pu démarrer : {error}"))
-    }
-}
-
-/// Client HTTP d’un compte : celui qui accepte un certificat non vérifié si le compte le demande.
-pub(in crate::accounts) fn http_for(client: &Client) -> AppResult<Http> {
-    Ok(adapter::shared(client.insecure_tls, Profile::Request)?)
-}
+use super::{AuthKind, Call, Client, MAX_BASE64, MultipartValue, Payload, Profile, RESERVED_HEADERS, Redactor, ResponseType, SealedRule, build_url, credential, ensure_trusted, network_error, redirect_allowed};
+use crate::accounts::adapters::http as adapter;
+use crate::accounts::adapters::http::{BodyError, Http, Reply};
+use crate::accounts::api::redact;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Taille maximale d’une réponse : au-delà, la page recevrait plus qu’elle ne peut raisonnablement traiter.
 pub(super) const MAX_BODY: usize = 20 * 1024 * 1024;
@@ -48,36 +26,6 @@ pub(super) fn refuse_tool_account(client: &Client) -> AppResult<()> {
         )));
     }
     Ok(())
-}
-
-/// Message d’un échec réseau, sans l’adresse complète : elle peut porter une clé d’API en paramètre.
-pub(crate) fn network_error(error: Failure, secrets: &[String]) -> AppError {
-    if error.timeout {
-        return AppError::with_detail(
-            format!("Délai dépassé : le service n’a pas répondu en {} s.", REQUEST_TIMEOUT.as_secs()),
-            json!({ "reason": "unreachable" }),
-        );
-    }
-    let certificate = error.chain.iter().map(|text| text.to_lowercase()).any(|text| text.contains("certificate") || text.contains("certificat"));
-    // La cause la plus profonde est la plus parlante (certificat refusé, nom introuvable, connexion refusée).
-    let reason = redact(error.chain.last().map(String::as_str).unwrap_or_default(), secrets);
-    // Raison en un mot, pour que le parcours de configuration dise quoi faire : certificat d’entreprise non reconnu,
-    // adresse injoignable, ou autre échec.
-    let kind = if certificate {
-        "certificate"
-    } else if error.connect {
-        "unreachable"
-    } else {
-        "error"
-    };
-    AppError::with_detail(
-        if error.connect {
-            format!("Connexion au service impossible : {reason}.")
-        } else {
-            format!("La requête n’a pas abouti : {reason}.")
-        },
-        json!({ "reason": kind }),
-    )
 }
 
 impl Payload {
@@ -139,7 +87,7 @@ pub(crate) async fn read_limited(response: &mut Reply, secrets: &[String], limit
 
 /// Retire d’un contenu brut les secrets qui s’y trouvent tels quels (un binaire qui renverrait la requête en écho).
 pub(crate) fn redact_bytes(bytes: &mut Vec<u8>, secrets: &[String]) {
-    *bytes = crate::accounts::transport::Redactor::all(secrets, bytes);
+    *bytes = Redactor::all(secrets, bytes);
 }
 
 /// En-têtes d’une réponse pour la fonction : secrets masqués, cookies retirés.
@@ -391,54 +339,4 @@ pub(super) async fn perform(state: &Arc<AppState>, client: &Client, call: &Call)
         None => (body, received),
     };
     Ok(json!({ "status": status.as_u16(), "ok": status.is_success(), "headers": received, "body": body }))
-}
-
-/// Issue d’une requête pour le journal : le statut HTTP s’il y en a un, et le texte du résumé.
-pub(crate) fn outcome_of(result: &AppResult<Value>) -> (Option<u64>, String) {
-    match result {
-        Ok(value) => match value.get("status").and_then(Value::as_u64) {
-            Some(status) => (Some(status), status.to_string()),
-            None => (None, crate::kernel::i18n::fr("échec").to_string()),
-        },
-        Err(error) => (None, crate::kernel::i18n::fr(format!("échec : {}", error.message))),
-    }
-}
-
-/// Trace d’une requête au journal : qui, quoi, combien de temps. Ni paramètres, ni en-têtes, ni corps.
-pub(crate) fn journal(
-    state: &AppState,
-    space: &Space,
-    client: &Client,
-    call: &Call,
-    requester: (&str, &str),
-    started: Instant,
-    (status, outcome): (Option<u64>, String),
-) {
-    let duration = started.elapsed().as_millis() as u64;
-    let path: String = call.path.split('?').next().unwrap_or_default().chars().take(200).collect();
-    let path = if path.is_empty() { "/".to_string() } else { path };
-    let verb = if call.handshake.is_some() { "WS" } else { call.method.as_str() };
-    // À la lecture, chaque côté de « → » se traduit (`i18n`) : la requête reste telle quelle, son résultat change.
-    let summary = format!("{verb} {path} → {outcome}");
-    let detail =
-        json!({ "requester": requester.1, "requesterKind": requester.0, "durationMs": duration, "status": status });
-    let root = space.root.to_string_lossy();
-    let entry = JournalEntry {
-        space: &root,
-        kind: "client",
-        subject: &client.id,
-        status: if status.is_some_and(|status| status < 400) { "ok" } else { "error" },
-        duration_ms: Some(duration),
-        summary: &summary,
-        detail: Some(&detail),
-    };
-    if crate::kernel::listening_pass::hold(&entry) {
-        return;
-    }
-    // Un journal indisponible ne fait pas échouer la requête qui, elle, a eu lieu.
-    let recorded =
-        state.app_db.lock().map_err(|_| ()).and_then(|db| app_db::record_journal(&db, &entry).map_err(|_| ()));
-    if recorded.is_err() {
-        log::warn!("journal indisponible pour la requête du client {}", client.id);
-    }
 }

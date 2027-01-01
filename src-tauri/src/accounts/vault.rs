@@ -431,6 +431,28 @@ pub async fn write_secret_async(id: &str, value: Value) -> AppResult<()> {
     blocking(move || write_secret(&id, &value)).await
 }
 
+/// Un jeton est redemandé un peu avant son échéance, pour ne pas expirer pendant la requête.
+/// Champs du coffre que la session y range, à côté de l’identifiant et du mot de passe.
+pub const SESSION_FIELDS: [&str; 3] = ["accessToken", "expiresAt", "sessionKey"];
+
+/// Retire les champs de session d’un secret ; vrai s’il y en avait.
+pub fn clear_session(secret: &mut Value) -> bool {
+    let Some(fields) = secret.as_object_mut() else { return false };
+    let mut removed = false;
+    for name in SESSION_FIELDS {
+        removed |= fields.remove(name).is_some();
+    }
+    removed
+}
+
+/// Un seul rafraîchissement à la fois par entrée du coffre : deux requêtes simultanées ne doivent pas présenter
+/// le même jeton de rafraîchissement, que beaucoup de serveurs invalident à sa première utilisation.
+pub(super) fn entry_lock(secret: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    locks.entry(secret.to_string()).or_default().clone()
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Inventaire
 // ---------------------------------------------------------------------------------------------------------------
@@ -644,7 +666,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let user_changed =
         existing.as_ref().is_some_and(|existing| existing.meta.get("username") != meta.get("username"));
     if kind == KIND_BASIC && (secret_changed || user_changed) {
-        crate::accounts::sessions::clear(&mut secret);
+        clear_session(&mut secret);
     }
     if previous.as_ref() != Some(&secret) {
         write_secret(&id, &secret)?;

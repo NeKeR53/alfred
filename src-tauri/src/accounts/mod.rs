@@ -8,6 +8,7 @@ pub(crate) mod clients;
 pub(crate) mod folder_git;
 pub(crate) mod folders;
 pub(crate) mod oauth;
+mod oauth_return;
 pub(crate) mod permissions;
 pub(crate) mod secret_refs;
 pub(crate) mod sessions;

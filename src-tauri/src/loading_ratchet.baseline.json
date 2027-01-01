@@ -9,7 +9,7 @@
     "voice/whisper.rs": 1
   },
   "spawn": {
-    "accounts/oauth.rs": 1,
+    "accounts/oauth_return.rs": 1,
     "accounts/transport.rs": 2,
     "agents/adapters/app_runtime.rs": 1,
     "entry/app_update.rs": 1,

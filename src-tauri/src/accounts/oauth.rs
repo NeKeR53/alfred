@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -24,10 +24,10 @@ const FLOW_TTL: u64 = 600;
 
 /// Demande de connexion en attente du retour du navigateur. Tout ce qui sert à l’échange est figé ici au départ :
 /// modifier le fichier du client pendant la connexion ne change pas le serveur auquel le code sera envoyé.
-struct Flow {
-    client: String,
-    instance: String,
-    label: String,
+pub(super) struct Flow {
+    pub(super) client: String,
+    pub(super) instance: String,
+    pub(super) label: String,
     secret: String,
     client_id: String,
     verifier: String,
@@ -39,14 +39,6 @@ struct Flow {
 fn flows() -> MutexGuard<'static, HashMap<String, Flow>> {
     static FLOWS: OnceLock<Mutex<HashMap<String, Flow>>> = OnceLock::new();
     FLOWS.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Un seul rafraîchissement à la fois par entrée du coffre : deux requêtes simultanées ne doivent pas présenter
-/// le même jeton de rafraîchissement, que beaucoup de serveurs invalident à sa première utilisation.
-pub(crate) fn entry_lock(secret: &str) -> Arc<tokio::sync::Mutex<()>> {
-    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
-    let mut locks = LOCKS.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    locks.entry(secret.to_string()).or_default().clone()
 }
 
 fn random_token() -> String {
@@ -226,7 +218,7 @@ pub async fn access_token(state: &Arc<AppState>, client: &Client, stale: Option<
     // Le secret client et le jeton de rafraîchissement partent vers `tokenUrl` : jamais sans validation.
     clients::ensure_trusted(state, client)?;
     let (entry, _) = clients::secret_of(state, client).await?;
-    let lock = entry_lock(&entry.id);
+    let lock = vault::entry_lock(&entry.id);
     let _guard = lock.lock().await;
     // Relu sous le verrou : une requête concurrente a peut-être déjà renouvelé le jeton.
     let mut secret = read_fields(&entry.id).await?;
@@ -287,14 +279,11 @@ pub async fn access_token(state: &Arc<AppState>, client: &Client, stale: Option<
 
 /// Oublie les jetons obtenus ; le secret saisi par l’utilisateur reste en place.
 pub async fn disconnect(state: &Arc<AppState>, client: &Client) -> AppResult<Value> {
-    if client.auth.kind == AuthKind::Session {
-        return crate::accounts::sessions::forget(state, client).await;
-    }
     if !client.auth.kind.uses_token_endpoint() {
         return Err(AppError::new(format!("Le client « {} » n’a pas de connexion à fermer.", client.label)));
     }
     let (entry, _) = clients::secret_of(state, client).await?;
-    let lock = entry_lock(&entry.id);
+    let lock = vault::entry_lock(&entry.id);
     let _guard = lock.lock().await;
     let mut secret = read_fields(&entry.id).await?;
     if clear_tokens(&mut secret) {
@@ -360,7 +349,12 @@ pub async fn begin(state: &Arc<AppState>, client: &Client) -> AppResult<String> 
     Ok(url.into())
 }
 
-async fn exchange(flow: &Flow, params: &HashMap<String, String>) -> AppResult<()> {
+/// La demande de connexion que ce retour du navigateur honore, retirée : elle ne sert qu’une fois.
+pub(super) fn pending_flow(params: &HashMap<String, String>) -> Option<Flow> {
+    params.get("state").and_then(|key| flows().remove(key)).filter(|flow| flow.started + FLOW_TTL > crate::kernel::clock::now_secs())
+}
+
+pub(super) async fn exchange(flow: &Flow, params: &HashMap<String, String>) -> AppResult<()> {
     if let Some(error) = params.get("error") {
         let reason = params.get("error_description").filter(|text| !text.is_empty()).unwrap_or(error);
         return Err(AppError::new(if error == "access_denied" {
@@ -373,7 +367,7 @@ async fn exchange(flow: &Flow, params: &HashMap<String, String>) -> AppResult<()
         .get("code")
         .filter(|code| !code.is_empty())
         .ok_or_else(|| AppError::new("Le service n’a pas renvoyé de code d’autorisation."))?;
-    let lock = entry_lock(&flow.secret);
+    let lock = vault::entry_lock(&flow.secret);
     let _guard = lock.lock().await;
     let mut secret = read_fields(&flow.secret).await?;
     let client_secret = vault::field(Some(&secret), "clientSecret").map(str::to_string);
@@ -391,80 +385,6 @@ async fn exchange(flow: &Flow, params: &HashMap<String, String>) -> AppResult<()
     clear_tokens(&mut secret);
     store_tokens(&mut secret, &tokens);
     vault::write_secret_async(&flow.secret, secret).await
-}
-
-fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
-}
-
-/// La page montrée au navigateur à son retour.
-pub(super) struct Page {
-    pub(super) status: StatusCode,
-    pub(super) html: String,
-}
-
-fn page(status: StatusCode, title: &str, message: &str) -> Page {
-    let html = format!(
-        r#"<!doctype html>
-<html lang="{lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} · Alfred</title>
-<style>
-  body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.5 system-ui, sans-serif; background: #faf9f6; color: #26251f; }}
-  main {{ max-width: 440px; padding: 32px; }}
-  h1 {{ margin: 0 0 8px; font-size: 20px; }}
-  p {{ margin: 0; color: #6b695f; }}
-  @media (prefers-color-scheme: dark) {{ body {{ background: #1c1b18; color: #ecebe6; }} p {{ color: #a3a196; }} }}
-</style>
-</head>
-<body><main><h1>{title}</h1><p>{message}</p></main></body>
-</html>"#,
-        lang = crate::kernel::i18n::locale(),
-        title = escape(&crate::kernel::i18n::tr(title)),
-        message = escape(&crate::kernel::i18n::translate(message)),
-    );
-    Page { status, html }
-}
-
-/// `GET /oauth/callback` : retour du navigateur après la connexion. Le paramètre `state`, aléatoire et à usage
-/// unique, est la seule preuve que ce retour répond à une demande d’Alfred.
-pub(super) async fn finish(state: &Arc<AppState>, params: &HashMap<String, String>) -> Page {
-    let flow = params.get("state").and_then(|key| flows().remove(key)).filter(|flow| flow.started + FLOW_TTL > crate::kernel::clock::now_secs());
-    let Some(flow) = flow else {
-        return page(
-            StatusCode::BAD_REQUEST,
-            crate::kernel::i18n::fr("Connexion impossible"),
-            crate::kernel::i18n::fr("Cette demande de connexion est inconnue, déjà utilisée ou a expiré (10 minutes). Relancez la connexion depuis Alfred."),
-        );
-    };
-    match exchange(&flow, params).await {
-        Ok(()) => {
-            state.emit("clients:changed", json!({ "client": flow.client, "instance": flow.instance, "connected": true }));
-            // Le compte vient d’être connecté : on le teste aussitôt, pour qu’un module qui l’attend devienne prêt
-            // sans un clic de plus.
-            let (tested, client, instance) = (state.clone(), flow.client.clone(), flow.instance.clone());
-            tokio::spawn(async move {
-                let _ = crate::accounts::clients::test_instance(&tested, &client, &instance).await;
-            });
-            page(
-                StatusCode::OK,
-                crate::kernel::i18n::fr("Connexion réussie"),
-                &crate::kernel::i18n::fr(format!(
-                    "Le client « {} » est connecté. Vous pouvez fermer cet onglet et revenir dans Alfred.",
-                    flow.label
-                )),
-            )
-        }
-        Err(error) => {
-            state.emit(
-                "clients:changed",
-                json!({ "client": flow.client, "instance": flow.instance, "connected": false, "error": crate::kernel::i18n::translate(&error.message) }),
-            );
-            page(StatusCode::BAD_REQUEST, crate::kernel::i18n::fr("Connexion impossible"), &error.message)
-        }
-    }
 }
 
 #[cfg(test)]
