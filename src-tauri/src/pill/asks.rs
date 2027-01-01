@@ -1,18 +1,8 @@
 //! Ce que des mots demandent à voir : un contenu, l’application, un récit à lancer.
 
-
-
-
-
-
 use super::consent;
 
-
-
 use super::question::{Item, Question};
-
-
-
 
 /// Verbes qui demandent à voir, dans les cinq langues, sans accents.
 pub(super) const SEE: &[&str] = &[

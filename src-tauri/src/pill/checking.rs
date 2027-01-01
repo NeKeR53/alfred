@@ -1,11 +1,8 @@
 //! Les fichiers d’une question : présents, sinon l’agent l’apprend tout de suite.
 
-
 use super::question;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
-
-
 
 use super::{Question, viewer};
 

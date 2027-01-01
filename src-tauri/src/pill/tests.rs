@@ -1,3 +1,6 @@
+
+
+
 use super::*;
 
 fn plain(conversation: &str, text: &str) -> Report {
@@ -704,7 +707,7 @@ fn a_gesture_read_by_laya_acts_only_on_the_screen_it_read() {
     // Une carte d’autorisation ne se lit que mot pour mot.
     let mut pill = opened();
     pill.preview = None;
-    pill.queue[0].approval = Some(questions::Approval { id: "a".into(), detail: String::new(), options: Vec::new() });
+    pill.queue[0].approval = Some(crate::pill::question::Approval { id: "a".into(), detail: String::new(), options: Vec::new() });
     assert!(pill.screen().is_none());
 }
 
@@ -957,13 +960,13 @@ fn an_irreversible_action_leaves_at_the_explicit_agreement_only() {
 fn entrusting_work_is_never_a_reply() {
     let fil = "fil-confie";
     let before = now_ms();
-    assert!(!activities::only_entrusts(fil, before, "Il est 18 h."), "rien n’est confié");
+    assert!(!crate::pill::activities::live_view::only_entrusts(fil, before, "Il est 18 h."), "rien n’est confié");
     activities::entrusted(fil);
-    assert!(activities::only_entrusts(fil, before, "C’est délégué à l’agent Mails."));
+    assert!(crate::pill::activities::live_view::only_entrusts(fil, before, "C’est délégué à l’agent Mails."));
     assert_eq!(spoken(fil, before, "", None, true, false), None, "rien à dire non plus");
-    assert!(!activities::only_entrusts(fil, before, "Lesquels, ceux de Paul ?"), "une question se montre");
-    assert!(!activities::only_entrusts(fil, before, "Paul a répondu.\n\nMails lit le reste."), "un contenu se montre");
-    assert!(!activities::only_entrusts(fil, now_ms() + 1, "Il est 18 h."), "le tour suivant répond");
+    assert!(!crate::pill::activities::live_view::only_entrusts(fil, before, "Lesquels, ceux de Paul ?"), "une question se montre");
+    assert!(!crate::pill::activities::live_view::only_entrusts(fil, before, "Paul a répondu.\n\nMails lit le reste."), "un contenu se montre");
+    assert!(!crate::pill::activities::live_view::only_entrusts(fil, now_ms() + 1, "Il est 18 h."), "le tour suivant répond");
     let mut pill = Pill::default();
     pill.start_listening();
     pill.route("Lis mes mails.");
@@ -1029,12 +1032,12 @@ fn a_mirrored_approval_is_answered_with_its_options() {
     let mut pill = Pill::default();
     let mut asked = question(json!({ "question": "Écrire avec jira/creer", "actions": ["x"] }), "c1");
     asked.actions.clear();
-    asked.approval = Some(questions::Approval {
+    asked.approval = Some(crate::pill::question::Approval {
         id: "alfred-1".into(),
         detail: "Entrée".into(),
         options: vec![
-            questions::ApprovalOption { id: "once".into(), kind: "allow".into() },
-            questions::ApprovalOption { id: "deny".into(), kind: "deny".into() },
+            crate::pill::question::ApprovalOption { id: "once".into(), kind: "allow".into() },
+            crate::pill::question::ApprovalOption { id: "deny".into(), kind: "deny".into() },
         ],
     });
     pill.enqueue(asked.clone()).unwrap();
@@ -1061,12 +1064,12 @@ fn an_approval_shows_in_the_pill_while_the_agent_works_on_its_request() {
     assert!(pill.mirrors("alfred-1", true));
     let mut asked = question(json!({ "question": "Je lance l’écoute de la réunion ?", "actions": ["x"] }), "c1");
     asked.actions.clear();
-    asked.approval = Some(questions::Approval {
+    asked.approval = Some(crate::pill::question::Approval {
         id: "alfred-1".into(),
         detail: "Micro".into(),
         options: vec![
-            questions::ApprovalOption { id: "once".into(), kind: "allow".into() },
-            questions::ApprovalOption { id: "deny".into(), kind: "deny".into() },
+            crate::pill::question::ApprovalOption { id: "once".into(), kind: "allow".into() },
+            crate::pill::question::ApprovalOption { id: "deny".into(), kind: "deny".into() },
         ],
     });
     pill.enqueue(asked.clone()).unwrap();

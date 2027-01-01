@@ -1,9 +1,7 @@
 //! Ce qui a été saisi sur ce qui est montré, en attendant le message.
 
 use serde::Deserialize;
-use serde_json::{Value};
-
-
+use serde_json::Value;
 
 /// Ce que la fenêtre dit d’un message tapé par l’utilisateur.
 #[derive(Debug, Clone, Deserialize)]

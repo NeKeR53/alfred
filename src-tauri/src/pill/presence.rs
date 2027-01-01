@@ -1,14 +1,7 @@
 //! Ce que la fenêtre de la pastille a à montrer, et si elle reste à l’écran.
 
-
-
-
-
-
-
-
 use super::home_place;
-use super::{pill};
+use super::pill;
 
 /// La pastille a-t-elle encore quelque chose à montrer ?
 pub(super) fn wants_window() -> bool {

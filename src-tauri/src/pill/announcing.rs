@@ -1,21 +1,8 @@
 //! Les questions que la pastille fabrique pour montrer un contenu.
 
-
-
 use super::shown_file;
 
-
-
-
-
-
-
-
-
 use super::question::{Item, Question, Show};
-
-
-
 
 /// Début de l’identifiant d’un contenu annoncé : il ne se confond avec aucune question.
 pub const PREFIX: &str = "content:";

@@ -2,20 +2,9 @@
 
 pub use crate::kernel::contracts::user::AGENT_TARGET;
 
-
-
-
-
 use crate::kernel::contracts::user::Part;
 use serde_json::Value;
 use serde_json::json;
-
-
-
-#[cfg(not(test))]
-
-
-
 
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";

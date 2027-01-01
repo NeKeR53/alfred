@@ -1,16 +1,10 @@
 //! Ce qui sonne : un son ou une vidéo de la pastille, et depuis quand elle s’est tue.
 
-
-
-
-
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-
-use super::{Pill};
+use super::Pill;
 
 /// Après la vidéo, sa transcription peut encore arriver.
 pub(super) const LINGERS: Duration = Duration::from_secs(8);

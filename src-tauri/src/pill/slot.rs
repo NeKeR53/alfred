@@ -1,10 +1,5 @@
 //! Les raccourcis globaux de la pastille, un par geste.
 
-
-
-
-
-
 use crate::kernel::error::{AppError, AppResult};
 
 /// Les raccourcis globaux de la pastille.

@@ -11,10 +11,10 @@
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
 use super::publish::show_if_ours;
-use super::targets::{SUMMARY};
+use super::targets::SUMMARY;
 use super::targets;
 use super::order;
-pub(super) use super::listening::{Note};
+pub(super) use super::listening::Note;
 pub use super::listening::{Recording, Mic, Big};
 use std::sync::Arc;
 

@@ -6,7 +6,6 @@
 //! - **Démarrer à gauche** : au milieu, entre la dernière application et l’heure (ou la météo, si elle est là).
 //! - Trop étroit : les agents se serrent. Encore trop étroit, ou barre illisible : Alfred retourne près de l’heure.
 
-
 /// Cotes de `Companion`, en pixels CSS : le visage, et la distance entre deux agents, au large puis serrés.
 const FACE: f64 = 26.0;
 const WIDE: f64 = 39.0;

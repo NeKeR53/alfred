@@ -4,7 +4,7 @@ use crate::meetings::api::{Guess, Moment};
 use super::shown_file;
 use super::plan;
 use serde::{Deserialize, Serialize};
-use super::shown_file::{ShownFile};
+use super::shown_file::ShownFile;
 use super::answer::{Answer, Browse};
 
 pub const MAX_DETAIL: usize = 70;

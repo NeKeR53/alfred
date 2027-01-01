@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::answer::{Answer};
-use super::question::{Question};
+use super::answer::Answer;
+use super::question::Question;
 use super::questions::{self};
 use super::{pill, Pill};
 use crate::kernel::error::AppResult;

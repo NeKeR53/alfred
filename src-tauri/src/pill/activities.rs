@@ -38,7 +38,7 @@ use crate::kernel::state::AppState;
 pub const EVENT: &str = "pill:activities";
 /// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
 pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
-pub use crate::kernel::contracts::user::{Task};
+pub use crate::kernel::contracts::user::Task;
 pub use crate::agents::api::STOP_REQUEST;
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
@@ -572,6 +572,9 @@ pub fn test_find_delegation(coordinator: &str) -> Option<(String, Option<String>
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::activities::registry::Running;
+    use crate::pill::activities::registry::Registry;
+    use crate::pill::activities::registry::TURN_SAFETY_MS;
     use super::*;
 
     fn agent(label: &str, conversation: &str) -> New {

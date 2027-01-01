@@ -6,10 +6,9 @@
 //! La lecture du modèle se fait hors du verrou de la pastille. Au retour, elle ne vaut que pour la même question et le
 //! même contenu devant.
 
-
-pub(super) use super::asks::{described};
+pub(super) use super::asks::described;
 use super::question;
-pub(super) use super::ranks::{rank_of};
+pub(super) use super::ranks::rank_of;
 pub use super::gesture::{Act, Screen, Heard};
 use std::collections::HashSet;
 use std::sync::Arc;

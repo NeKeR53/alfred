@@ -1,17 +1,6 @@
 //! Ce que la pastille montre d’une réponse préparée en réunion, et sa fin.
 
-
-
-
-
-
 use serde::Serialize;
-
-
-
-
-
-
 
 /// Ce que montre la pastille.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

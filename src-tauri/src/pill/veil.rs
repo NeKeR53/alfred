@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-
 use super::adapters::veil as native;
 use super::adapters::window;
 use super::adapters::screen::Screen;

@@ -1,15 +1,9 @@
 //! Les gestes mal compris que la pastille apprend, en arrière-plan.
 
-
-
 use super::lesson::{Noted, Lesson};
 use std::sync::Arc;
 
-
-
-
-
-use super::{consent};
+use super::consent;
 
 use crate::ai::api::{Decisions, Entry, Gesture, GestureDone, Named, Routing, Status, GESTURE_ID, GESTURE_MAX_WORDS};
 use crate::kernel::state::AppState;

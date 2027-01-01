@@ -5,8 +5,8 @@
 //! « précédente » n’en sont pas : elles changent de contenu. « La deux » n’est pas un instant : un instant a une unité.
 
 use super::consent;
-use super::order::{Order};
-use super::orders::{COURTESIES};
+use super::order::Order;
+use super::orders::COURTESIES;
 
 /// Le saut de « avance » et « recule » sans durée.
 pub(super) const STEP: i32 = 10;

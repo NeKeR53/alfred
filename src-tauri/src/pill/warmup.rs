@@ -1,14 +1,8 @@
 //! Laya et la recherche se préparent quand l’utilisateur commence à parler ou à écrire.
 
-
 use crate::kernel::state::AppState;
 
-
 use std::sync::Arc;
-
-
-
-
 
 /// L’utilisateur commence à parler ou à écrire, par n’importe quel chemin : Laya et la recherche se chargent pendant ce
 /// temps (AP-91, AP-120). Sa demande ne les attendra pas.

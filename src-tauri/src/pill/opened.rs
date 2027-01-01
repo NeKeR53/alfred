@@ -1,9 +1,7 @@
 //! Ce qui a été ouvert en grand, ce qui en a été vu, et le compte rendu qu’il en reste.
 
-
 use super::targets;
 use super::{Question, Report};
-
 
 /// Un contenu ouvert, et ses cartes tant que la vue reste.
 #[derive(Debug)]

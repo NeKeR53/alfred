@@ -1,9 +1,11 @@
+
+use crate::pill::sound::mirror;
+use crate::pill::sound::playing;
+use crate::pill::sound::sounding;
 use std::path::{Path, PathBuf};
-
 use serde_json::json;
-
 use super::super::orders::Order;
-use super::super::{contents, questions, Effect, Phase, Pill};
+use super::super::{questions, Effect, Phase, Pill};
 use super::*;
 
 /// Une diapo (une page HTML qui lie une vidéo), une vidéo, puis une image.
@@ -175,7 +177,7 @@ fn a_clip_of_a_link_comes_back_to_the_same_slide_and_word() {
         let run = pill.telling().map(|told| told.state);
         assert_eq!(run, Some("waiting"));
         let question = pill.preview.clone().unwrap().0;
-        let clip = contents::of_clip("c1", "Mails", Path::new("/tmp/essai/demo.mp4"), Some(120));
+        let clip = crate::pill::announcing::of_clip("c1", "Mails", Path::new("/tmp/essai/demo.mp4"), Some(120));
         pill.open_clip(clip);
         settle(&mut pill);
         assert_eq!(wanted(&pill), (true, Some(120.0)), "{back}");

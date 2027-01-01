@@ -1,8 +1,6 @@
 //! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, la carte à cocher, et l’envoi des
 //! demandes que `meetings` en tire.
 
-
-
 use super::targets;
 use super::answer;
 use std::sync::Arc;

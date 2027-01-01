@@ -2,12 +2,11 @@
 
 use super::orders::carry::carry_out;
 use super::targets;
-pub(super) use super::activities::{agent_works};
+pub(super) use super::activities::agent_works;
 pub(crate) use super::once::{news_of, first_aloud};
-pub(super) use super::leader::{pill_conversation};
+pub(super) use super::leader::pill_conversation;
 
-pub(super) use super::targets::{open_target};
-
+pub(super) use super::targets::open_target;
 
 use crate::kernel::state::AppState;
 use std::sync::Arc;

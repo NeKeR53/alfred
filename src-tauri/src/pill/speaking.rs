@@ -1,7 +1,5 @@
 //! Avec qui la pastille parle maintenant.
 
-
-
 use super::{other_leader, pill, Pill, FRESH};
 use crate::ai::api::Target;
 use crate::kernel::state::AppState;

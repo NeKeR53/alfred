@@ -1,15 +1,6 @@
 //! Un contenu annoncé, pas encore lu.
 
-
-
-
-
-
-
-
-use super::question::{Question};
-
-
+use super::question::Question;
 
 /// Un contenu annoncé, en mémoire.
 #[derive(Debug, Clone, PartialEq)]

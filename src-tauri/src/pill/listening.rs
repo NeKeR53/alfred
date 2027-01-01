@@ -1,8 +1,7 @@
 //! Ce que la pastille sait de l’écoute d’une réunion : les notes, le micro, la vue en grand.
 
-
 use serde::Serialize;
-use super::{Report};
+use super::Report;
 use crate::kernel::contracts::user::Part;
 
 /// Ce que la pastille dit d’une écoute.

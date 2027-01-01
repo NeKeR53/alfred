@@ -1,20 +1,14 @@
 //! Le récit dit à voix haute : une étape après l’autre, tant que la vue le demande.
 
-
-use super::story::{Hold};
+use super::story::Hold;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
-
-
-
-
-
 use super::story::GLANCE;
-use super::{Pill};
+use super::Pill;
 use crate::meetings::api::AlfredInMeeting;
 use crate::kernel::state::AppState;
 use crate::voice::api::{Speaker, Told};

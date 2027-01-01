@@ -7,7 +7,7 @@
 //!   suivent. Sa première phrase vaut alors correction.
 
 
-use super::learning::{learn};
+use super::learning::learn;
 use super::targets;
 use super::question;
 pub use super::lesson::{Unclear, Noted, Made, Lesson};
@@ -16,9 +16,11 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use super::gesture::{Act, Screen};
 use super::gestures::{self};
-use super::answer::{Answer};
+use super::answer::Answer;
 use super::questions::{self};
 use super::{consent, prepared, run, Effect, Phase, Pill, publish};
+#[cfg(test)]
+use super::question::Question;
 use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{Gesture, Source};
@@ -335,6 +337,8 @@ pub fn left_since_yesterday(question: Question, text: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::learning::note;
+    use crate::pill::question::Question;
     use super::super::{now_ms, Heard};
     use super::*;
     use crate::accounts::clients::testing::test_state;

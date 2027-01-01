@@ -1,9 +1,8 @@
 //! Ce qu’un ordre fait hors de la pastille.
 
-
 use super::super::activities::live_view;
 use super::super::targets;
-use super::super::order::{Order};
+use super::super::order::Order;
 use std::sync::Arc;
 use serde_json::{json, Value};
 use super::super::{hearing, live, player, tell};

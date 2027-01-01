@@ -6,13 +6,11 @@
 //!
 //! Voix coupée (silence, appel, réunion, voix éteinte) : les mots continuent, à la vitesse de lecture.
 
-use super::story::{GLANCE};
-
-
+use super::story::GLANCE;
 use super::question;
 use super::story::{Hold, Step};
-pub(super) use super::story::{Tale};
-pub use super::story::{Telling};
+pub(super) use super::story::Tale;
+pub use super::story::Telling;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use serde_json::{json, Value};
@@ -20,12 +18,10 @@ use super::exchange::Exchange;
 use super::gesture::{Act, Heard, Screen};
 use super::gestures::{self};
 use super::answer::{Answer, Browse, SpokenPreview};
-use super::question::{Question};
+use super::question::Question;
 use super::questions::{self};
 use super::shown_file::Kind;
 use super::{Effect, Phase, Pill};
-
-
 
 /// Débit de la voix tant qu’aucune étape n’a été dite, en caractères par seconde, et ses bornes.
 const RATE: f32 = 14.5;
@@ -608,6 +604,13 @@ fn is_said(text: &str, phrases: &[&str]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+    use crate::voice::api::{Speaker, Told};
+    use tokio::sync::oneshot;
+    use crate::pill::narrate::TICK;
+
+
+    use crate::pill::narrate::play;
     use super::*;
     use crate::kernel::held::{Guard, Mutex as Held};
     use serde_json::json;
@@ -619,7 +622,7 @@ mod tests {
     fn shown(args: Value) -> Pill {
         let mut pill = Pill::default();
         let question = questions::parse(&questions::spread(&args), "agent:documents", "Documents", 1).unwrap();
-        pill.open_content(super::super::contents::of_question(question));
+        pill.open_content(crate::pill::announcing::of_question(question));
         pill.follow_tale();
         pill
     }
@@ -1025,10 +1028,10 @@ mod tests {
             let args = json!({ "question": "Q", "show": { "label": "Un", "body": "Texte", "say": "Bonjour." } });
             let mut question = questions::parse(&questions::spread(&args), "c", "Alfred", 1).unwrap();
             question.told_by(&crate::voice::library::Wanted { id: voice.map(str::to_string), name: voice.map(str::to_string), hint: None });
-            super::super::contents::of_question(question).items
+            crate::pill::announcing::of_question(question).items
         };
         let mut pill = Pill::default();
-        pill.open_content(super::super::contents::of_items("c", "Alfred", "2 contenus", [told(Some("camille")), told(None)].concat()));
+        pill.open_content(crate::pill::announcing::of_items("c", "Alfred", "2 contenus", [told(Some("camille")), told(None)].concat()));
         pill.follow_tale();
         assert_eq!(pill.telling().unwrap().voice.as_deref(), Some("camille"));
         tell(&mut pill);

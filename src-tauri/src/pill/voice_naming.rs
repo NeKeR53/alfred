@@ -1,15 +1,9 @@
 //! La voix de la réunion à nommer : la question d’Alfred et le pas qui suit.
 
+pub use super::question::Own;
+use super::question::Question;
 
-
-
-
-
-pub use super::question::{Own};
-use super::question::{Question};
-
-
-use crate::meetings::api::{Moment};
+use crate::meetings::api::Moment;
 
 /// Ce qu’il reste à faire hors du verrou de la pastille.
 #[derive(Debug, Clone, PartialEq)]

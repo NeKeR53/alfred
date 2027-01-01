@@ -1,6 +1,5 @@
 //! Le registre derrière son verrou, et ce qui se lit sans rien changer.
 
-
 use super::super::limits::SHORT_REPLY;
 use std::sync::{Mutex, OnceLock};
 use serde_json::Value;

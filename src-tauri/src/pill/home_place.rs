@@ -3,10 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-
-
 use super::home::{Follower, Spot};
-
 
 pub(super) static WANTED: AtomicBool = AtomicBool::new(false);
 

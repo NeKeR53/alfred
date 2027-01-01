@@ -15,7 +15,6 @@ use super::answered_turns;
 use super::announcement;
 use std::collections::{HashMap, HashSet};
 
-
 use super::{exchange, subject};
 use super::{Agents, Answer, Done, Pages, Phase, Question, Report, Sent};
 

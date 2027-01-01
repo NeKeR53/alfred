@@ -11,8 +11,7 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
-
-pub(super) use super::held_back::{LONGEST};
+pub(super) use super::held_back::LONGEST;
 
 use super::activities::Worker;
 use super::announcing;
@@ -524,6 +523,10 @@ impl Pill {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::held_back::leaves;
+    use crate::pill::held_back::counted;
+    use crate::pill::held_back::may_come;
+
     use serde_json::{json, Value};
 
     use super::super::questions;
@@ -531,7 +534,7 @@ mod tests {
 
     /// Un mail qu’il a demandé à voir : seul un contenu de ce genre fait une carte (AP-145).
     fn mail(pill: &mut Pill, run: &str, title: &str) -> String {
-        let question = contents::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
+        let question = crate::pill::announcing::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
         pill.joined(run, &question).unwrap_or_else(|| {
             let id = pill.announce_from(run, question);
             pill.told(Report { title: Some(title.into()), content: Some(id.clone()), asked_to_see: true, ..Report::of("agent:mails", "") });
@@ -842,9 +845,9 @@ mod tests {
         pretend_call();
         assert!(!may_come().await);
         pretend(false, false);
-        stage::pretend_full_screen(true);
+        crate::pill::stage::pretend_full_screen(true);
         assert!(!may_come().await);
-        stage::pretend_full_screen(false);
+        crate::pill::stage::pretend_full_screen(false);
         assert!(may_come().await);
         // « Ne pas déranger » peut durer des jours, et un son n’est pas un appel : la carte sort, sans voix.
         pretend_quiet();

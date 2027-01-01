@@ -14,10 +14,10 @@ use super::order;
 pub(super) use super::typed_notes::{Typed, Note};
 
 use serde_json::{json, Value};
-use super::gesture::{Screen};
+use super::gesture::Screen;
 use super::gestures::{self};
-use super::answer::{Answer};
-use super::question::{Question};
+use super::answer::Answer;
+use super::question::Question;
 use super::questions::{self};
 use super::{consent, orders, Pill};
 
@@ -149,6 +149,7 @@ fn joined(text: String, contexts: &[Value]) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use super::super::now_ms;
     use super::*;
 
@@ -239,7 +240,7 @@ mod tests {
     fn approvals_and_contents_keep_their_own_rule() {
         let mut pill = Pill::default();
         let id = asked(&mut pill, "c1", "Publier ?", 2_000);
-        pill.queue[0].approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+        pill.queue[0].approval = Some(crate::pill::question::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
         assert_eq!(pill.typed(&typed("c1", "mails", 1_000, "oui")), None);
         assert_eq!(cards(&pill), [id]);
     }

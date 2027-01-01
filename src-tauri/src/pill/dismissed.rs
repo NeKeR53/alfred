@@ -1,11 +1,7 @@
 //! Les cartes « suite » fermées : la réunion le note, en arrière-plan.
 
-
-
-
-
-use super::{pill};
-use crate::meetings::api::{Followups};
+use super::pill;
+use crate::meetings::api::Followups;
 use crate::kernel::state::AppState;
 
 /// Les cartes fermées depuis le dernier affichage : leurs propositions sont écartées pour de bon.

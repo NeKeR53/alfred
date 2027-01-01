@@ -13,14 +13,14 @@
 
 use super::ranks;
 pub use super::voice_naming::{Own, Step};
-pub(super) use super::voice_naming::{Applied};
+pub(super) use super::voice_naming::Applied;
 use std::sync::Arc;
 use std::time::Duration;
 use serde_json::{json, Value};
 use super::consent::{self, plain, says};
-use super::gesture::{Act};
+use super::gesture::Act;
 use super::question::{Action, Question};
-use super::answer::{Answer};
+use super::answer::Answer;
 use super::questions::{self};
 use super::{Effect, Phase, Pill, Undo, UNDO_MS};
 use crate::kernel::error::{AppError, AppResult};

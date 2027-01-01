@@ -1,18 +1,5 @@
 //! Les passages d’automatisation finis, que la pastille apprend en se prenant.
-use super::{Pill};
-
-
-
-
-
-
-
-
-
-#[cfg(not(test))]
-
-
-
+use super::Pill;
 
 /// Un passage de `automation` est fini : le suivant porte le même nom, et fait sa propre nouvelle, même si celle-ci n’est
 /// pas encore ouverte.

@@ -5,11 +5,10 @@
 //! ou de celle d’avant, est donc l’écho ; un ordre reconnu en entier passe, sauf si ces mêmes mots y sont.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use super::live::Sentence;
 use super::{consent, Pill};
-
 
 /// Après la voix, sa transcription peut encore arriver.
 const LINGERS: Duration = Duration::from_secs(12);

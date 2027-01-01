@@ -1,16 +1,5 @@
 //! Les rangs dits à la voix, dans les cinq langues.
 
-
-
-
-
-
-
-
-
-
-
-
 /// « Le dernier », dans les cinq langues, sans accents.
 pub(super) const LAST: &[&str] = &["dernier", "derniere", "last", "letzte", "letzten", "letztes", "ultimo", "ultima"];
 

@@ -1,14 +1,10 @@
 //! Ce que des mots font de ce qui est affiché, et l’écran qu’ils visent.
 
-
-
-
 use super::question;
 use super::answer::{Answer, Browse};
 use super::question::{Item, Question};
 
-
-use crate::ai::api::{Gesture};
+use crate::ai::api::Gesture;
 
 /// Ce que des mots font de la question ou du contenu affiché.
 #[derive(Debug, Clone, PartialEq)]

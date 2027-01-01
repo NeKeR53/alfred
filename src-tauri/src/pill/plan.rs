@@ -3,12 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value};
-
-
-
-
-
+use serde_json::Value;
 
 /// Une action prête à partir.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

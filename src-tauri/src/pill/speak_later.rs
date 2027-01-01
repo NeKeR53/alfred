@@ -1,17 +1,10 @@
 //! Une phrase à dire à la voix, en arrière-plan.
 
-
-
-
-use std::sync::{Arc};
-
-
-
+use std::sync::Arc;
 
 use crate::kernel::state::AppState;
 #[cfg(not(test))]
 use crate::voice::api::Speech;
-
 
 /// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
 #[cfg(not(test))]
@@ -23,8 +16,12 @@ pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: crate::vo
     });
 }
 
+/// Ce que la voix aurait dit, dans les essais.
+#[cfg(test)]
+pub(super) static HEARD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// Les tests n’ont pas de voix : ce qu’elle dirait.
 #[cfg(test)]
 pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: crate::voice::api::Speaker) {
-    tests::HEARD.lock().unwrap().push(phrase);
+    HEARD.lock().unwrap().push(phrase);
 }

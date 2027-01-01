@@ -5,10 +5,6 @@
 //! la réponse, puis les missions confiées pendant ces tours (`asked_in`) et leurs retours (`task:<mission>:…`), sans
 //! limite de générations. Sans lien sûr, la carte reste.
 
-
-
-
-
 use super::question::Question;
 use super::{pill, Phase, Pill, Report};
 use crate::kernel::state::AppState;

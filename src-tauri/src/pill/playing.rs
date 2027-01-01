@@ -1,13 +1,7 @@
 //! La lecture d’un son ou d’une vidéo : le lecteur, le détour, ce que la vue en montre.
 
-
-
-
-
 use super::story;
 use serde::{Deserialize, Serialize};
-
-
 
 /// Le lecteur du contenu de devant.
 #[derive(Debug, Clone, PartialEq)]

@@ -2,7 +2,7 @@
 
 use super::super::asks;
 use super::super::gesture;
-pub(in crate::pill) use super::super::order::{Closed};
+pub(in crate::pill) use super::super::order::Closed;
 use serde_json::Value;
 use serde_json::json;
 #[cfg(test)]

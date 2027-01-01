@@ -4,7 +4,6 @@
 //! second complète seulement : attendu par l’utilisateur, sujet et demande qui manquaient. Il en va de même à voix haute.
 //! Sans identifiant (ancien appel, suite d’une fin déjà reçue), rien n’est retenu.
 
-
 use super::activities::Worker;
 use std::collections::VecDeque;
 use super::subject::Reminder;

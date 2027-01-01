@@ -1,6 +1,5 @@
 //! Le compte rendu que la pastille montre, et son numéro.
 
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Serialize;
 use super::activities::Worker;

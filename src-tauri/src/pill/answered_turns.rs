@@ -2,8 +2,6 @@
 
 use std::collections::{HashSet, VecDeque};
 
-
-
 #[derive(Debug, Default)]
 pub(super) struct Settled {
     /// Identifiants de tours, et marques de missions.

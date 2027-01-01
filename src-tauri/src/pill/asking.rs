@@ -1,7 +1,7 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
 use super::held_back;
-pub(super) use super::checking::{check_files};
+pub(super) use super::checking::check_files;
 use super::adapters::window;
 use super::targets;
 use super::question;

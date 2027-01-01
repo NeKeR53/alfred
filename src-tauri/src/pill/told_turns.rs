@@ -2,7 +2,6 @@
 
 use std::collections::VecDeque;
 
-
 #[derive(Debug, Default)]
 pub(super) struct Turns {
     pub(super) told: VecDeque<(String, String)>,

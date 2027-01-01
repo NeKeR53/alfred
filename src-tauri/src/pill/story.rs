@@ -1,17 +1,8 @@
 //! Un récit en cours : ses étapes, ce qui le retient, ce que la vue en montre.
 
-
-
 use super::question;
 use std::time::{Duration, Instant};
 use serde::Serialize;
-
-
-
-
-
-
-
 
 /// Pourquoi le récit attend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

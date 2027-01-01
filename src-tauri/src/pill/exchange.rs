@@ -5,7 +5,7 @@
 use super::targets;
 use std::time::Instant;
 use super::question::Question;
-use super::{Report};
+use super::Report;
 
 /// La dernière conversation montrée, et quand.
 #[derive(Debug, Clone)]
@@ -37,6 +37,8 @@ impl Exchange {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::limits::FRESH;
+    use crate::pill::state::Pill;
     use super::*;
     use crate::pill::{activities::Worker, Phase};
 

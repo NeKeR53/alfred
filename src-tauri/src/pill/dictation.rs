@@ -2,7 +2,7 @@
 
 use super::meeting_session;
 use super::learning;
-pub(super) use super::warmup::{prepare_to_hear};
+pub(super) use super::warmup::prepare_to_hear;
 use super::slot;
 use crate::kernel::state::AppState;
 use crate::voice::api::vad::Endpointer;

@@ -3,7 +3,7 @@
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use serde_json::json;
-use super::{CONVERSATION_SETTING};
+use super::CONVERSATION_SETTING;
 use super::targets;
 use crate::kernel::state::AppState;
 

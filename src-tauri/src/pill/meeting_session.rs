@@ -1,18 +1,9 @@
 //! La réponse en réunion en cours, ou son absence.
 
-
-
-
-
 use super::meeting_view::Decision;
-use std::sync::{Mutex};
-
+use std::sync::Mutex;
 
 use tokio::sync::{mpsc, watch};
-
-
-
-
 
 pub(super) struct Running {
     pub(super) stop: watch::Sender<bool>,

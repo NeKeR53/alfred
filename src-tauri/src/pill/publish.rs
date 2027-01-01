@@ -13,7 +13,7 @@ use super::held_back;
 use super::dismissed;
 pub(super) use super::effect::Hooks;
 use super::adapters::journal;
-use super::presence::{stays};
+use super::presence::stays;
 use super::adapters::window;
 use super::activities::live_view;
 use super::adapters::tasks;

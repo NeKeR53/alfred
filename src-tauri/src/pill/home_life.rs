@@ -8,7 +8,7 @@
 
 use super::publish::hovered;
 use super::home_place::{WANTED, follower};
-pub use super::home_place::{spot};
+pub use super::home_place::spot;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};

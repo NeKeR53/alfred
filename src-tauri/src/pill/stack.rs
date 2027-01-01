@@ -15,7 +15,7 @@ use super::targets;
 use super::question;
 use super::answer;
 pub use super::cards::{Card, Line, StackView};
-use super::cards::{Closing};
+use super::cards::Closing;
 use serde_json::Value;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use super::exchange::Exchange;
@@ -749,6 +749,7 @@ fn closed(question: Question) -> Effect {
 
 #[cfg(test)]
 mod tests {
+
     use serde_json::{json, Value};
 
     use super::super::{pill_context, questions, Answer};
@@ -765,7 +766,7 @@ mod tests {
     fn approval(pill: &mut Pill) -> String {
         let id = asked(pill, "Écrire à Paul ?", "c9");
         let question = pill.queue.iter_mut().find(|question| question.id == id).unwrap();
-        question.approval = Some(questions::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
+        question.approval = Some(crate::pill::question::Approval { id: "accord-1".into(), detail: String::new(), options: Vec::new() });
         id
     }
 

@@ -1,11 +1,7 @@
 //! Un geste mal compris : ce qui reste à apprendre.
 
-
-
-
-use super::gesture::{Screen};
-use super::question::{Question};
-
+use super::gesture::Screen;
+use super::question::Question;
 
 use crate::ai::api::{Gesture, Source};
 

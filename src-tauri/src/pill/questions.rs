@@ -12,6 +12,8 @@
 
 mod asked;
 mod answering;
+#[cfg(test)]
+pub use super::answer::{Browse, SpokenPreview};
 pub use super::question::{MAX_DETAIL, MAX_ITEMS, MAX_SHOWS, MAX_ACTIONS, SHOW_ACTION, Status, Field, MarkSpan, ShowAction, Show, Item, Choice, Action, Sheet, Question, room};
 use super::question::{MAX_CHOICE_DESCRIPTION, MAX_SHOW_LABEL, MAX_CAPTION, MAX_FIELDS, MAX_FIELD_VALUE, MAX_BODY, MAX_SAY, MAX_MARKS, MAX_SOURCES, MAX_SOURCE, MAX_DONE, MAX_ID, MAX_VALUE, MAX_SLOT, MAX_DAYS, MAX_STEPS};
 use asked::length;
@@ -21,7 +23,7 @@ pub(super) use answering::words;
 
 use serde_json::{json, Value};
 use super::shown_file::{Kind, ShownFile};
-use super::{consent};
+use super::consent;
 use crate::kernel::i18n;
 
 pub use crate::automations::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
@@ -159,6 +161,10 @@ pub fn tool() -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::answer::Browse;
+    use crate::pill::answer::Spoken;
+    use crate::pill::answer::SpokenPreview;
+    use crate::pill::question::Room;
     use super::*;
     use crate::kernel::error::AppResult;
 

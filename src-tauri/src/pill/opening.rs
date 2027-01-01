@@ -6,8 +6,8 @@
 
 pub(crate) use super::publish::view_failed as failed;
 pub(super) use super::opened::{Opening, report_of};
-use super::opened::{unshown_text};
-use super::opened::{Exit};
+use super::opened::unshown_text;
+use super::opened::Exit;
 use super::{contents, Phase, Pill, Question};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -118,6 +118,7 @@ pub(super) fn seen(state: &AppState, content: &str) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::report::Report;
     use super::*;
 
     const BODY: &str = "Une ligne.\nUne autre.";

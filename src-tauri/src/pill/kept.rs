@@ -11,14 +11,14 @@
 
 use super::activities::Worker;
 use super::opened;
-pub use super::opened::{Seen};
-pub(super) use super::opened::{Exit};
+pub use super::opened::Seen;
+pub(super) use super::opened::Exit;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use super::opened::{Opening};
+use super::opened::Opening;
 use super::{contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;

@@ -10,12 +10,12 @@
 use super::targets;
 use super::asks;
 pub use super::announcing::{PREFIX, is_long, of_text};
-use super::announcing::{announced};
+use super::announcing::announced;
 use super::asks::{wants, asks_for};
 pub(super) use super::asks::{asked_for, asks_to_see};
 
 use super::opened;
-pub use super::announcement::{Announced};
+pub use super::announcement::Announced;
 use serde_json::{json, Value};
 use super::adapters::tasks;
 use super::consent;
@@ -26,8 +26,8 @@ pub(super) use super::adapters::contents_store::write;
 use super::adapters::contents_store::KEPT;
 #[cfg(test)]
 pub(super) use super::adapters::contents_store::stored_in;
-use super::gesture::{Screen};
-use super::question::{Question};
+use super::gesture::Screen;
+use super::question::Question;
 use super::questions::{self};
 use super::Pill;
 use crate::kernel::error::{AppError, AppResult};
@@ -417,6 +417,8 @@ const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, i
 
 #[cfg(test)]
 mod tests {
+    use crate::pill::announcing::of_question;
+
     use super::super::{Effect, Phase, Report};
     use super::*;
     use crate::accounts::clients::testing::test_state;
@@ -426,7 +428,7 @@ mod tests {
     /// AP-149 : « montre » reste dans la grande vue ; seule une demande en toutes lettres ouvre l’application.
     #[test]
     fn only_the_words_for_the_app_open_it() {
-        use super::{asks_app, AppAsk};
+        use super::super::asks::{asks_app, AppAsk};
         for said in ["ouvre Alfred", "Ouvre l’application.", "Alfred, ouvre l’appli s’il te plaît", "open the app", "öffne Alfred", "abre la aplicación"] {
             assert_eq!(asks_app(said), Some(AppAsk::Window), "{said}");
         }
@@ -683,7 +685,7 @@ mod tests {
             assert_eq!(pill.asked_meeting(said).as_deref(), Some("meeting:m1#summary"), "{said}");
         }
         assert_eq!(pill.asked_meeting("montre mes tickets"), None);
-        assert!(matches!(pill.route("montre la réunion"), Effect::Open { conversation } if super::super::hearing::offered(&conversation) == Some(("m1", super::super::hearing::Part::Summary))));
+        assert!(matches!(pill.route("montre la réunion"), Effect::Open { conversation } if crate::pill::targets::offered(&conversation) == Some(("m1", super::super::hearing::Part::Summary))));
         assert_eq!(pill.asked_meeting("montre la réunion"), None, "ouverte, elle n’attend plus");
     }
 

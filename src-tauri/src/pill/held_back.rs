@@ -1,12 +1,7 @@
 //! Ce qui retient les nouvelles : tant qu’il est occupé, elles attendent, puis sortent sans clic.
 
-
-
-
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-
 
 use super::{pill, stage, Phase};
 use crate::kernel::state::AppState;

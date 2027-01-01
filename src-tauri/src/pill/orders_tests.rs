@@ -1,8 +1,9 @@
+
+
+
 use std::collections::BTreeMap;
 use std::time::Instant;
-
 use serde_json::{json, Value};
-
 use super::super::questions;
 use super::super::{Effect, Pill};
 use super::*;
@@ -38,8 +39,8 @@ fn announced(pill: &mut Pill, title: &str) -> String {
 
 fn approval() -> questions::Question {
     let mut question = questions::parse(&json!({ "question": "Publier la page ?", "choices": ["Plus tard"] }), "c9", "Builder", 1).unwrap();
-    let option = |id: &str, kind: &str| questions::ApprovalOption { id: id.into(), kind: kind.into() };
-    question.approval = Some(questions::Approval { id: "a1".into(), detail: String::new(), options: vec![option("once", "allow"), option("no", "deny")] });
+    let option = |id: &str, kind: &str| crate::pill::question::ApprovalOption { id: id.into(), kind: kind.into() };
+    question.approval = Some(crate::pill::question::Approval { id: "a1".into(), detail: String::new(), options: vec![option("once", "allow"), option("no", "deny")] });
     question
 }
 
@@ -462,7 +463,7 @@ fn a_tale_asked_in_the_conversation_is_told_and_driven() {
     assert_eq!(pill.route_aloud("Ok Alfred, lance la présentation", None), Effect::None);
     pill.follow_tale();
     assert!(pill.telling().is_some() && pill.tale_talks(), "ouverte, et elle se raconte");
-    assert!(super::super::contents::asks_to_start("Ok Alfred, lance la présentation"));
+    assert!(crate::pill::asks::asks_to_start("Ok Alfred, lance la présentation"));
 }
 
 #[test]

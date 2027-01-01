@@ -176,7 +176,7 @@ pub(crate) use leader::in_alfred_thread;
 pub use limits::{SHORT_REPLY, UNDO_MS};
 use limits::{now_ms, shown_text, AGENTS_AFTER, BRIEF_MS, FRESH, HEARING_MS, MAX_TEXT, RECENT, REPLY_MS};
 pub use phase::{Done, Phase, Undo};
-pub use report::{Report};
+pub use report::Report;
 pub use sent::SentView;
 use sent::{Handed, Sent};
 use served::{served, shown_path};
@@ -190,7 +190,7 @@ use stop::stop_what_runs;
 use surface::{Pages, Passing, Showing, Surface};
 pub use commands::handle;
 
-pub use view::{View};
+pub use view::View;
 use view::shortcut_text;
 
 pub(crate) use publish::conversation_deleted;

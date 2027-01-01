@@ -10,17 +10,16 @@
 
 mod reading;
 pub(super) mod carry;
+#[cfg(test)]
+pub(crate) use reading::of_action;
 pub(super) mod decide;
 mod apply;
 pub(super) use super::orders::decide::{decide, learn_voices};
-
 
 pub(crate) use super::orders::carry::{told, said_aloud};
 use super::announcing;
 
 pub use super::order::{Front, Order, Read};
-
-
 
 pub use reading::read;
 
@@ -28,15 +27,15 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use super::consent;
 use super::answer::{Browse, SpokenPreview};
-use super::question::{Question};
+use super::question::Question;
 use super::questions::{self};
 use super::{contents, media_words, Effect, Phase, Pill, Surface};
 pub(super) use crate::ai::api::{bare_words, COURTESIES};
-pub(crate) use crate::ai::api::{bare};
+pub(crate) use crate::ai::api::bare;
 use crate::kernel::error::{AppError, AppResult};
 use crate::desk::api::Desk;
 use super::ties::laya;
-use crate::ai::api::{Source};
+use crate::ai::api::Source;
 use crate::kernel::state::AppState;
 use crate::voice::api::LibraryVoice;
 use crate::voice::api as library;

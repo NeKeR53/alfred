@@ -16,7 +16,7 @@
 //! - Prendre ou rendre un raccourci passe par le fil principal, qui lit aussi `STATE` à chaque appui : `STATE` n’est
 //!   jamais tenu pendant cet appel, sinon les deux s’attendraient.
 
-pub use super::slot::{Slot};
+pub use super::slot::Slot;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 

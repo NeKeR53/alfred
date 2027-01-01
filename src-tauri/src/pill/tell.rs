@@ -9,12 +9,9 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
-
 use super::speak_later::say_later;
 use super::announcing;
 pub use super::targets::{PAGE_TARGET, TOLD_EVENT};
-
-
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -24,9 +21,6 @@ use crate::agents::api::Kind;
 use super::question::Question;
 use super::subject::Reminder;
 use crate::kernel::state::AppState;
-#[cfg(not(test))]
-
-
 pub use super::targets::AGENT_TARGET;
 pub use crate::agents::api::WHICH;
 /// Ce qu’un travail de fond a trouvé.
@@ -310,7 +304,7 @@ mod tests {
     use crate::accounts::clients::testing::test_state;
 
     /// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
-    pub static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    use super::super::speak_later::HEARD;
 
     fn heard(words: &str) -> Vec<String> {
         HEARD.lock().unwrap().iter().filter(|phrase| phrase.contains(words)).cloned().collect()

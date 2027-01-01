@@ -17,9 +17,9 @@
 //! agent, une fausse voix et un faux micro de réunion.
 
 use super::meeting_session;
-pub use super::meeting_view::{Decision};
+pub use super::meeting_view::Decision;
 use super::meeting_session::{Running, running};
-pub use super::meeting_session::{active};
+pub use super::meeting_session::active;
 pub use super::meeting_view::{Stage, View, End};
 use super::{pill, shortcut};
 use std::collections::HashMap;

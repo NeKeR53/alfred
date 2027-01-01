@@ -3,10 +3,9 @@
 use super::shown_file;
 use serde::Serialize;
 
-
 use super::opened::Seen;
 use super::question::Question;
-use super::{Report};
+use super::Report;
 
 /// Une carte de la pile.
 #[derive(Debug, Clone, PartialEq, Serialize)]

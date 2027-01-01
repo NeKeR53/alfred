@@ -10,7 +10,7 @@
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).
 
-pub use super::home::{Rect};
+pub use super::home::Rect;
 use super::home_place;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;

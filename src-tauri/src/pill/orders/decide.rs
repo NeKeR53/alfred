@@ -1,14 +1,9 @@
 //! Les mots lus comme un ordre : les règles, puis Laya.
 
-
-
-
-
-
-use super::super::order::{Order};
+use super::super::order::Order;
 use super::reading::of_action;
 use std::sync::Arc;
-use crate::ai::api::{bare};
+use crate::ai::api::bare;
 use super::super::ties::laya;
 use crate::ai::api::{Source, ACTION_AGENT};
 use crate::kernel::state::AppState;

@@ -1,11 +1,7 @@
 //! Un fichier que la pastille montre : son genre, son nom, son chemin.
 
-
-
-pub use super::question::{path_of};
+pub use super::question::path_of;
 use serde::{Deserialize, Serialize};
-
-
 
 /// L’affichage d’un fichier dans la grande vue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
