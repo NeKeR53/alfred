@@ -5,7 +5,9 @@ pub(super) use super::meeting_shown::{meeting_show, meeting_ended, meeting_close
 
 use crate::kernel::state::AppState;
 use std::sync::Arc;
-use super::{Agents, Effect, cancel_listening, live, meeting, pill, request, run, shared, write, publish};
+#[cfg(target_os = "macos")]
+use super::Agents;
+use super::{Effect, cancel_listening, live, meeting, pill, request, run, shared, write, publish};
 
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
