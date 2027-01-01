@@ -7,7 +7,14 @@
 
 use serde_json::Value;
 
+use std::collections::HashMap;
+
+use super::decide::decide;
+use super::fit::{fit, fit_drawn};
+use super::store::Store;
+use super::tools::write;
 use super::*;
+use crate::kernel::state::AppState;
 
 fn golden() -> Value {
     serde_json::from_str(include_str!("golden.json")).unwrap()
@@ -313,7 +320,7 @@ fn close_agents(laya: model::Laya) -> (std::sync::Arc<AppState>, tempfile::TempD
     }
     model::tests::set_fake(&state, std::sync::Arc::new(move |text, question| laya.lock().unwrap().read(text, question).map_err(crate::kernel::error::AppError::new)));
     for (agent, texts) in fixture["depart"].as_object().unwrap() {
-        depart::write(&state, &serde_json::json!({ "agent": agent, "examples": texts })).unwrap();
+        write(&state, &serde_json::json!({ "agent": agent, "examples": texts })).unwrap();
     }
     (state, dir, fixture)
 }

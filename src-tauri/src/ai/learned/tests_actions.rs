@@ -6,6 +6,8 @@ use std::time::Instant;
 use serde_json::Value;
 use sha2::Digest;
 
+use super::super::store::{Report, Trained};
+use super::super::tete::head::Head;
 use super::*;
 use crate::ai::learned::head::Shape;
 use crate::ai::learned::{calibrate, model};

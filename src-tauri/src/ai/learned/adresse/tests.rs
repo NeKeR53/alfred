@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -172,7 +172,7 @@ async fn a_sure_choice_is_read_and_a_missing_or_silent_model_says_nothing() {
     assert_eq!(read(&state, said).await, None, "sans modèle");
     set_fake(&state, Arc::new(|text, question| Ok(fake(text, question))));
     assert_eq!(read(&state, said).await, None, "rien d’appris");
-    crate::kernel::blocking::run(|| super::super::fit(&state, ID)).unwrap();
+    crate::kernel::blocking::run(|| super::super::fit::fit(&state, ID)).unwrap();
     assert_eq!(read(&state, said).await, Some(Choice::Request));
     assert_eq!(read(&state, "Vous : Il fait beau").await, Some(Choice::Rest));
 

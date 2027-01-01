@@ -10,8 +10,20 @@
 //! les réglages en une transaction. Coupée avant, la reprise recommence au prochain démarrage avec les réglages d’avant.
 //! Une version plus ancienne relit les mêmes clés : `here` y vaut « jamais réglé ».
 
-use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use super::cache::clear_cache;
+use super::choices::{default_remote, host_key, host_secret, key_of, read_stored, usable, user_remote, Scope, Stored, StoredRemote};
+use super::modules::{online_entry, publisher, read_online, recommended_remote, Online, ONLINE_SETTING};
+use super::service::{managed, service, SERVICE_SECRET};
+use crate::accounts::api::Secrets;
 use crate::ai::adapters::module_manifests;
+use crate::ai::api::Capability;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 use crate::space::api::plugs::{held, ModuleAdditions};
 
 /// Trace de la reprise : `{ "version": 1, "at": …, "before": { clé: ancienne valeur } }`.

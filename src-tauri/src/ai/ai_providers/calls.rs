@@ -1,7 +1,13 @@
 //! Les appels à un service compatible OpenAI : ce qui est demandé, comment la réponse se lit, et ce qui est dit d’un échec.
 
-use super::*;
+use std::time::Duration;
+
+use base64::Engine as _;
+use serde_json::{json, Value};
+
 use crate::ai::adapters::service_http::{self, Body, NetFailure, Reply};
+use crate::ai::api::{wav_bytes, Audio, Capability, ChatMessage, ChatOptions, Part, RemoteProvider, Segment, Transcript};
+use crate::kernel::error::{AppError, AppResult};
 
 pub(super) const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 pub(super) const EMBED_TIMEOUT: Duration = Duration::from_secs(60);

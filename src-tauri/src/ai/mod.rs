@@ -7,6 +7,7 @@ pub(crate) mod ai_secret;
 pub(crate) mod decisions;
 pub(crate) mod learned;
 pub(crate) mod model_files;
+mod wanted;
 
 pub mod api;
 pub mod provide;

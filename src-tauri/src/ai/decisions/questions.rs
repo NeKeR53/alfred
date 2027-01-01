@@ -2,8 +2,12 @@
 
 use serde_json::{json, Map, Value};
 
-use super::*;
+use std::sync::OnceLock;
+
 use crate::kernel::error::{AppError, AppResult};
+
+pub(super) const MAX_OPTIONS: usize = 50;
+const MAX_QUESTIONS: usize = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {

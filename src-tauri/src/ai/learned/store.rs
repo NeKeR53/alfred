@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 
 use super::calibrate::Calibration;
-use super::head::Head;
+use super::tete::head::Head;
 use super::model::{decode_f32, encode_f32, Asked};
 use super::vega::EngineAnswer;
 use crate::ai::adapters::decision_store;

@@ -10,8 +10,16 @@ use serde_json::{json, Value};
 use super::model::{self, Read};
 use super::store::Source;
 use super::vega::{EngineAnswer, Question};
+use super::decide::decide;
+use super::decided::WAIT;
+use super::describe::list;
+use super::fit::fit;
+use super::memory::trained;
+use super::registry::starts;
 use super::*;
 use crate::accounts::clients::testing::test_state;
+use crate::kernel::error::AppError;
+use crate::kernel::state::AppState;
 
 /// Traits d’une demande : un motif par sujet (mails, agenda, le reste), et un peu de bruit propre au texte. Comme le
 /// vrai lecteur, qui lit le sens, une demande générale ou pour plusieurs domaines du jeu de départ d’Alfred est « le

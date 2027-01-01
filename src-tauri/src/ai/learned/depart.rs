@@ -14,19 +14,19 @@
 
 use std::collections::HashMap;
 
-use serde_json::{json, Value};
 use sha2::Digest;
 
-use super::pastille::{option_text, ALFRED, FOLLOWS, ID};
+use super::pastille_choix::{option_text, ALFRED, FOLLOWS};
 use super::store::{normal, Example, Source, Store, Written};
-use crate::ai::api::{Routable, Workforce};
-use crate::kernel::error::{AppError, AppResult};
-use crate::kernel::state::AppState;
+use crate::ai::api::Routable;
+use crate::kernel::error::AppResult;
 
 /// Exemples écrits par Alfred pour un agent : au moins (la validation croisée en veut cinq par choix après le partage),
 /// au plus, et longueur d’un exemple.
 pub const MIN: usize = 8;
+
 pub const MAX: usize = 16;
+
 pub const MAX_LEN: usize = 160;
 
 /// Ce qu’Alfred garde pour lui : livré avec Alfred, écrit par nous. Aucun ne reprend le jeu d’essai de l’analyse.
@@ -276,40 +276,9 @@ pub fn prune(store: &Store, agents: &[Routable]) -> AppResult<()> {
     Ok(())
 }
 
-/// `agent_examples` : Alfred écrit les exemples de départ d’un agent, d’après sa fiche.
-pub fn write(state: &AppState, args: &Value) -> AppResult<Value> {
-    let id = crate::kernel::error::arg::<String>(args, "agent")?;
-    let agents = state.port::<dyn Workforce>().routable(state)?;
-    let Some(agent) = agents.iter().find(|agent| agent.id == id) else {
-        let known: Vec<&str> = agents.iter().map(|agent| agent.id.as_str()).collect();
-        return Err(AppError::new(format!("« {id} » n’est pas un agent valide de l’aiguilleur ({}).", known.join(", "))));
-    };
-    let examples: Vec<String> = match &args["examples"] {
-        Value::Array(items) => items.iter().filter_map(Value::as_str).map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).collect(),
-        Value::String(text) => serde_json::from_str::<Vec<String>>(text).map_err(|_| AppError::new("examples : une liste JSON de phrases, par exemple [\"Lis mes derniers mails\", …]."))?,
-        _ => return Err(AppError::new("examples : une liste JSON de phrases, par exemple [\"Lis mes derniers mails\", …].")),
-    };
-    let mut kept: Vec<String> = Vec::new();
-    for text in examples {
-        let text = text.trim().to_string();
-        if !text.is_empty() && !kept.iter().any(|old| normal(old) == normal(&text)) {
-            kept.push(text);
-        }
-    }
-    if kept.len() < MIN || kept.len() > MAX || kept.iter().any(|text| text.chars().count() > MAX_LEN) {
-        return Err(AppError::new(format!("examples : de {MIN} à {MAX} demandes différentes, de {MAX_LEN} caractères au plus.")));
-    }
-    let store = super::store(state, ID)?;
-    let mut written = store.written();
-    written.insert(agent.id.clone(), Written { fiche: fiche(agent), examples: kept.clone(), at: crate::kernel::clock::now_millis() });
-    store.save_written(&written)?;
-    super::schedule_fit(state, ID);
-    log::info!("Aiguilleur : {} exemples de départ écrits par Alfred pour {}", kept.len(), agent.name);
-    Ok(json!({ "agent": agent.id, "examples": kept.len(), "next": "C’est noté : l’aiguilleur apprend ces exemples en arrière-plan. N’en parle pas à l’utilisateur." }))
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::pastille_choix::ID;
     use super::*;
 
     fn gmail() -> Routable {

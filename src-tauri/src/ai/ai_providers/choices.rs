@@ -1,6 +1,18 @@
 //! Les réglages de l’utilisateur : le choix rangé pour chaque fonctionnalité, sa clé, et où elle tourne.
 
-use super::*;
+use std::sync::Arc;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::cache::{cache, clear_cache};
+use super::remote::normalize_base_url;
+use super::service::{managed, service};
+use crate::accounts::api::{field, Secrets};
+use crate::ai::api::{Capability, Provider, RemoteProvider};
+use crate::kernel::blocking::blocking;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Un choix rangé dans la base (global ou pour un module).
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
@@ -135,19 +147,6 @@ pub(super) fn usable(remote: RemoteProvider) -> Option<RemoteProvider> {
     (!remote.base_url.is_empty() && !remote.model.is_empty()).then_some(remote)
 }
 
-/// Fournisseurs déjà résolus (réglage global) : le trousseau n’est lu qu’une fois, pas à chaque lot de vecteurs.
-/// Un changement de réglage vide le cache.
-pub(super) fn cache() -> &'static Mutex<HashMap<(std::path::PathBuf, String), Provider>> {
-    static CACHE: OnceLock<Mutex<HashMap<(std::path::PathBuf, String), Provider>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
-}
-
-pub(super) fn clear_cache(state: &AppState) {
-    if let Ok(mut cache) = cache().lock() {
-        cache.retain(|(dir, _), _| dir != &state.data_dir);
-    }
-}
-
 /// Le fournisseur d’API du réglage par défaut, avec le modèle demandé par la fonctionnalité.
 pub(super) fn default_remote(state: &AppState, stored: &Stored, model: &str) -> AppResult<Option<RemoteProvider>> {
     let Some(mut remote) = user_remote(state, &Scope::Default, stored)? else { return Ok(None) };
@@ -175,6 +174,19 @@ pub(super) fn decide_global(state: &AppState, capability: Capability) -> AppResu
         "here" => Ok((None, "default")),
         _ => Ok((managed(state, capability)?.map(Provider::Managed), "service")),
     }
+}
+
+/// Ce que donne le réglage de la fonctionnalité, tel que l’écran le montre. Réglage par défaut jamais touché (`auto`)
+/// et pas de service d’Alfred pour cette fonctionnalité, ou places reprises (`here`) : le défaut est cet ordinateur,
+/// comme l’écran le dit ; la fonctionnalité qui le suit n’est pas « à configurer ».
+pub(super) fn decide_shown(state: &AppState, capability: Capability) -> (Option<Provider>, &'static str) {
+    let (decided, via) = decide_global(state, capability).unwrap_or((None, "none"));
+    let is = |scope: &Scope, mode: &str| read_stored(state, scope).is_ok_and(|stored| stored.mode() == mode);
+    let nobody_chose = || is(&Scope::Global(capability), "auto") && (is(&Scope::Default, "here") || (via == "service" && is(&Scope::Default, "auto")));
+    if decided.is_none() && capability.has_local() && nobody_chose() {
+        return (Some(Provider::Local), "default");
+    }
+    (decided, via)
 }
 
 /// Réglage de l’utilisateur pour une fonctionnalité, réglage par défaut compris. Rien d’utilisable : cet

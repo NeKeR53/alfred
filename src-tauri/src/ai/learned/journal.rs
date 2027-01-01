@@ -19,7 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::store::{normal, Report, Store};
-use super::{model, pastille};
+use super::memory::store;
+use super::{model, pastille_choix};
 use crate::kernel::error::{opt_arg, AppResult};
 use crate::kernel::state::AppState;
 
@@ -147,7 +148,7 @@ impl Journal {
         let was_corrected = entry.correction.is_some();
         let wrong = solo && entry.proposed.as_ref().is_some_and(|proposed| proposed.id != choice.label);
         entry.correction = wrong.then(|| Correction {
-            by: Named { id: pastille::ALFRED.into(), name: "Alfred".into() },
+            by: Named { id: pastille_choix::ALFRED.into(), name: "Alfred".into() },
             to: choice.chosen.clone(),
             at: choice.at,
         });
@@ -221,7 +222,7 @@ fn loaded<'a>(journals: &'a mut HashMap<PathBuf, Journal>, store: &Store) -> App
 /// Change le journal, l’écrit et l’annonce. Une panne se note et ne retient jamais la demande.
 fn change(state: &AppState, work: impl FnOnce(&mut Journal) -> bool) {
     let result = (|| -> AppResult<bool> {
-        let store = super::store(state, pastille::ID)?;
+        let store = store(state, pastille_choix::ID)?;
         let mut journals = journals();
         let journal = loaded(&mut journals, &store)?;
         if !work(journal) {
@@ -284,7 +285,7 @@ pub fn learned(state: &AppState, taken: &HashSet<(String, String)>, report: &Rep
 /// lecture. Un journal illisible est une erreur, jamais un journal vide.
 pub fn read(state: &AppState, args: &Value) -> AppResult<Value> {
     let limit = opt_arg::<usize>(args, "limit")?.unwrap_or(100).clamp(1, KEPT);
-    let store = super::store(state, pastille::ID)?;
+    let store = store(state, pastille_choix::ID)?;
     let entries: Vec<Entry> = {
         let mut journals = journals();
         let journal = loaded(&mut journals, &store)?;
@@ -423,7 +424,7 @@ mod tests {
     #[test]
     fn a_damaged_file_is_set_aside_and_an_unreadable_one_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(dir.path(), pastille::ID).unwrap();
+        let store = Store::open(dir.path(), pastille_choix::ID).unwrap();
         assert_eq!(store.journal().unwrap(), Journal::default());
         let path = store.journal_path();
         assert!(path.starts_with(dir.path().join(".alfred")), "local, jamais versionné");

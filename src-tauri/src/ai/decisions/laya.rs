@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::*;
+use super::answers::Answer;
+use super::questions::{python_json, Kind, Question, Request};
+use super::spec::model_error;
 use crate::ai::adapters::decision_files;
 use crate::ai::adapters::laya_candle::CandleNetwork;
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
@@ -21,6 +23,8 @@ struct Tokens {
 }
 
 const MASK: &str = "<mask>";
+/// Longueur d’une option, en jetons (comme `build_head`).
+const OPTION_TOKENS: usize = 48;
 
 impl Tokens {
     fn load(path: &Path) -> AppResult<Self> {

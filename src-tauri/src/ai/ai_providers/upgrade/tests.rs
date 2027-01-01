@@ -1,5 +1,9 @@
 use super::super::tests::KEYS;
+use super::super::choices::{decide_global, resolve_global, Scope};
+use super::super::service::{use_service, ServiceConfig};
+use super::super::{module_steps, resolve, resolve_for_module, resolve_for_module_blocking};
 use super::*;
+use crate::ai::api::Provider;
 use crate::accounts::clients::testing::{invoke, test_state, unique};
 
 type Guard = tokio::sync::MutexGuard<'static, ()>;
