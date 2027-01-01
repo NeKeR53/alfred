@@ -1,6 +1,13 @@
 //! La ligne de lancement de Claude Code : options d’une session, droits, réglages.
 
-use super::*;
+use std::path::Path;
+
+use serde_json::{json, Value};
+
+use crate::agents::program::checked_dir;
+use crate::agents::session::{Autonomy, StartOptions};
+use crate::agents::simple_value;
+use crate::kernel::error::{AppError, AppResult};
 
 /// Options de lancement de Claude Code, construites par Rust depuis les options validées de la session.
 #[derive(Debug, Default)]

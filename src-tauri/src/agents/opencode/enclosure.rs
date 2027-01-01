@@ -439,7 +439,7 @@ pub fn sandbox(enclosure: &Enclosure, runtime: &Runtime) -> AppResult<Option<San
             }));
         }
         if cfg!(target_os = "linux") {
-            let bwrap = crate::agents::resolve_program("bwrap").ok_or_else(|| {
+            let bwrap = crate::agents::program::resolve_program("bwrap").ok_or_else(|| {
                 AppError::new(
                     "OpenCode ne peut pas être clos sur ce poste : bubblewrap (bwrap) est introuvable. Installez-le, ou \
                      choisissez Claude Code ou Codex pour cet agent.",

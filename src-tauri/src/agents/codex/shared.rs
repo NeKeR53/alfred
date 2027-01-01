@@ -17,7 +17,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
-use super::{connect, Inner, Rpc};
+use super::conversation::Inner;
+use super::rpc::{connect, Rpc};
 use crate::agents::adapters::{app_runtime, folders};
 use crate::agents::pool::{Pool, Pooled};
 use crate::kernel::error::AppResult;
