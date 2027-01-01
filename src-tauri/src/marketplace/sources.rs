@@ -11,7 +11,7 @@ use crate::kernel::error::AppResult;
 use crate::kernel::space as types;
 use crate::kernel::state::AppState;
 use crate::kernel::app_db;
-use super::catalog::catalog_ids;
+use super::manifests::catalog_ids;
 use super::leaks::has_known_token;
 use super::locking::{exclusive, network};
 

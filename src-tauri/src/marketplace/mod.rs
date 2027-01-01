@@ -19,6 +19,7 @@ mod install;
 mod leaks;
 mod local_changes;
 mod locking;
+mod manifests;
 mod placement;
 mod previous;
 mod publish;

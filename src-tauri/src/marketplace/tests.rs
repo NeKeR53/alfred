@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 use super::adapters::module_files::CHANGELOG;
 use super::auto_update::auto_update;
-use super::catalog::{accesses, catalog_ids, describe};
+use super::catalog::{accesses, describe};
+use super::manifests::catalog_ids;
 use super::local_changes::locally_modified;
 use super::leaks::scan_line;
 use super::module_lock;

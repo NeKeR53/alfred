@@ -15,7 +15,7 @@ use crate::kernel::space as types;
 use crate::kernel::space::Origin;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-use super::catalog::{catalog_manifest, check_module_id, display_name};
+use super::manifests::{catalog_manifest, check_module_id, display_name};
 use super::dependencies::{dependency_plan, steps_summary};
 use super::locking::{HELD, hold};
 use super::placement::{Placement, journal, release_modules, replace_modules};

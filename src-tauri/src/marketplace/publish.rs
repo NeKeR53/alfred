@@ -13,7 +13,7 @@ use crate::kernel::space as types;
 use crate::kernel::space::Space;
 use crate::kernel::space::MODULE_FILE;
 use crate::kernel::state::AppState;
-use super::catalog::{catalog_manifest, display_name, read_manifest_map};
+use super::manifests::{catalog_manifest, display_name, read_manifest_map};
 use super::local_changes::{changed_files_since, changed_since_publication, locally_modified};
 use super::placement::journal;
 use super::publish_checks::{Problem, translated_problems, verify};
