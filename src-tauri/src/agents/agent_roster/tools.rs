@@ -186,7 +186,7 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
     if target == ALFRED {
         // Alfred reçoit une demande, qu’il confie ou mène.
         let reason = format!("{} la confie à Alfred.", find(state, &from)?.map_or_else(|| from.clone(), |agent| agent.definition.name));
-        return crate::agents::agent_missions::request_mission(state, conversation, &json!({ "mission": arg::<String>(args, "mission")?, "reason": reason }));
+        return crate::agents::mission_request::ask_alfred(state, conversation, &json!({ "mission": arg::<String>(args, "mission")?, "reason": reason }));
     }
     let agent = usable(state, &target)?;
     let mission = trimmed(&arg::<String>(args, "mission")?);

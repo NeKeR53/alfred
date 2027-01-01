@@ -95,7 +95,7 @@ pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
             None => None,
         };
         let message = match (kind.as_str(), &reply_to) {
-            ("mission", _) => crate::agents::agent_missions::message_for_alfred(state, &id).unwrap_or(text),
+            ("mission", _) => crate::agents::mission_request::message_for_alfred(state, &id).unwrap_or(text),
             ("question", _) => format!(
                 "[Question de {} ({from})] {text}\n\nRéponds brièvement par `alfred tell_agent --agent {from} --reply-to {id} \"…\"`, sans engager de travail hors de ta mission.",
                 name(&from)

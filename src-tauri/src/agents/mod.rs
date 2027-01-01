@@ -42,6 +42,7 @@ mod codex;
 mod content;
 pub(crate) mod folder_grants;
 mod kept_scripts;
+mod mission_request;
 mod outside_rule;
 pub mod delegation;
 pub mod event;
