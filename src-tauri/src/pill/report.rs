@@ -3,7 +3,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Serialize;
-use super::{activities, now_ms, subject, triage};
+use super::activities::Worker;
+use super::{now_ms, subject, triage};
 
 /// Le numéro d’une nouvelle, et son heure. Deux nouvelles qui disent la même chose sont égales : seul leur texte compte.
 #[derive(Debug, Clone, Serialize)]
@@ -47,7 +48,7 @@ pub struct Report {
     pub title: Option<String>,
     /// L’agent qui l’a trouvée ; absent : Alfred.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<activities::Worker>,
+    pub agent: Option<Worker>,
     /// Le travail n’a pas pu se faire (AP-63) : la carte montre une erreur, `text` en est la cause.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
