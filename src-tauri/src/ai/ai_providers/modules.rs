@@ -1,14 +1,19 @@
 //! Où tourne une capacité pour un module (et pour la consolidation de la mémoire), et ce qu’il faut lui configurer.
 
-use super::*;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
-/// Le modèle local de la capacité est-il installé et prêt ?
-pub fn local_ready(state: &AppState, capability: Capability) -> bool {
-    match capability {
-        Capability::Decisions => crate::ai::decisions::model_status(state)["status"] == "ready",
-        _ => local_engine(state, capability).is_some_and(|engine| engine.ready(state, capability)),
-    }
-}
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::choices::{decide_global, decide_shown, key_for, key_of, read_stored, save_choice, usable, user_remote, Scope};
+use super::local::{local_model_label, local_ready};
+use super::remote::normalize_base_url;
+use super::service::service;
+use crate::ai::api::{setup_needed, Capability, MemoryConsent, Provider, RemoteProvider};
+use crate::kernel::blocking::blocking;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Le service par défaut d’un module (`ai[].default` de son `module.json`).
 pub(super) fn publisher(need: &crate::space::api::AiNeed) -> Option<RemoteProvider> {
@@ -131,13 +136,6 @@ pub(super) fn decide_for_module(state: &AppState, module: &str, capability: Capa
         return Ok(decided);
     }
     Ok((None, if secret { "secret" } else { "none" }))
-}
-
-/// Les estampilles « secret » ont changé : les fournisseurs déjà résolus sont relus, l’index du sens se revoit.
-pub fn secrets_changed(state: &AppState) {
-    clear_cache(state);
-    state.ports.all::<dyn LocalEngine>().iter().for_each(|engine| engine.secrets_changed());
-    state.emit("ai:providers", Value::Null);
 }
 
 /// Le module déclare-t-il cette capacité (`ai` de son `module.json`) ?

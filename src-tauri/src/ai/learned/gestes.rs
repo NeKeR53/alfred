@@ -11,96 +11,23 @@
 //!   réserve, une question, un moment ou un nom ne l’accordent jamais, quoi que dise le modèle.
 //! - **Exemples de départ** en cinq langues (`gestes_depart.json`), jamais ceux du jeu d’essai (`essai_gestes.json`).
 
-use std::collections::{BTreeMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::collections::HashSet;
+use std::sync::Arc;
 
-use super::store::{Example, Source};
-use super::{Decided, Definition, Outcome, Owner, Waited, WAIT};
+pub use super::gestes_choix::{ids, Gesture};
+pub use super::gestes_choix::{starts, sure, ID, MAX_WORDS};
+#[cfg(test)]
+pub use super::gestes_choix::*;
+use super::decide::decide_soon;
+use super::decided::{Outcome, Waited, WAIT};
+use super::measures::count;
+use super::memory::store;
 use crate::kernel::error::AppError;
 use crate::kernel::state::AppState;
 
-pub use crate::ai::api::{Gesture, GESTURE_ID as ID, GESTURE_MAX_WORDS as MAX_WORDS};
-
-/// Au-delà, ce n’est plus un geste : une demande pour l’agent.
-
-const INSTRUCTIONS: &str = "Que veut l’utilisateur pour ce qui est affiché à l’écran ?";
-
-/// (geste, identifiant, nom montré, texte lu par le modèle).
-const GESTURES: [(Gesture, &str, &str, &str); 9] = [
-    (Gesture::Agree, "accord", "Accorder", "faire l’action proposée, telle quelle, maintenant"),
-    (Gesture::Refuse, "refus", "Refuser", "ne pas la faire, abandonner"),
-    (Gesture::Change, "modifier", "Modifier", "changer quelque chose avant"),
-    (Gesture::Next, "suivant", "Suivant", "voir le contenu suivant"),
-    (Gesture::Previous, "precedent", "Précédent", "revoir le contenu précédent"),
-    (Gesture::See, "voir", "Montrer", "ouvrir un élément précis pour le lire"),
-    (Gesture::Close, "fermer", "Fermer", "fermer ce qui est montré"),
-    (Gesture::Choose, "choisir", "Choisir", "choisir une des réponses proposées"),
-    (Gesture::Other, "autre", "Autre chose", "attendre, une question ou une autre demande"),
-];
-
-impl Gesture {
-    pub fn id(self) -> &'static str {
-        GESTURES.iter().find(|(gesture, ..)| *gesture == self).map_or("autre", |(_, id, ..)| id)
-    }
-
-    pub fn from_id(id: &str) -> Option<Self> {
-        GESTURES.iter().find(|(_, known, ..)| *known == id).map(|(gesture, ..)| *gesture)
-    }
-}
-
-/// Les gestes, tels qu’un agent les nomme.
-pub fn ids() -> Vec<&'static str> {
-    GESTURES.iter().map(|(_, id, ..)| *id).collect()
-}
-
-pub fn definition() -> Definition {
-    Definition {
-        id: ID.to_string(),
-        owner: Owner::Alfred,
-        title: crate::kernel::i18n::fr("Que veut l’utilisateur pour ce qui est affiché dans la pastille ?").to_string(),
-        instructions: INSTRUCTIONS.to_string(),
-        choices: GESTURES.iter().map(|(_, id, name, text)| (id.to_string(), name.to_string(), text.to_string())).collect(),
-        rest: "autre",
-    }
-}
-
-/// Phrases de départ, par geste puis par langue.
-fn written() -> &'static BTreeMap<String, BTreeMap<String, Vec<String>>> {
-    static WRITTEN: OnceLock<BTreeMap<String, BTreeMap<String, Vec<String>>>> = OnceLock::new();
-    WRITTEN.get_or_init(|| serde_json::from_str(include_str!("gestes_depart.json")).unwrap_or_default())
-}
-
-/// Un geste est sûr si sa probabilité calibrée passe ce seuil. Celui d’un accord vient des mesures
-/// (`docs/analyse-decision-rapide.md`) : aucun envoi à tort sur le jeu d’essai.
-fn threshold(gesture: Gesture) -> f64 {
-    match gesture {
-        Gesture::Agree => 0.7,
-        _ => 0.6,
-    }
-}
-
-/// Le geste d’une réponse calibrée, si sa confiance suffit.
-pub fn confident(id: &str, confidence: f64) -> Option<Gesture> {
-    Gesture::from_id(id).filter(|gesture| confidence >= threshold(*gesture))
-}
-
-/// Le geste d’une décision, si elle est sûre.
-pub fn sure(decided: &Decided) -> Option<Gesture> {
-    confident(&decided.choice, decided.confidence).filter(|_| decided.served)
-}
-
-/// Phrases de départ de la décision.
-pub fn starts() -> Vec<Example> {
-    written()
-        .iter()
-        .flat_map(|(gesture, languages)| languages.values().flatten().map(move |text| (gesture, text)))
-        .map(|(gesture, text)| Example { text: text.clone(), label: gesture.clone(), source: Source::Depart, weight: Source::Depart.weight(), at: 0 })
-        .collect()
-}
-
 /// Les mots déjà entendus dans un accord : ceux des exemples de départ, puis ceux que l’agent a rangés.
 pub fn agreements(state: &AppState) -> HashSet<String> {
-    let learned = super::store(state, ID).and_then(|store| store.examples()).unwrap_or_default();
+    let learned = store(state, ID).and_then(|store| store.examples()).unwrap_or_default();
     let known = starts().into_iter().chain(learned);
     let texts: Vec<String> = known.filter(|example| example.label == Gesture::Agree.id()).map(|example| example.text).collect();
     crate::ai::api::vocabulary(texts.iter().map(String::as_str))
@@ -122,8 +49,8 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<Gesture> {
     if text.chars().count() > MAX_WORDS || text.contains('\n') {
         return None;
     }
-    let count = |outcome: Outcome| crate::kernel::blocking::run(|| super::count(state, ID, outcome));
-    let decided = match super::decide_soon(state, ID, text).await {
+    let count = |outcome: Outcome| crate::kernel::blocking::run(|| count(state, ID, outcome));
+    let decided = match decide_soon(state, ID, text).await {
         Waited::Decided(decided) => decided,
         Waited::Missing => return None,
         Waited::Failed(error) => {
@@ -159,6 +86,7 @@ mod tests {
 
     use super::super::model::{tests::set_fake, Read};
     use super::super::vega::{EngineAnswer, Question};
+    use super::super::gestes_choix::*;
     use super::*;
     use crate::accounts::clients::testing::test_state;
 
@@ -216,7 +144,7 @@ mod tests {
         set_fake(&state, Arc::new(|text, question| Ok(fake(text, question))));
         // Rien d’appris : l’agent.
         assert_eq!(read(&state, "Bon allez envoie").await, None);
-        crate::kernel::blocking::run(|| super::super::fit(&state, ID)).unwrap();
+        crate::kernel::blocking::run(|| super::super::fit::fit(&state, ID)).unwrap();
         assert_eq!(read(&state, "Bon allez envoie").await, Some(Gesture::Agree));
         assert_eq!(read(&state, "Il fait beau").await, Some(Gesture::Other));
         assert_eq!(read(&state, &"envoie ".repeat(40)).await, None);

@@ -94,9 +94,9 @@ function manifestFields(): string[] {
   return fields;
 }
 
-/** Capacités d’IA qu’un module peut demander (`Capability::id`, src-tauri/src/ai/ai_providers.rs). */
+/** Capacités d’IA qu’un module peut demander (`Capability::id`, src-tauri/src/ai/ai_providers/capability.rs). */
 function aiCapabilities(): string[] {
-  const text = read("src-tauri/src/ai/ai_providers.rs");
+  const text = read("src-tauri/src/ai/ai_providers/capability.rs");
   const body = text.slice(text.indexOf("pub fn id(self) -> &'static str {"));
   return [...body.slice(0, body.indexOf("\n    }\n")).matchAll(/=> "(\w+)"/g)].map((match) => match[1]);
 }

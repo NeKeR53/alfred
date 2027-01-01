@@ -1,4 +1,12 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use super::calls::{parse_wav, test};
+use super::screen::filter_models;
 use super::*;
+use crate::ai::api::{wav_bytes, Audio};
 use axum::routing::{get, post};
 
 /// Les clés des fonctionnalités (`ai-provider-…`) sont communes à tout le trousseau des tests : ceux qui en écrivent

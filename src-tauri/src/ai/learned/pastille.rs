@@ -24,73 +24,44 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
+use super::decide::decide_soon;
+use super::decided::{Decided, Outcome, Reading, Waited, WAIT};
+use super::definition::Definition;
 use super::journal::{self, Choice, Entry, Named, Status};
-use super::store::{normal, Source};
-use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
+use super::learn::{learn, proposed};
+use super::measures::count;
+use super::memory::{store, trained};
+#[cfg(test)]
+pub use super::pastille_choix::FOLLOWS_TEXT;
+pub use super::pastille_choix::{definition, option_text, ALFRED, FOLLOWS, ID};
+use super::store::{self, normal, Source};
+use super::{depart, model, teach, vega};
 use crate::ai::api::{Routable, Workforce};
+pub use crate::ai::api::{By, Routed, Target};
 use crate::kernel::contracts::user::{Activity, Exchanges};
-use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
-pub use crate::ai::api::{By, Routed, Target, ROUTING_ID as ID};
-/// Le choix « Alfred s’en occupe ».
-pub use crate::ai::api::ALFRED;
-/// Le choix « la suite de l’échange en cours » (AP-127) : à l’agent qui vient de parler, sinon à Alfred. Le modèle lit ce
-/// nom ; aucun agent ne peut le porter (« : »).
-pub const FOLLOWS: &str = "alfred:suite";
 /// Demandes de la pastille gardées en mémoire, pour reconnaître une correction. La mémoire est commune aux tests, qui
 /// tournent ensemble : ils en gardent assez pour que les leurs ne se chassent pas.
 const RECENT: usize = if cfg!(test) { 500 } else { 20 };
+
 /// Une correction vise une demande de moins de 30 minutes.
 const RECENT_MS: i64 = 30 * 60 * 1000;
+
 /// Le sujet en main dure 10 minutes au plus : au-delà, on a changé de sujet.
 const SUBJECT_MS: i64 = 10 * 60 * 1000;
+
 /// Poids de l’agent du sujet en main : une phrase dite juste après lui est bien plus souvent pour lui. Valeur mesurée et
 /// accordée par l’utilisateur.
 const SUBJECT_WEIGHT: f64 = 12.0;
-/// Un seul exemple proche suffit pour l’agent du sujet en main (les autres en demandent [`super::teach::NEAR`]) : le sujet
+
+/// Un seul exemple proche suffit pour l’agent du sujet en main (les autres en demandent [`teach::NEAR`]) : le sujet
 /// apporte la preuve que les mots ne donnent pas. Valeur accordée par l’utilisateur.
 const SUBJECT_NEAR: usize = 1;
+
 /// L’identifiant court d’une demande, celui qu’Alfred passe à `send_to_agent`.
 const SHORT: usize = 8;
-
-const INSTRUCTIONS: &str = "Quel agent doit traiter cette demande ? Réponds alfred si aucun agent ne la couvre, si elle concerne plusieurs agents ou si elle est floue.";
-const ALFRED_TEXT: &str = "Alfred : une petite question, une demande floue, une demande pour plusieurs agents, ou créer un agent.";
-pub const FOLLOWS_TEXT: &str = "Suite de l’échange : une phrase courte qui ne se comprend qu’avec ce qui vient d’être dit ou montré.";
-
-/// Le texte d’un agent lu par le modèle.
-pub fn option_text(name: &str, mission: &str, skills: &[String]) -> String {
-    let mission = mission.trim().trim_end_matches('.');
-    if skills.is_empty() {
-        format!("{name} : {mission}.")
-    } else {
-        format!("{name} : {mission}. Skills : {}.", skills.join(" ; "))
-    }
-}
-
-pub fn definition(state: &AppState) -> AppResult<Definition> {
-    let mut choices: Vec<(String, String, String)> = state.port::<dyn Workforce>().routable(state)?
-        .into_iter()
-        .map(|agent| {
-            let text = option_text(&agent.name, &agent.mission, &agent.skills);
-            (agent.id, agent.name, text)
-        })
-        .collect();
-    choices.push((FOLLOWS.to_string(), crate::kernel::i18n::tr("Suite de l’échange"), FOLLOWS_TEXT.to_string()));
-    choices.push((ALFRED.to_string(), "Alfred".to_string(), ALFRED_TEXT.to_string()));
-    Ok(Definition {
-        id: ID.to_string(),
-        owner: Owner::Alfred,
-        title: crate::kernel::i18n::fr("À quel agent va une demande dite dans la pastille ? (alfred : Alfred s’en occupe)").to_string(),
-        instructions: INSTRUCTIONS.to_string(),
-        choices,
-        rest: ALFRED,
-    })
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Mémoire des demandes
-// ---------------------------------------------------------------------------------------------------------------
 
 /// Une demande de la pastille : ses mots, quand, et où elle est allée.
 #[derive(Clone, Debug)]
@@ -226,10 +197,6 @@ fn failed(error: &AppError) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Router
-// ---------------------------------------------------------------------------------------------------------------
-
 impl Routed {
     /// Qui confie cette demande à l’agent, et pourquoi.
     pub fn by(&self) -> By {
@@ -264,11 +231,11 @@ pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) 
         }
         if weighted {
             if let Some(target) = &target {
-                super::proposed(state, ID, text, &target.id);
+                proposed(state, ID, text, &target.id);
             }
         }
         if status == Status::Training {
-            if let Some(trained) = super::trained(state, ID).ok().flatten().filter(|trained| trained.report.shadow) {
+            if let Some(trained) = trained(state, ID).ok().flatten().filter(|trained| trained.report.shadow) {
                 entry.examples = Some(trained.report.examples);
                 entry.min_examples = Some(trained.report.min_examples);
             }
@@ -284,7 +251,7 @@ pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) 
             Status::Missing | Status::Downloading | Status::Gesture => None,
         };
         if let Some(outcome) = outcome {
-            super::count(state, ID, outcome);
+            count(state, ID, outcome);
         }
     });
     if let Some(reading) = reading {
@@ -337,7 +304,7 @@ impl Chosen {
 }
 
 async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>, held: Option<Target>) -> Chosen {
-    let decided = match super::decide_soon(state, ID, text).await {
+    let decided = match decide_soon(state, ID, text).await {
         Waited::Decided(decided) => decided,
         Waited::Missing => {
             let downloading = model::status(state)["status"] == "downloading";
@@ -369,9 +336,9 @@ pub(super) fn weigh(decided: &Decided, held: &str) -> Option<Decided> {
     q[follows_at] = 0.0;
     let total: f64 = q.iter().sum();
     q.iter_mut().for_each(|value| *value /= total);
-    let best = super::vega::argmax(&q);
+    let best = vega::argmax(&q);
     let choice = read.labels[best].clone();
-    let near = if best == held_at { SUBJECT_NEAR } else { super::teach::NEAR };
+    let near = if best == held_at { SUBJECT_NEAR } else { teach::NEAR };
     // Comme dans la décision : « Alfred » au-dessus de la ligne est sûr, sans avis des voisins, et ne part nulle part.
     let sure = q[best] > read.line && (choice == ALFRED || read.near[best] >= near);
     Some(Decided {
@@ -438,11 +405,11 @@ const TRUSTED_REAL: usize = 5;
 /// départ écrits par Alfred pour sa fiche du moment, ou assez de vrais exemples. Le repli tiré de la fiche sert à
 /// apprendre ce qui est à Alfred, jamais à router seul (mesuré : il confond le style de la fiche avec le sujet).
 fn trusted(state: &AppState, agents: &[Routable], agent: &Routable) -> bool {
-    let Ok(store) = super::store(state, ID) else { return false };
-    if !super::depart::missing(&store, agents).iter().any(|missing| missing.id == agent.id) {
+    let Ok(store) = store(state, ID) else { return false };
+    if !depart::missing(&store, agents).iter().any(|missing| missing.id == agent.id) {
         return true;
     }
-    let real = store.examples().map(|all| super::store::current(&all).iter().filter(|example| example.label == agent.id).count()).unwrap_or(0);
+    let real = store.examples().map(|all| store::current(&all).iter().filter(|example| example.label == agent.id).count()).unwrap_or(0);
     real >= TRUSTED_REAL
 }
 
@@ -465,8 +432,8 @@ pub fn routed_context(by: By) -> Value {
 /// de la fiche). Deux au plus par tour, pour ne pas alourdir sa consigne.
 pub fn missing_examples(state: &AppState) -> Vec<(String, String)> {
     let Ok(agents) = state.port::<dyn Workforce>().routable(state) else { return Vec::new() };
-    let Ok(store) = super::store(state, ID) else { return Vec::new() };
-    super::depart::missing(&store, &agents)
+    let Ok(store) = store(state, ID) else { return Vec::new() };
+    depart::missing(&store, &agents)
         .into_iter()
         .take(2)
         .map(|agent| (agent.id.clone(), option_text(&agent.name, &agent.mission, &agent.skills)))
@@ -514,10 +481,6 @@ pub fn alfred_context(current: Option<&str>, rerouted_from: Option<&str>, missin
     }
     (!text.is_empty()).then(|| json!({ "title": "Aiguilleur", "text": text }))
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Ce qu’Alfred choisit
-// ---------------------------------------------------------------------------------------------------------------
 
 /// Une demande de la pastille part chez Alfred.
 pub fn sent_to_alfred(conversation: &str, request: &str, text: &str, started: i64, rerouted: bool) {
@@ -652,7 +615,7 @@ pub fn alfred_finished(state: &AppState, asked_in: &str, request: &str, used: &s
     };
     let source = if rerouted { Source::Correction } else { Source::Alfred };
     // « Réponds-lui que oui » va à Mails aujourd’hui, à iMessage demain : l’apprendre pour l’un tromperait l’autre.
-    let learned = (!is_follow_up(&id)).then(|| super::learn(state, ID, &text, &label, source));
+    let learned = (!is_follow_up(&id)).then(|| learn(state, ID, &text, &label, source));
     if let Some(Err(error)) = &learned {
         // Un agent hors des choix (Builder, agent pas encore valide) : pas d’exemple.
         log::info!("Aiguilleur de la pastille : choix d’Alfred non appris : {}", error.message);
@@ -668,10 +631,6 @@ pub fn alfred_finished(state: &AppState, asked_in: &str, request: &str, used: &s
     };
     journal::choose(state, &id, choice);
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Corrections
-// ---------------------------------------------------------------------------------------------------------------
 
 fn at_agent(state: &AppState, agent: &str) -> (PathBuf, String) {
     (space_of(state), agent.to_string())
@@ -742,7 +701,7 @@ fn choice_id(definition: &Definition, choice: &str) -> Option<String> {
 /// le compte rendu d’un agent (AP-93). Seuls les mots d’une demande récente de la pastille deviennent un exemple :
 /// un contenu lu n’en devient jamais un.
 pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
-    let decision = super::text_arg(args, "decision")?.unwrap_or_else(|| ID.to_string());
+    let decision = text_arg(args, "decision")?.unwrap_or_else(|| ID.to_string());
     if decision != ID {
         return Err(AppError::new(format!("Seule la décision « {ID} » se corrige ainsi.")));
     }
@@ -758,7 +717,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
         let known: Vec<&str> = definition.choices.iter().map(|(id, _, _)| id.as_str()).collect();
         return Err(AppError::new(format!("« {choice} » n’est pas un choix de l’aiguilleur ({}).", known.join(", "))));
     };
-    let source = super::learn(state, ID, &request.text, &label, Source::Correction)?;
+    let source = learn(state, ID, &request.text, &label, Source::Correction)?;
     let choice = Choice {
         label: label.clone(),
         chosen: if label == ALFRED || label == FOLLOWS { Vec::new() } else { vec![named(state, &label)] },
@@ -821,8 +780,14 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     }))
 }
 
+/// Lecture d’un argument facultatif de texte.
+fn text_arg(args: &Value, name: &str) -> AppResult<Option<String>> {
+    Ok(opt_arg::<String>(args, name)?.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::pastille_choix::*;
     use super::*;
 
     #[test]
@@ -837,7 +802,7 @@ mod tests {
         let labels: Vec<String> = ["mails", "agenda", FOLLOWS, ALFRED].map(String::from).to_vec();
         let (probs, near): (Vec<f64>, Vec<usize>) = [mails, agenda, follows, alfred].into_iter().unzip();
         let best = crate::ai::learned::vega::argmax(&probs);
-        let auto = labels[best] != ALFRED && probs[best] > 0.9 && near[best] >= super::super::teach::NEAR;
+        let auto = labels[best] != ALFRED && probs[best] > 0.9 && near[best] >= super::teach::NEAR;
         Decided {
             decision: ID.into(),
             choice: labels[best].clone(),

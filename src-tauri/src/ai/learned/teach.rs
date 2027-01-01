@@ -8,7 +8,7 @@
 //!   sont alors pas d’accord. Il ne dépend d’aucun tirage.
 
 use super::calibrate::{self, Calibration};
-use super::head::{self, Head};
+use super::tete::head::{self, Head};
 use super::vega;
 
 const FOLDS: usize = 5;

@@ -1,10 +1,23 @@
 //! Le service IA fourni avec Alfred : d’où vient sa configuration, sa clé, et ce qu’il propose.
 
-use super::*;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, OnceLock};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+#[cfg(test)]
+use super::cache::clear_cache;
+use super::remote::normalize_base_url;
+use crate::accounts::api::{field, Secrets};
 use crate::ai::adapters::deployment;
+use crate::ai::api::{Capability, RemoteProvider};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Fichier de déploiement, dans le dossier de données d’Alfred ou à côté de l’application.
 pub const SERVICE_FILE: &str = "ai-service.json";
+
 /// Entrée du trousseau qui garde la clé du service (`{"key": …, "baseUrl": …}`).
 pub(super) const SERVICE_SECRET: &str = "ai-service-key";
 
@@ -139,19 +152,6 @@ pub fn install_service_key(state: &AppState) -> AppResult<()> {
         secrets.write(SERVICE_SECRET, &wanted)?;
     }
     Ok(())
-}
-
-/// Démarrage : copie la clé du service au trousseau, puis reprend les places de l’IA, en arrière-plan.
-pub fn start(state: Arc<AppState>) {
-    tokio::task::spawn_blocking(move || {
-        if let Err(error) = install_service_key(&state) {
-            log::warn!("service IA : {}", error.message);
-        }
-        // Un échec (trousseau fermé) ne change rien : les réglages d’avant servent, la reprise repart au prochain démarrage.
-        if let Err(error) = upgrade::run(&state) {
-            log::warn!("reprise des places de l’IA remise au prochain démarrage : {}", error.message);
-        }
-    });
 }
 
 /// L’authentification du service : la clé d’application, lue au trousseau (seulement avec son adresse), sinon

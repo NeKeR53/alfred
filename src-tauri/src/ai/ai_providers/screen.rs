@@ -1,50 +1,27 @@
 //! Les commandes de Réglages › Modèles : l’état de chaque capacité, l’enregistrement d’un choix, l’essai d’un service.
 
-use super::*;
-use crate::ai::adapters::service_http::Body;
+use std::sync::Arc;
 
-/// État local d’une capacité : le modèle téléchargé par Alfred, s’il en a un.
-pub(super) fn local_status(state: &AppState, capability: Capability) -> Value {
-    let model = match capability {
-        Capability::Decisions => Some(crate::ai::decisions::model_status(state)),
-        _ => local_engine(state, capability).and_then(|engine| engine.status(state, capability)),
-    };
-    json!({
-        "available": capability.has_local(),
-        "ready": local_ready(state, capability),
-        "status": model.as_ref().map(|model| model["status"].clone()).unwrap_or(Value::Null),
-        "sizeMb": model.as_ref().map(|model| model["sizeMb"].clone()).unwrap_or(Value::Null),
-        "model": model.as_ref().map(|model| model["model"].clone()).unwrap_or(Value::Null),
-    })
-}
+use serde_json::{json, Value};
+
+use super::calls::{send_json, test, TEST_TIMEOUT};
+use super::capability::local_engine;
+use super::choices::{choice_key, decide_shown, host_key, key_for, read_stored, save_choice, Scope, Stored, StoredRemote};
+use super::local::local_status;
+use super::modules::{agree, decide_for_module, memory_manifest, module_providers, module_steps, need_of, publisher, MEMORY_SCOPE};
+use super::remote::normalize_base_url;
+use super::service::{managed, service};
+use crate::ai::adapters::service_http::Body;
+use crate::ai::api::{Capability, MemoryConsent, Provider, RemoteProvider};
+use crate::kernel::blocking::blocking;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Le mode d’un choix tel que l’écran le nomme : `default` pour « suit le niveau au-dessus ».
 pub(super) fn shown_mode(stored: &Stored) -> &str {
     match stored.mode() {
         "auto" => "default",
         mode => mode,
-    }
-}
-
-/// Ce que donne le réglage de la fonctionnalité, tel que l’écran le montre. Réglage par défaut jamais touché (`auto`)
-/// et pas de service d’Alfred pour cette fonctionnalité, ou places reprises (`here`) : le défaut est cet ordinateur,
-/// comme l’écran le dit ; la fonctionnalité qui le suit n’est pas « à configurer ».
-pub(super) fn decide_shown(state: &AppState, capability: Capability) -> (Option<Provider>, &'static str) {
-    let (decided, via) = decide_global(state, capability).unwrap_or((None, "none"));
-    let is = |scope: &Scope, mode: &str| read_stored(state, scope).is_ok_and(|stored| stored.mode() == mode);
-    let nobody_chose = || is(&Scope::Global(capability), "auto") && (is(&Scope::Default, "here") || (via == "service" && is(&Scope::Default, "auto")));
-    if decided.is_none() && capability.has_local() && nobody_chose() {
-        return (Some(Provider::Local), "default");
-    }
-    (decided, via)
-}
-
-/// Le nom du modèle local d’une fonctionnalité (celui choisi, même s’il manque encore), pour le dire à l’écran.
-pub fn local_model_label(state: &AppState, capability: Capability) -> Option<String> {
-    let wanted = crate::ai::ai_local::read_wanted(state, capability);
-    match local_engine(state, capability) {
-        Some(engine) => engine.model_name(state, capability, wanted.as_deref()),
-        None => local_status(state, capability)["model"].as_str().map(str::to_string),
     }
 }
 

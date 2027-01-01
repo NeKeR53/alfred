@@ -11,11 +11,11 @@ use serde_json::Value;
 use crate::accounts::api::ModuleEngines;
 use crate::ai::api::*;
 use crate::kernel::error::{AppError, AppResult};
-use crate::ai::learned::{actions, adresse, gestes, journal, model, pastille};
+use crate::ai::learned::{actions, adresse, download, gestes, journal, pastille};
 use crate::kernel::ports::Ports;
 use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
-use crate::{ai::ai_local, ai::ai_providers, ai::ai_secret, ai::decisions, ai::learned, ai::model_files};
+use crate::{ai::ai_local, ai::ai_providers, ai::ai_secret, ai::decisions, ai::learned, ai::model_files, ai::wanted};
 
 struct Providers;
 
@@ -120,10 +120,10 @@ struct Downloads;
 
 impl LocalModels for Downloads {
     fn wanted(&self, state: &AppState, capability: Capability) -> Option<String> {
-        ai_local::read_wanted(state, capability)
+        wanted::read_wanted(state, capability)
     }
     fn want(&self, state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()> {
-        ai_local::write_wanted(state, capability, model)
+        wanted::write_wanted(state, capability, model)
     }
     fn choose_transcription<'a>(&'a self, state: &'a Arc<AppState>, model: &'a str) -> BoxFuture<'a, AppResult<Value>> {
         Box::pin(ai_local::choose_transcription(state, model))
@@ -153,7 +153,7 @@ impl Decisions for Laya {
         learned::ready(state)
     }
     fn ensure_after_startup(&self, state: &Arc<AppState>) {
-        model::ensure_after_startup(state)
+        download::ensure_after_startup(state)
     }
     fn learn(&self, state: &AppState, id: &str, text: &str, label: &str, source: Source) -> AppResult<Source> {
         learned::learn(state, id, text, label, source)

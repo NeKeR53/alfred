@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::*;
+use super::questions::{Kind, Question, Request};
 
 /// Une réponse décodée comme `_decode_answers` du paquet, avant mise en forme pour le SDK.
 #[derive(Debug, Clone)]

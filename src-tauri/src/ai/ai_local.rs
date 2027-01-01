@@ -23,24 +23,11 @@ use serde_json::{json, Value};
 
 use crate::ai::ai_providers::{local_engine, Capability};
 use crate::ai::api::LocalEngine;
+pub(crate) use crate::ai::wanted::{read_wanted, write_wanted};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
 const MB: u64 = 1024 * 1024;
-
-fn wanted_setting(capability: Capability) -> String {
-    format!("ai.local.wanted.{}", capability.id())
-}
-
-pub(crate) fn read_wanted(state: &AppState, capability: Capability) -> Option<String> {
-    let db = state.app_db.lock().ok()?;
-    crate::kernel::app_db::get_setting(&db, &wanted_setting(capability)).ok().flatten().and_then(|value| value.as_str().map(str::to_string))
-}
-
-pub(crate) fn write_wanted(state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()> {
-    let db = state.app_db()?;
-    crate::kernel::app_db::set_setting(&db, &wanted_setting(capability), &model.map_or(Value::Null, |model| json!(model)))
-}
 
 /// Un modèle unique (recherche par le sens, OCR, décisions, locuteurs), d’après son `model_status`.
 fn single(capability: Capability, status: &Value, label: &str) -> Value {
