@@ -257,13 +257,6 @@ impl Pill {
         Some(id)
     }
 
-    /// Ce travail est fini : plus rien ne s’ajoute à ses nouvelles.
-    pub(super) fn work_ended(&mut self, run: &str) {
-        for known in self.contents.iter_mut().filter(|known| known.run.as_deref() == Some(run)) {
-            known.run = None;
-        }
-    }
-
     /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle. Elle a été dite : elle ne revient
     /// pas (AP-145). Celle qui demande un geste attend dans la pile.
     pub(super) fn set_news_aside(&mut self) {

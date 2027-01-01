@@ -416,3 +416,8 @@ impl Question {
         Some(&contents[index].id)
     }
 }
+
+/// Le chemin du fichier que montre ce contenu : un document, une image.
+pub fn path_of(show: &Show) -> Option<&str> {
+    show.file.as_ref().map(|file| file.path.as_str()).or(show.image.as_deref())
+}

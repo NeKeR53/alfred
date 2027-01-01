@@ -10,50 +10,13 @@
 //!
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
+pub(super) use super::listening::{Note};
+pub use super::listening::{Recording, Mic, Big};
 use std::sync::Arc;
 
-use serde::Serialize;
 
 use super::{Phase, Pill, Report};
 use crate::kernel::state::AppState;
-
-/// Ce que la pastille dit d’une écoute.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Note {
-    meeting: String,
-    text: String,
-    /// Le micro s’ouvre encore : la phrase reste jusqu’à la suite.
-    opening: bool,
-    /// Déjà lue, ou fermée.
-    told: bool,
-    /// La panne, à relire d’un clic sur l’icône.
-    failure: Option<Report>,
-}
-
-/// La réunion qui s’enregistre.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Recording {
-    pub meeting: String,
-    pub title: String,
-    pub phase: Mic,
-}
-
-/// Où en est son micro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mic {
-    Opening,
-    On,
-    /// Il ne donne aucun son.
-    Muted,
-}
-
-/// La réunion montrée en grand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Big {
-    pub id: String,
-    pub view: Part,
-}
 
 pub use crate::kernel::contracts::user::Part;
 impl Pill {

@@ -2,18 +2,17 @@
 //! comprend qu’avec ce qui précède. Elle va à l’agent dont la réponse, la carte ou la question vient de s’afficher (ou
 //! de se dire, dans la conversation vocale) ; sinon à Alfred, qui a le contexte.
 
+pub(super) use super::speaking::{current};
 use std::time::Instant;
-
 use super::questions::Question;
-use super::{other_leader, pill, tell, Pill, Report, FRESH};
-use crate::ai::api::Target;
-use crate::kernel::state::AppState;
+use super::{tell, Report};
+
 
 /// La dernière conversation montrée, et quand.
 #[derive(Debug, Clone)]
 pub(super) struct Exchange {
-    conversation: String,
-    at: Instant,
+    pub(super) conversation: String,
+    pub(super) at: Instant,
 }
 
 impl Exchange {
@@ -35,22 +34,6 @@ impl Exchange {
     pub(super) fn of_question(question: &Question) -> Option<Self> {
         (question.own.is_none() && question.automation.is_none()).then(|| Self::with(question.conversation.clone()))
     }
-}
-
-impl Pill {
-    /// La conversation qui vient de parler.
-    fn speaking(&self) -> Option<String> {
-        self.exchange.as_ref().filter(|exchange| exchange.at.elapsed() < FRESH).map(|exchange| exchange.conversation.clone())
-    }
-}
-
-/// L’agent qui vient de parler ; rien si c’est Alfred, un worker, ou si l’échange est trop ancien.
-pub(super) fn current(state: &AppState) -> Option<Target> {
-    let conversation = pill().speaking()?;
-    crate::kernel::blocking::run(|| {
-        let (id, name) = other_leader(state, &conversation)?;
-        state.port::<dyn crate::agents::api::Roster>().find(state, &id).ok().flatten().map(|_| Target { id, name })
-    })
 }
 
 #[cfg(test)]

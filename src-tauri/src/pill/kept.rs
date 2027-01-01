@@ -9,6 +9,8 @@
 //!   d’une réunion restent jusqu’à son geste (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
 //! - **Redémarrage** : le réglage [`CARDS_SETTING`] garde les cartes, et un tour direct coupé par l’arrêt donne une panne.
 
+pub use super::opened::{Seen};
+pub(super) use super::opened::{Exit};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
@@ -52,23 +54,6 @@ fn is_plain(report: &Report) -> bool {
     } else {
         report.members.iter().all(is_plain)
     }
-}
-
-/// Une carte « à retrouver ».
-#[derive(Debug, Clone, PartialEq)]
-pub struct Seen {
-    pub report: Report,
-    /// Son contenu a été montré : la carte le dit, et elle part seulement quand il l’écarte.
-    pub opened: bool,
-}
-
-/// Comment la grande vue se ferme.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Exit {
-    /// ×, Échap, clic sur l’icône, un autre contenu.
-    Closed,
-    /// Un lien suivi, ou une page qui n’a rien montré : la carte attend de nouveau, comptée.
-    Waits,
 }
 
 /// Une carte, telle que la base la garde.

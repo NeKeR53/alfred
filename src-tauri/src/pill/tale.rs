@@ -6,14 +6,15 @@
 //!
 //! Voix coupée (silence, appel, réunion, voix éteinte) : les mots continuent, à la vitesse de lecture.
 
+use super::story::{Hold, Step};
+pub(super) use super::story::{Tale};
+pub use super::story::{Telling};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
-
 use super::exchange::Exchange;
 use super::gestures::{self, Act, Heard, Screen};
 use super::questions::{self, Answer, Browse, Question, SpokenPreview};
@@ -36,75 +37,6 @@ const BREATH: Duration = Duration::from_millis(450);
 const TICK: Duration = Duration::from_millis(100);
 /// Un document qui ne s’ouvre pas n’arrête pas le récit.
 const OPENS_WITHIN: Duration = Duration::from_secs(15);
-
-/// Pourquoi le récit attend.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hold {
-    /// L’utilisateur parle ou écrit : il repart de lui-même s’il n’en sort rien.
-    Hears,
-    /// « Pause », une question, « Arrêter la voix » : il attend « reprends » ou « suivant ».
-    Asked,
-    /// Quelqu’un a parlé par-dessus (AP-171) : sans rien à en tirer, il repart.
-    Barged,
-}
-
-/// Une étape : un contenu ou une page, et ses mots.
-#[derive(Debug, Clone, PartialEq)]
-struct Step {
-    item: String,
-    /// La page d’un document montré seul.
-    page: Option<usize>,
-    say: String,
-    /// Un son ou une vidéo (AP-179) : après ses mots, l’étape la lit et attend sa fin.
-    film: bool,
-    /// La voix demandée pour ces mots (AP-169) : la pause, la reprise et la réécoute la gardent.
-    voice: Option<questions::TaleVoice>,
-}
-
-/// Le récit en cours.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Tale {
-    /// La question qui porte les contenus.
-    of: String,
-    steps: Vec<Step>,
-    at: usize,
-    /// Octets de l’étape déjà dits : le début d’une phrase.
-    said: usize,
-    /// Ce lancement : il change à chaque étape et à chaque reprise.
-    run: u64,
-    /// Quand ses mots ont commencé, et le temps prévu pour ce qui reste.
-    begun: Option<Instant>,
-    lasts: f32,
-    /// Temps passé avant la pause.
-    spent: Option<Duration>,
-    hold: Option<Hold>,
-    muted: bool,
-    done: bool,
-    rate: f32,
-    /// En conversation continue (AP-171) : une phrase à la fois, pour que le micro rende ce qui se dit entre deux.
-    gaps: bool,
-    /// « Raconte-la à voix haute » : elle se dit même pendant une réunion.
-    aloud: bool,
-    /// Les mots de cette étape sont passés : sa vidéo se regarde (AP-179).
-    watching: bool,
-}
-
-/// Le récit, pour la grande vue.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Telling {
-    pub text: String,
-    /// Longueur déjà dite, comme JavaScript la compte.
-    pub said: usize,
-    pub lasts: f32,
-    pub state: &'static str,
-    pub muted: bool,
-    /// Le nom de sa voix, quand ce n’est pas la voix principale.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub voice: Option<String>,
-    /// Cette voix n’a pas pu servir : une autre parle.
-    #[serde(rename = "voiceFailed", skip_serializing_if = "std::ops::Not::not")]
-    pub voice_failed: bool,
-}
 
 fn new_run() -> u64 {
     static RUN: AtomicU64 = AtomicU64::new(1);

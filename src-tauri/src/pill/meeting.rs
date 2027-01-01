@@ -16,6 +16,7 @@
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
 
+pub use super::meeting_view::{Stage, View, End};
 use super::{meeting, pill, shortcut};
 use std::collections::HashMap;
 use std::future::Future;
@@ -49,50 +50,6 @@ const MAX_SENTENCES: usize = 3;
 /// Titre de la consigne jointe à la demande.
 pub const CONTEXT_TITLE: &str = "Question en réunion";
 
-/// Ce que montre la pastille.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Stage {
-    /// « Je cherche… ».
-    Searching,
-    /// La question et la réponse, avec « Dire » et « Annuler ».
-    Ready,
-    /// Alfred parle dans la réunion.
-    Speaking,
-    /// C’est dit.
-    Done,
-    /// Rien à proposer : pourquoi.
-    Failed,
-}
-
-/// L’état montré par la pastille (phase `meeting`).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct View {
-    pub stage: Option<Stage>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub question: Option<String>,
-    /// La réponse telle qu’elle sera dite (annonce comprise).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<String>,
-    /// Panne ou refus, montré sous la carte : le texte reste lisible.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    /// Conversation où lire la réponse de l’agent (« Ouvrir »).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub conversation: Option<String>,
-}
-
-impl View {
-    fn stage(stage: Stage) -> Self {
-        Self { stage: Some(stage), ..Self::default() }
-    }
-
-    fn failed(message: impl Into<String>, conversation: Option<String>) -> Self {
-        Self { stage: Some(Stage::Failed), message: Some(message.into()), conversation, ..Self::default() }
-    }
-}
-
 /// La question repérée et la réponse préparée.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reply {
@@ -112,19 +69,6 @@ pub struct Recent {
 pub enum Decision {
     Say,
     Cancel,
-}
-
-/// Comment le parcours a fini.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum End {
-    /// Échap, raccourci, « Annuler ».
-    Cancelled,
-    /// La réponse a été dite dans la réunion.
-    Said,
-    /// Carte laissée sans réponse.
-    Expired,
-    /// Rien à proposer (pas de réunion, agent muet…) : dit dans la pastille.
-    Failed(String),
 }
 
 /// Temps mesurés, en millisecondes : de l’appui au texte prêt, de « Dire » au début de la voix.

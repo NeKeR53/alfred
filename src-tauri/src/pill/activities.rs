@@ -16,12 +16,14 @@
 //!   redessine pas la carte d’une question.
 
 mod registry;
+pub use super::activities::registry::{MAX_LABEL, MAX_DETAIL, MAX_PER_CONVERSATION};
+use super::activities::registry::{now_ms, MENU_TASK};
+pub(crate) use super::activities::registry::{Running};
 pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep, Registry};
 use super::{pill, pill_conversation, publish};
 use registry::{delegation_look, fits};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use serde::{Deserialize};
 use serde_json::{json, Value};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -35,21 +37,9 @@ pub use crate::agents::api::STOP_REQUEST;
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
-pub const MAX_LABEL: usize = 40;
-pub const MAX_DETAIL: usize = 70;
-/// Titre d’une tâche d’agent, au plus ; plus long, il est coupé (c’est la demande de l’utilisateur, pas un libellé).
-const MAX_TITLE: usize = 120;
-/// Étapes d’un plan montrées, au plus.
-const MAX_STAGES: usize = 40;
-/// Activités d’une même conversation d’agent, au plus.
-pub const MAX_PER_CONVERSATION: usize = 8;
-/// Activités en tout, au plus.
-const MAX_TOTAL: usize = if cfg!(test) { 256 } else { 32 }; // Les essais se partagent un seul registre et y laissent leurs missions.
 /// Délai d’une activité de conversation sans nouvelles, par défaut et au plus (minutes).
 const DEFAULT_MINUTES: u32 = 30;
 const MAX_MINUTES: u32 = 8 * 60;
-/// Un tour d’agent qui ne se termine jamais (harnais muet) ne garde pas son activité plus longtemps.
-const TURN_SAFETY_MS: i64 = 4 * 60 * 60 * 1000;
 /// Ronde des activités périmées.
 const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
@@ -74,24 +64,9 @@ pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
     registry_lock().taken()
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// La vue des activités, comme `pill.activities.state` : lue aussi par le panneau d’un agent (`roster.panel`).
 pub(crate) fn view_value() -> Value {
     serde_json::to_value(registry().view()).unwrap_or(Value::Null)
-}
-
-/// Ce qui avance en ce moment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct Running {
-    /// Alfred travaille lui-même, workers compris : l’anneau de l’icône tourne (AP-115).
-    pub alfred: bool,
-    /// Alfred ou un autre agent travaille : au survol, la pastille a quelque chose à dire.
-    pub anyone: bool,
-    /// Une réunion s’écoute.
-    pub listens: bool,
 }
 
 pub(crate) fn running() -> Running {
@@ -122,9 +97,6 @@ fn changed(state: &AppState) {
 fn shared() -> Option<Arc<AppState>> {
     super::shared()
 }
-
-/// Ligne du menu qui nomme un agent : la suite est la conversation où il travaille.
-const MENU_TASK: &str = "task:";
 
 /// Les lignes du menu de l’icône : (identifiant, libellé).
 pub fn menu_entries() -> Vec<(String, String)> {

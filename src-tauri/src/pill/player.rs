@@ -9,16 +9,17 @@
 //!   Une question à l’agent la laisse en pause.
 //! - **Un lien suivi** ([`Pill::open_clip`]) ouvre la vidéo à la place de la diapo, et la rend ensuite, au même mot.
 
+pub(super) use super::playing::{Player, Heard, Detour};
+pub use super::playing::{Seek, MediaView};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 
 use super::questions::Question;
 use super::viewer::{self, Kind};
-use super::{media_words, tale, Phase, Pill};
+use super::{media_words, Phase, Pill};
 
 /// Après la vidéo, sa transcription peut encore arriver.
 const LINGERS: Duration = Duration::from_secs(8);
@@ -39,66 +40,6 @@ pub(super) fn sounding() -> bool {
 fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Le lecteur du contenu de devant.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Player {
-    of: (String, String),
-    playing: bool,
-    /// Mis en pause parce qu’il parle : il repart de lui-même.
-    held: bool,
-    position: f64,
-    duration: f64,
-    /// Numéro de la dernière demande du cœur.
-    serial: u64,
-    seek: Option<Seek>,
-    start: Option<u32>,
-    /// Fin voulue de l’extrait.
-    end: Option<u32>,
-    ended: bool,
-    failed: bool,
-}
-
-/// Un instant demandé à la vue : un autre jeton le rejoue.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct Seek {
-    pub at: f64,
-    pub token: u64,
-}
-
-/// Ce que la vue fait de son lecteur.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MediaView {
-    pub playing: bool,
-    pub serial: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub seek: Option<Seek>,
-}
-
-/// Ce que la vue rend.
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(super) struct Heard {
-    pub question: String,
-    pub item: String,
-    pub serial: u64,
-    pub playing: Option<bool>,
-    /// Absente : la vue ne dit que la lecture ou la pause.
-    pub position: Option<f64>,
-    pub duration: f64,
-    pub ended: bool,
-    pub failed: bool,
-}
-
-/// Une vidéo ouverte par un lien, et ce qu’elle a pris la place de.
-#[derive(Debug)]
-pub(super) struct Detour {
-    clip: String,
-    back: (String, String),
-    tale: Option<tale::Tale>,
-    /// Le récit parlait : il reprend au retour.
-    resumes: bool,
 }
 
 /// « 1:42 », « 1:02:08 ».

@@ -4,6 +4,7 @@
 //! second complète seulement : attendu par l’utilisateur, sujet et demande qui manquaient. Il en va de même à voix haute.
 //! Sans identifiant (ancien appel, suite d’une fin déjà reçue), rien n’est retenu.
 
+pub(super) use super::told_turns::{Turns};
 use std::collections::VecDeque;
 
 use super::subject::Reminder;
@@ -11,14 +12,6 @@ use super::{activities, written, Phase, Pill, Report};
 
 /// Tours retenus : bien plus que ce qui peut finir entre les deux chemins.
 const KEPT: usize = 256;
-
-#[derive(Debug, Default)]
-pub(super) struct Turns {
-    told: VecDeque<(String, String)>,
-    said: VecDeque<(String, String)>,
-    /// Le tour qu’on annonce : ses nouvelles le gardent.
-    pub(super) announcing: Option<String>,
-}
 
 fn holds(list: &VecDeque<(String, String)>, conversation: &str, turn: &str) -> bool {
     list.iter().any(|(known, id)| known == conversation && id == turn)

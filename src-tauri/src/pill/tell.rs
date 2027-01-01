@@ -9,11 +9,13 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
+pub use super::targets::{PAGE_TARGET, MEETING_TARGET, TOLD_EVENT};
+pub use super::ended_runs::{passage_ended};
+
+pub(super) use super::ended_runs::{note_ended};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
-
 use serde_json::json;
-
 use crate::agents::api::ALFRED;
 use crate::agents::api::Kind;
 use super::questions::Question;
@@ -22,15 +24,8 @@ use crate::kernel::state::AppState;
 #[cfg(not(test))]
 use crate::voice::api::Speech;
 
-pub use crate::kernel::contracts::user::AGENT_TARGET;
+pub use super::targets::AGENT_TARGET;
 pub use crate::agents::api::WHICH;
-/// Destination d’un compte rendu : une page d’Alfred.
-pub const PAGE_TARGET: &str = "page:";
-/// Destination d’une nouvelle : une réunion, en grand dans la pastille.
-pub const MEETING_TARGET: &str = "meeting:";
-/// Événement : une nouvelle dite par la pastille, à garder dans la cloche de l’app, sans surimpression.
-pub const TOLD_EVENT: &str = "pill:told";
-
 /// Ce qu’un travail de fond a trouvé.
 #[derive(Debug, Default)]
 pub struct Told<'a> {
@@ -84,28 +79,6 @@ pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
     crate::kernel::conversation_scope::scope_of(state, conversation)
         .and_then(|scope| scope.module.strip_prefix("automatisation:").map(|rest| rest.split(':').next().unwrap_or(rest).to_string()))
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
-}
-
-/// Un passage de `automation` est fini : le suivant porte le même nom, et fait sa propre nouvelle, même si celle-ci n’est
-/// pas encore ouverte.
-///
-/// N’attend jamais la pastille (AP-185) : le passage rend sa place même si elle ne répond pas. La pastille l’apprend
-/// en se prenant, donc avant la nouvelle du suivant.
-pub fn passage_ended(automation: &str) {
-    ended().push(automation.to_string());
-}
-
-fn ended() -> std::sync::MutexGuard<'static, Vec<String>> {
-    static ENDED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-    ENDED.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Les passages finis depuis la dernière prise de la pastille.
-pub(super) fn note_ended(pill: &mut super::Pill) {
-    for automation in std::mem::take(&mut *ended()) {
-        pill.work_ended(&automation);
-        pill.end_settled_run(&automation);
-    }
 }
 
 /// Un travail de fond montre une action à valider (AP-53) : sa nouvelle est donnée. La carte est déjà dans la file de la

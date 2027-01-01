@@ -9,38 +9,15 @@
 //!
 //! Un envoi refusé rend la question. Les cartes d’accord du harnais gardent la leur (`forget_approval`).
 
-use serde::Deserialize;
-use serde_json::{json, Value};
+pub(super) use super::typed_notes::{Typed, Note};
 
+use serde_json::{json, Value};
 use super::gestures::{self, Screen};
 use super::questions::{self, Answer, Question};
 use super::{consent, orders, tell, Pill};
 
 /// Notes gardées pour le prochain message de leur fil, au plus.
 const MAX_NOTES: usize = 20;
-
-/// Ce que la fenêtre dit d’un message tapé par l’utilisateur.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Typed {
-    pub conversation: String,
-    /// L’agent de cette conversation.
-    pub agent: String,
-    /// C’est le fil de cet agent.
-    #[serde(default)]
-    pub thread: bool,
-    /// Début du dernier tour, avant ce message.
-    #[serde(default)]
-    pub since: i64,
-    pub text: String,
-}
-
-/// Ce que l’agent doit lire avec le prochain message de ce fil.
-#[derive(Debug, Clone)]
-pub(super) struct Note {
-    conversation: String,
-    context: Value,
-}
 
 impl Pill {
     /// Ces mots partent dans un fil. Rend la question à laquelle ils répondent : cachée, elle part à la fin de l’envoi.

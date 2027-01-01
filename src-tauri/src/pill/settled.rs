@@ -5,7 +5,9 @@
 //! la réponse, puis les missions confiées pendant ces tours (`asked_in`) et leurs retours (`task:<mission>:…`), sans
 //! limite de générations. Sans lien sûr, la carte reste.
 
-use std::collections::{HashSet, VecDeque};
+
+pub(super) use super::answered_turns::{Settled};
+
 
 use super::questions::Question;
 use super::{pill, Phase, Pill, Report};
@@ -13,35 +15,11 @@ use crate::kernel::state::AppState;
 
 /// Les marques gardées d’un lancement à l’autre : une suite peut arriver après un redémarrage.
 pub(super) const SETTING: &str = "pill.settled";
-const KEPT: usize = 256;
 /// Missions remontées au plus, pour un tour.
 const DEPTH: usize = 16;
 /// Mission relancée depuis un tour réglé, ou depuis un autre : elle ne suit plus le tour qui l’a créée.
 const MISSION: &str = "mission:";
 const ASKED_AGAIN: &str = "nouvelle:";
-
-#[derive(Debug, Default)]
-pub(super) struct Settled {
-    /// Identifiants de tours, et marques de missions.
-    marks: VecDeque<String>,
-    /// Automatisations dont le passage en cours a eu sa réponse : jusqu’à sa fin.
-    runs: HashSet<String>,
-}
-
-impl Settled {
-    fn holds(&self, mark: &str) -> bool {
-        self.marks.iter().any(|known| known == mark)
-    }
-
-    fn mark(&mut self, mark: String) {
-        if !self.holds(&mark) {
-            self.marks.push_back(mark);
-            if self.marks.len() > KEPT {
-                self.marks.pop_front();
-            }
-        }
-    }
-}
 
 /// La mission dont ce tour rend compte, ou qu’il mène.
 fn mission_of(turn: &str) -> Option<&str> {
@@ -71,10 +49,6 @@ impl Pill {
 
     pub(super) fn run_is_settled(&self, run: &str) -> bool {
         self.settled.runs.contains(run)
-    }
-
-    pub(super) fn end_settled_run(&mut self, run: &str) {
-        self.settled.runs.remove(run);
     }
 
     /// La suite de ce tour ne se garde pas, y compris ce qu’il a déjà annoncé.

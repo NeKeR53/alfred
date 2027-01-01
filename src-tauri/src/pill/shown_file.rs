@@ -2,9 +2,9 @@
 
 
 
+pub use super::question::{path_of};
 use serde::{Deserialize, Serialize};
 
-use super::questions::Show;
 
 
 /// L’affichage d’un fichier dans la grande vue.
@@ -67,9 +67,4 @@ pub fn shown_as(path: &str) -> Option<Kind> {
         "mp4" | "m4v" | "mov" | "webm" => Kind::Video,
         _ => return None,
     })
-}
-
-/// Le chemin du fichier que montre ce contenu : un document, une image.
-pub fn path_of(show: &Show) -> Option<&str> {
-    show.file.as_ref().map(|file| file.path.as_str()).or(show.image.as_deref())
 }
