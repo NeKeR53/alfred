@@ -1,25 +1,9 @@
 //! La réponse de l’utilisateur : écrite, dite, ou lue dans ses mots.
 
+pub use super::super::answer::{Answer, Said, Spoken, Browse, SpokenPreview};
 use serde_json::Value;
 use serde_json::json;
 use super::{Item, Question, consent, gestures};
-
-/// Ce que l’utilisateur a répondu.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Answer {
-    Item(String),
-    Choice(String),
-    /// Un bouton, avec l’élément choisi s’il y en a un.
-    Action { id: String, item: Option<String> },
-    /// L’accord pour l’action du contenu montré (« Envoyer »).
-    Approve(String),
-    /// Le refus de l’action du contenu montré.
-    Decline(String),
-    /// Une modification demandée pour un élément.
-    Change { item: String, text: String },
-    /// Des mots, dits ou tapés, que l’agent interprète.
-    Words(String),
-}
 
 /// Le message que reçoit l’agent : la question rappelée, puis la réponse.
 pub fn answer_text(question: &Question, answer: &Answer) -> String {
@@ -105,14 +89,6 @@ pub(super) fn mockup_of<'a>(question: &'a Question, item: &str) -> Option<(&'a s
     Some((show.image.as_deref()?, show.mockup.as_deref()?))
 }
 
-/// Ce qu’une réponse dit au contrôle des maquettes (`mockup_gate.rs`) : les mots de l’utilisateur, tels quels, et son
-/// avis sur la maquette montrée.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Said {
-    pub words: Option<String>,
-    pub mockup: Option<(String, bool)>,
-}
-
 pub fn said(question: &Question, answer: &Answer) -> Said {
     let judged = |id: &str, accepted: bool| mockup_of(question, id).map(|(image, _)| (image.to_string(), accepted));
     match answer {
@@ -164,19 +140,6 @@ pub fn shown_context(question: &Question, answer: &Answer) -> Vec<Value> {
         return Vec::new();
     }
     vec![json!({ "title": "Ce que tu as montré à l’utilisateur pendant l’automatisation", "text": texts.join("\n\n---\n\n") })]
-}
-
-/// Ce que des mots dits à la voix veulent dire pour la question affichée, si Alfred le reconnaît sans l’agent.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Spoken {
-    /// L’élément ou le choix de ce rang (à partir de 1).
-    Pick(usize),
-    /// « Montre-moi le 2 ».
-    Show(usize),
-    /// Un bouton de la question.
-    Action(String),
-    /// Rien de reconnu : l’agent interprète.
-    Free,
 }
 
 /// Rang dit par un mot : « 1 », « un », « premier », « first », « zweite », « primero », « terzo »…
@@ -267,18 +230,6 @@ pub fn interpret(text: &str, question: &Question) -> Spoken {
     }
 }
 
-/// Où aller parmi les contenus montrés.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Browse {
-    Next,
-    Previous,
-    First,
-    Last,
-    Item(String),
-    /// Une page du seul document montré, à partir de 1.
-    Page(usize),
-}
-
 /// Mots qui ne disent rien de l’élément voulu : verbes d’affichage, articles, noms de genre (« le mail », « la slide »).
 pub(super) const FILLERS: &[&str] = &[
     "affiche", "affichez", "afficher", "montre", "montrez", "montrer", "ouvre", "ouvrez", "ouvrir", "va", "allez", "aller",
@@ -359,19 +310,6 @@ pub fn interpret_browse(text: &str, question: &Question, pages: usize) -> Option
         // Deux contenus portent ce nom : l’agent demandera lequel.
         _ => None,
     }
-}
-
-/// Ce que des mots dits pendant « Montre-moi » veulent dire.
-#[derive(Debug, Clone, PartialEq)]
-pub enum SpokenPreview {
-    /// Un autre contenu devant : « suivant », « montre-moi le calendrier ».
-    Browse(Browse),
-    /// « Ferme ».
-    Close,
-    Approve,
-    Decline,
-    Change(String),
-    Free,
 }
 
 /// « Envoie », « annule », « modifie : … » ; le libellé du bouton principal dit tel quel vaut aussi l’accord. Un accord

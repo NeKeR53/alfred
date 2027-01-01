@@ -106,6 +106,12 @@ pub mod voices;
 mod written;
 pub mod panels;
 
+mod question;
+mod answer;
+mod gesture;
+mod ranks;
+mod order;
+mod shown_file;
 mod agents_row;
 mod app_screen;
 mod channels;
