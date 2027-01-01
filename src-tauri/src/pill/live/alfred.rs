@@ -1,6 +1,15 @@
 //! La conversation d’Alfred en vrai : son monde, son départ et ses commandes.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::time::Duration;
+use super::{ADDRESS_ID, AlfredInMeeting, By, Choice, Conversation, Decisions, Ended, Help, IDLE_CHOSEN, Instant, Proposal, Recording, Request, SETTING, Saved, Sentence, Settings, Source, Voices, World, help_context, helps, request_context};
 
 /// Attente au plus d’une réponse Oui / Non, et d’une recherche d’aide.
 pub(super) const ASKED_WAIT: Duration = Duration::from_secs(300);

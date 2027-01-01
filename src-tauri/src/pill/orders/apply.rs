@@ -1,6 +1,10 @@
 //! Ce qu’un ordre fait à la pastille.
 
-use super::*;
+use serde_json::Value;
+use serde_json::json;
+#[cfg(test)]
+use super::OFF;
+use super::{Browse, Effect, Front, Kind, Order, Phase, Pill, Question, SpokenPreview, Surface, bare, consent, contents, gestures, library, media_words, questions, read};
 
 /// Ce qui vient d’être fermé.
 #[derive(Debug, Clone, PartialEq)]

@@ -1,6 +1,10 @@
 //! Brancher la pastille au démarrage.
 
-use super::*;
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+#[cfg(windows)]
+use super::PROMOTED_SETTING;
+use super::{APP, KEEP_SETTING, QUESTIONS_SETTING, Question, Report, Screen, WINDOW_SHORTCUTS, activities, background, home_life, kept, launch, panels, pill, shortcut, tell, publish};
 
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
 pub fn install(app: &Screen, state: &Arc<AppState>) {

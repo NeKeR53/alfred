@@ -1,6 +1,6 @@
 //! La lecture d’un ordre : un vocabulaire fermé, sans modèle.
 
-use super::*;
+use super::{Front, LibraryVoice, Order, Read, bare_words, consent, contents, gestures, laya, library, of_action};
 
 /// Mots au plus, politesses ôtées.
 pub(super) const MAX_WORDS: usize = 8;

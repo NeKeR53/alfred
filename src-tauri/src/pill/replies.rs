@@ -1,6 +1,6 @@
 //! Les réponses et les comptes rendus des agents : ce que la pastille en montre et en garde.
 
-use super::*;
+use super::{Phase, Pill, Report, about, activities, contents, shown_text, subject, written};
 
 impl Pill {
     /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la

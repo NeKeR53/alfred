@@ -1,6 +1,13 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
-use super::*;
+use crate::kernel::state::AppState;
+use crate::voice::api::vad::Endpointer;
+use crate::voice::api::vad::Endpointing;
+use crate::voice::api::vad::VadEvent;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::time::Duration;
+use super::{Agents, Effect, Phase, Pill, background, gestures, lessons, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, publish, send};
 use crate::voice::api::Microphone;
 use crate::meetings::api::Recording;
 

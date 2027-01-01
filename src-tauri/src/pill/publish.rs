@@ -4,7 +4,11 @@
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
 use super::adapters::tasks;
-use super::*;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use std::sync::Mutex;
+use std::time::Duration;
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, activities, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, window};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -248,9 +252,68 @@ fn write(stored: &Stored, db: &crate::kernel::Base) {
     }
 }
 
+/// Pendant la dictée mains libres (AP-34), Échap est pris pour tout le système ; la réponse en réunion le tient
+/// elle-même. La conversation continue ne le prend jamais : il reste à l’application active.
+pub(super) fn sync_escape(hands_free: bool) {
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if HELD.swap(hands_free, std::sync::atomic::Ordering::Relaxed) == hands_free {
+        return;
+    }
+    if hands_free {
+        shortcut::escape(true);
+    } else if !meeting::active() {
+        shortcut::escape(false);
+    }
+}
+
+/// Une seule tâche touche les fenêtres, dans l’ordre des demandes. Une tâche par demande les croisait : une ancienne
+/// petite taille s’appliquait après la grande et la carte restait coupée, ou une fermeture suivait l’ouverture.
+pub(super) fn show_windows(change: panels::Change) {
+    static WANTED: Mutex<panels::Change> = Mutex::new(panels::Change::NONE);
+    static RUNNING: Mutex<bool> = Mutex::new(false);
+    let Some(app) = APP.get().cloned() else { return };
+    WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).merge(change);
+    if std::mem::replace(&mut *RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), true) {
+        return;
+    }
+    // Hors du fil des événements : construire une fenêtre depuis le gestionnaire du raccourci bloquerait Windows.
+    background(async move {
+        loop {
+            let mut change = {
+                // Le verrou de la tâche couvre la lecture : une demande arrivée ici est vue, ou lance la suivante.
+                let mut running = RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let change = std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+                if change.is_empty() {
+                    *running = false;
+                    return;
+                }
+                change
+            };
+            // Une notification du système occupe le coin : Alfred attend qu’elle parte, dix secondes au plus.
+            for _ in 0..40 {
+                if !change.patient || !stage::noticed() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                change.merge(std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())));
+            }
+            panels::apply(&app, change).await;
+        }
+    });
+}
+
+/// Une conversation est effacée : la pastille n’en dit plus rien.
+pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
+    let changed = pill().forget_source(conversation);
+    if changed {
+        publish(state, false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_refused_write_is_tried_again() {

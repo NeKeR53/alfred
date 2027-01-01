@@ -1,6 +1,8 @@
 //! Le pointeur et le clic sur l’icône d’Alfred, et la ligne des agents.
 
-use super::*;
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+use super::{AGENTS_AFTER, Agents, Phase, Pill, RECENT, activities, background, home_life, pill, shared, stage, stop_what_runs, publish};
 
 /// Clic sur l’icône d’Alfred.
 pub fn icon_pressed() {

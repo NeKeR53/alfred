@@ -17,13 +17,12 @@
 
 mod registry;
 pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep, Registry};
+use super::{pill, pill_conversation, publish};
 use registry::{delegation_look, fits};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize};
 use serde_json::{json, Value};
-
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -173,6 +172,21 @@ fn start_core(state: &AppState, new: New) -> Option<String> {
 }
 
 /// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
+
+/// La conversation de la pastille a confié le travail : Alfred ne réfléchit plus, il attend (AP-58). Ce qu’il répondrait
+/// encore dans ce tour se montre quand même.
+pub(super) fn work_entrusted(conversation: &str) {
+    let Some(state) = shared() else { return };
+    let ours = pill().thinks() && pill_conversation(&state).is_ok_and(|id| id == conversation);
+    if !ours {
+        return;
+    }
+    let changed = pill().entrusts();
+    if changed {
+        publish(&state, false);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn forget_delegation(coordinator: &str) {
     registry().end_where(|activity| activity.owner == Owner::Delegation(coordinator.to_string()));

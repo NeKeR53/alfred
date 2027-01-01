@@ -1,7 +1,16 @@
 //! Les commandes de la pastille (`pill.*`), reçues de ses fenêtres et de la fenêtre principale.
 
 use super::adapters::links;
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::error::arg;
+use crate::kernel::error::opt_arg;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, lessons, live, meeting, opening, orders, panels, pill, player, questions, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, typed, veil, viewer, voice_request, voices, write, written, publish, shown_path};
 
 /// « Copié » reste ce temps sur l’icône d’une carte.
 const COPIED: Duration = Duration::from_millis(1_600);
@@ -525,4 +534,26 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
     }
     run(state, effect).await;
     Ok(view_value())
+}
+
+/// Commandes des fenêtres de la pastille et des réglages.
+pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
+    if !command.starts_with("pill.") {
+        return None;
+    }
+    if command.starts_with("pill.activities.") {
+        return Some(activities::command(state, command, args).await);
+    }
+    if command.starts_with("pill.live.") {
+        return Some(live::command(state, command, args).await);
+    }
+    if command.starts_with("pill.meeting.") {
+        return Some(meeting::command(state, command, args).await);
+    }
+    Some(command_result(state, command, args).await)
+}
+
+pub(super) fn view_value() -> Value {
+    let pill = pill();
+    serde_json::to_value(pill.view(&shortcut_text(&pill))).unwrap_or(Value::Null)
 }

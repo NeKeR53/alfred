@@ -16,16 +16,15 @@
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
 
+use super::{meeting, pill, shortcut};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
-
 use crate::meetings::api::AlfredInMeeting;
 use crate::voice::api::Speech;
 use crate::kernel::error::{arg, AppError, AppResult};
@@ -643,6 +642,14 @@ pub async fn command(state: &Arc<AppState>, command: &str, _args: &Value) -> App
             "latency": *last_latency(),
         })),
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
+    }
+}
+
+/// La réponse en réunion est finie : Échap revient au système, sauf si une dictée mains libres commencée entre-temps
+/// le tient.
+pub(super) fn free_escape() {
+    if !pill().is_hands_free() && !meeting::active() {
+        shortcut::escape(false);
     }
 }
 

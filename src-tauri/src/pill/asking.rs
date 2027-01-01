@@ -1,6 +1,15 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+#[cfg(test)]
+use super::Answer;
+use super::{APP, NOT_ASKED, Question, closing, files, launch, news, now_ms, pill, prepared, questions, request, settled, shared, tell, viewer, window, publish};
 
 /// Les images (AP-57) et les fichiers à montrer : présents, sinon l’agent l’apprend tout de suite. L’image d’une maquette
 /// se valide par « Valider » : son accord ouvre `place_page`. Un autre bouton (« Envoyer » une capture) garde son sens.
@@ -194,6 +203,14 @@ impl Drop for Asked<'_> {
 }
 
 /// Retire de la file la question `id` et la rend, pour les tests des autres domaines.
+
+/// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
+fn request_of(state: &AppState, conversation: &str) -> Option<String> {
+    let data = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Conversations>().saved(state, conversation, None))?;
+    let turn = data["turns"].as_array()?.iter().rev().find(|turn| !NOT_ASKED.iter().any(|start| turn["id"].as_str().is_some_and(|id| id.starts_with(start))))?;
+    super::subject::clean_request(turn["user"]["text"].as_str()?)
+}
+
 #[cfg(test)]
 pub fn queued(id: &str) -> Option<Question> {
     let mut pill = pill();

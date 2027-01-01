@@ -1,6 +1,6 @@
 //! La grande vue : ce qui s’y lit, page après page, et ce qui la referme.
 
-use super::*;
+use super::{Pages, Passing, Phase, Pill, Showing, kept, orders, questions};
 
 impl Pill {
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.

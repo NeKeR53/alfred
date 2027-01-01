@@ -1,6 +1,10 @@
 //! Le registre des activités : qui travaille, ce qui s’affiche, sans effet sur le reste.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use serde::Serialize;
+use serde_json::json;
+use super::{Deserialize, MAX_DETAIL, MAX_LABEL, MAX_PER_CONVERSATION, MAX_STAGES, MAX_TITLE, MAX_TOTAL, Running, Stage, TURN_SAFETY_MS, Task, now_ms, MENU_TASK};
 
 /// Genre d’une activité : le signe et l’animation de la pastille (`FloatingActivityKind` de socle-ui).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

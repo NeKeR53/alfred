@@ -1,6 +1,6 @@
 //! Les mots de l’utilisateur : à quoi ils répondent, ou la demande qui part.
 
-use super::*;
+use super::{Act, Answer, Effect, FRESH, Heard, MAX_TEXT, Phase, Pill, Question, Sent, consent, contents, gestures, pill_context, questions};
 
 impl Pill {
     /// Des mots dits ou tapés : pour le contenu montré, la question affichée, ou la conversation « Pastille ».

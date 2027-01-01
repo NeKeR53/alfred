@@ -1,6 +1,12 @@
 //! Ce qu’Alfred dit à voix haute : la consigne jointe à une demande, et la réponse dite à la fin d’un tour.
 
-use super::*;
+use crate::kernel::state::AppState;
+use crate::voice::api::Origin;
+use serde_json::Value;
+use serde_json::json;
+use std::collections::HashSet;
+use std::sync::Arc;
+use super::{Effect, Pill, Question, activities, first_aloud, is_viewed, live, pill, tell, publish};
 
 pub(super) fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {

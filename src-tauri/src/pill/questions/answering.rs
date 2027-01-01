@@ -1,6 +1,8 @@
 //! La réponse de l’utilisateur : écrite, dite, ou lue dans ses mots.
 
-use super::*;
+use serde_json::Value;
+use serde_json::json;
+use super::{Item, Question, consent, gestures};
 
 /// Ce que l’utilisateur a répondu.
 #[derive(Debug, Clone, PartialEq)]

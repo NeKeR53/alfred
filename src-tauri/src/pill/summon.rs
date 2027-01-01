@@ -1,6 +1,8 @@
 //! Appeler la pastille : un contenu à ouvrir, Échap, la réunion, les raccourcis de parole.
 
-use super::*;
+use crate::kernel::state::AppState;
+use std::sync::Arc;
+use super::{Agents, Effect, Phase, cancel_listening, live, meeting, news, pill, request, run, shared, write, publish};
 
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.

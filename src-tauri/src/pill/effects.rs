@@ -1,6 +1,13 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use serde_json::Value;
+use serde_json::json;
+use std::sync::Arc;
+use std::time::Duration;
+use super::{CONVERSATION_SETTING, Effect, OPEN_EVENT, UNDO_MS, ask_agent, background, hearing, now_ms, orders, other_leader, perform, pill, questions, speak_reply, tell, voiced, voices, publish, send};
 
 /// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
 pub(super) fn pill_conversation(state: &AppState) -> AppResult<String> {

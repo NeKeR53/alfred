@@ -1,6 +1,8 @@
 //! La réponse à une question : choix, accord, délai d’« Annuler ».
 
-use super::*;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
+use super::{Act, Answer, Done, Effect, Phase, Pill, Question, UNDO_MS, Undo, leaves, now_ms, prepared, questions};
 
 impl Pill {
     /// La réponse part : le contenu ouvert se ferme.

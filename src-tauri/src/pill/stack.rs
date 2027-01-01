@@ -9,8 +9,6 @@
 //!   carte d’accord du harnais attend toujours : elle passe seulement derrière.
 //! - « Tout fermer » range les questions et s’annule pendant [`super::UNDO_MS`].
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use serde::Serialize;
 use serde_json::Value;
 
@@ -23,30 +21,6 @@ use super::{consent, contents, now_ms, questions, tell, triage, viewer, Agents, 
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
-
-/// Le numéro d’une nouvelle, et son heure. Deux nouvelles qui disent la même chose sont égales : seul leur texte compte.
-#[derive(Debug, Clone, Serialize)]
-pub struct Stamp {
-    pub id: String,
-    pub at: i64,
-    /// Départage deux nouvelles du même instant.
-    #[serde(skip)]
-    rank: u64,
-}
-
-impl Stamp {
-    pub fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let rank = NEXT.fetch_add(1, Ordering::Relaxed);
-        Self { id: format!("news:{rank}"), at: now_ms(), rank }
-    }
-}
-
-impl PartialEq for Stamp {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
-}
 
 /// Une carte de la pile.
 #[derive(Debug, Clone, PartialEq, Serialize)]

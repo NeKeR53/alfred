@@ -180,6 +180,14 @@ pub fn opens_with(text: &str, subject: &str) -> bool {
     text.strip_prefix(&subject).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
 }
 
+/// Ce que la coquille sait de la demande, complété par ce que la réponse porte en caché.
+pub(super) fn known_about(known: Option<Reminder>, found: Option<Reminder>) -> Option<Reminder> {
+    let request = found.as_ref().and_then(|found| found.request.clone());
+    let mut reminder = known.or(found)?;
+    reminder.request = request.or(reminder.request);
+    Some(reminder)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,10 +18,8 @@ pub use answering::{Answer, answer_text, answer_told, closed_text, done_text, la
 pub(super) use answering::words;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
 use super::viewer::{self, Kind, ShownFile};
 use super::{consent, gestures, prepared, voices};
-use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n;
 
 pub use crate::automations::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
@@ -552,6 +550,7 @@ pub fn tool() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kernel::error::AppResult;
 
     /// Un script montre ce qu’il a relevé : une valeur absente ne fait pas perdre le mail (AP-124).
     /// AP-145 : un texte court tient dans la carte ; un long, une page ou plus de deux contenus ouvrent la grande vue.
