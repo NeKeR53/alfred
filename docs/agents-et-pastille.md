@@ -2357,7 +2357,7 @@ pas débile : il renomme l’agent Mail en agent Outlook, parce qu’il s’est 
 - **Ce que l’agent sait faire** (`covers`) : ses skills et leur description. Alfred le lit dans ses consignes, dans
   `alfred agents` et dans le refus d’une petite tâche. Une seule source, le cœur.
 - **`alfred agents` montre aussi** les automatisations dont l’agent répond (`owner`), pas seulement ses déclencheurs.
-- **Élargir** (`widen_agent`, `agent_widen.rs`) : le nom, la mission et l’icône, rien d’autre. L’identifiant, le fil, la
+- **Élargir** (`widen_agent`, `agents/agent_roster/widen.rs`) : le nom, la mission et l’icône, rien d’autre. L’identifiant, le fil, la
   mémoire, les automatisations, les skills, les droits et les consignes restent. Donc pas de carte.
 - **L’utilisateur le sait** : une phrase d’Alfred, un avis et le Journal. `widen_agent --undo` rend le dernier état, si la
   fiche n’a pas changé depuis.
@@ -2772,7 +2772,7 @@ Décision d’Alexandre (2026-12-22) : le champ « Limites » part. L’accord a
 - **Fiche.** Il reste dossiers, skills, « Accès à Alfred », automatisations et modèle. `withoutAsking` n’est plus écrit, ni proposé par
   `propose_agent` ou `widen_agent`. Le panneau de l’agent ne montre plus la ligne « Services ».
 - **Anciennes fiches.** Elles se lisent sans erreur. Une limite avant un envoi ou un brouillon passe en clair dans les consignes, une
-  fois (`agent_old_limits.rs`). Rien n’est écrit avant le prochain enregistrement.
+  fois (`agents/agent_roster/old_limits.rs`). Rien n’est écrit avant le prochain enregistrement.
 - **Charte.** L’agent agit chez un service sans demander, sauf si ses consignes ou ses règles demandent l’accord. Elles passent avant,
   même pour une mission confiée, et l’agent les transmet à ses sous-agents.
 - **Micro.** « Réunions » cochée : `meeting_start` part sans carte, tâche déléguée comprise. Décochée : refus qui nomme la case. En
@@ -4143,9 +4143,9 @@ supprimé ? » : aucun outil ne retirait un agent.
 
 - **Modifier.** `propose_agent --id <id>` change les seuls champs donnés, couleur (`hue`) et mémoire (`memory`) comprises.
   Règles : `agent_rules`. Image et logo : `set_agent_icon`.
-- **Annuler** (`agent_undo.rs`). Un seul mécanisme : toute écriture d’une fiche (outils, `request_folder`, Réglages) garde la
+- **Annuler** (`agents/agent_roster/undo.rs`). Un seul mécanisme : toute écriture d’une fiche (outils, `request_folder`, Réglages) garde la
   fiche d’avant, et `widen_agent --id <id> --undo` la rend entière, image, dossiers et mémoire compris. Un seul niveau.
-- **Retirer** (`agent_trash.rs`). `remove_agent --agent <id> --check` rend ce qui dépend de lui sans rien changer. Sans
+- **Retirer** (`agents/agent_roster/trash.rs`). `remove_agent --agent <id> --check` rend ce qui dépend de lui sans rien changer. Sans
   `--check`, le travail en cours s’arrête et la fiche part. `--heir <id>` : automatisations et scripts continuent chez le
   repreneur, qui reçoit les skills, modules et dossiers qui lui manquent, et les notes du carnet. Un script qui lance encore
   l’ancien nom arrive chez lui. Sans repreneur : automatisations en pause, jamais effacées. Aucun refus : seules erreurs,
@@ -4400,7 +4400,7 @@ je vais garder celle-ci. »
   tenir compte des accents ni des majuscules. Sans résultat exact, « Proche : … » montre un thème. Les mots sont chargés avec le
   volet (`iconWords.json`, produit par `scripts/icon-library.mjs`).
 - **Un dessin d’une seule couleur** se lit comme une icône : il suit la couleur du texte, en clair comme en sombre, partout. Le
-  cœur le calcule à la lecture (`agent_glyph.rs`, `glyph {viewBox, nodes}` dans `roster.list`). Le fichier n’est pas modifié.
+  cœur le calcule à la lecture (`agents/agent_roster/glyph.rs`, `glyph {viewBox, nodes}` dans `roster.list`). Le fichier n’est pas modifié.
   Liste fermée d’éléments et d’attributs ; tout le reste (script, style, `href`, transformation, deux couleurs) laisse l’image
   telle quelle. Limite : 300 formes et 32 Ko.
 - **Créer** : le harnais rend un SVG, sans outil (`oneShot`). Le cœur le vérifie (`roster.previewLook`). Un essai de plus s’il

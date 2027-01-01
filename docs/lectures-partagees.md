@@ -193,13 +193,15 @@ publier autre chose, le cœur appelle `states::feed` (sortie d’une fonction) ;
 
 ## Fichiers
 
-- `src-tauri/src/functions/states.rs` : le magasin (entités, états, paramètres, portée, fusion, annonces).
-- `src-tauri/src/functions/state_refresh.rs` : abonnés, boucle du fournisseur, garde-fous, `states.overview`.
+- `src-tauri/src/functions/state_store.rs` : le magasin (entités, états, portée). `state_writing.rs` : fusion, annonces.
+  `state_targets.rs` : paramètres. `states.rs` : lecture.
+- `src-tauri/src/functions/state_refresh.rs`, `state_feeding.rs`, `refresh_registry.rs` : abonnés, boucle du
+  fournisseur, `states.overview`.
 - `src-tauri/src/automations/` : déclencheur `state`, `state_watchers`, `state_changed`.
 - `src/features/states/store.ts` : ce que la page Activité montre des états.
 - `src-tauri/src/space/` : `entities`, `states` du manifeste ; `state`, `entity`, `param` des fonctions.
-- `src-tauri/src/functions/mod.rs` : `call_in` range la sortie ; `declare_function` reçoit `state`, `entity`, `param`.
-- `src-tauri/src/functions/module_events.rs` : `publish_internal`, événements `etat.` et `entite.`.
+- `src-tauri/src/functions/function_call.rs` : `call_in` range la sortie ; `declare_function` reçoit `state`, `entity`, `param`.
+- `src-tauri/src/functions/event_publishing.rs` : `publish_internal`, événements `etat.` et `entite.`.
 - `src-tauri/src/functions/function_results.rs` : `clients:changed` et les contrôles de `check`.
 - `src-tauri/python/alfred/__init__.py` : `alfred.states`.
 - `src/shell/sharedStates.ts` : le hub des abonnements ; `src/shell/functionHost.ts` : lecture d’un état vide,

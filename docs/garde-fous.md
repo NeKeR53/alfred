@@ -182,7 +182,7 @@ Contrôles codés retirés :
 | Pages, fonctions et modules fermés, `modules/` en lecture seule | `refuses_tool`, `protected_dirs` | Supprimé. Les dossiers en lecture seule choisis par Alexandre restent |
 
 **Reprise des anciennes fiches (AP-95).** Aucune consigne perdue. À la lecture, une fiche qui a encore `withoutAsking` sans
-`exterieur` reçoit la phrase en clair dans ses consignes, sauf si elles le disent déjà (`agent_old_limits.rs`). La lecture n’écrit
+`exterieur` reçoit la phrase en clair dans ses consignes, sauf si elles le disent déjà (`agents/agent_roster/old_limits.rs`). La lecture n’écrit
 rien. Le prochain enregistrement garde la phrase et retire l’ancien champ. L’utilisateur voit la phrase, la change ou la retire ; elle
 ne revient pas. Limite : un Alfred plus ancien qui enregistre la même fiche partagée remet l’ancien champ, vide ; la phrase est alors
 ajoutée à la lecture suivante. Agents d’Alexandre, lus le 2026-12-22 sans rien changer :
