@@ -191,7 +191,7 @@ async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, a
     if nobody {
         super::publish(state, false);
     } else {
-        super::run(state, super::Effect::Closed { conversation: question.conversation.clone(), text: questions::closed_text(&question) }).await;
+        super::send::tell_closed(state, question.conversation.clone(), questions::closed_text(&question));
     }
     false
 }

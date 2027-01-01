@@ -7,7 +7,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
-use super::{Effect, Pill, Question, first_aloud, is_viewed, live, pill, tell, publish};
+use super::{Effect, Pill, Question, first_aloud, is_viewed, pill, tell, publish};
 
 pub(super) fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {
@@ -86,7 +86,7 @@ pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str,
 pub(super) async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>, turn: Option<&str>) {
     // Pendant la conversation continue, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
     let quiet = entrusts || live_view::only_waits(text, working);
-    let here = || crate::voice::api::spoken::signal(text).filter(|_| live::active() && !quiet);
+    let here = || crate::voice::api::spoken::signal(text).filter(|_| super::live_session::active() && !quiet);
     let Some(phrase) = spoken(conversation, started, text, None, entrusts, working).or_else(here) else { return };
     // La coquille a pu dire ce tour (AP-161).
     if !first_aloud(conversation, turn) {

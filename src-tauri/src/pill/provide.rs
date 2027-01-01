@@ -147,7 +147,7 @@ impl MeetingScreen for Shows {
     }
 
     fn recording_kept(&self, state: &AppState, meeting: &str) {
-        let kept = super::live::recorded(meeting).unwrap_or_else(|| crate::kernel::i18n::tr("Réunion gardée."));
+        let kept = super::live::alfred::recorded(meeting).unwrap_or_else(|| crate::kernel::i18n::tr("Réunion gardée."));
         super::followup::kept(state, meeting, &kept);
     }
 
@@ -178,11 +178,11 @@ impl Presence for Busy {
     }
 
     fn in_live_conversation(&self) -> bool {
-        super::live::active()
+        super::live_session::active()
     }
 
     fn say_in_live(&self, phrase: &str) -> bool {
-        super::live::announce(phrase)
+        super::live::alfred::announce(phrase)
     }
 
     fn presenting(&self) -> bool {
@@ -241,7 +241,7 @@ impl Activity for Signs {
     }
 
     fn heard(&self, meeting: &str, start_ms: u64, end_ms: u64, track: usize, text: &str) {
-        super::live::heard(meeting, start_ms, end_ms, track, text);
+        super::live::alfred::heard(meeting, start_ms, end_ms, track, text);
     }
 
     fn passage_of(&self, state: &AppState, conversation: &str) -> Option<String> {

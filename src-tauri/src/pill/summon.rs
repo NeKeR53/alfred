@@ -89,7 +89,7 @@ pub(super) fn meeting_close(state: &AppState) {
 /// « Parler en continu » (menu de l’icône, AP-146) : la conversation commence.
 pub fn talk_live() {
     if let Some(state) = shared() {
-        live::start(&state);
+        live::alfred::start(&state, super::effects::run);
     }
 }
 

@@ -622,7 +622,7 @@ static VOICED: AtomicBool = AtomicBool::new(false);
 /// Après chaque affichage : la voix suit le récit, ou se tait avec lui.
 pub(super) fn follow(state: &Arc<AppState>) {
     static PLAYED: Mutex<Option<u64>> = Mutex::new(None);
-    let live = super::live::active();
+    let live = super::live_session::active();
     let cue = {
         let mut pill = super::pill();
         if let Some(tale) = &mut pill.tale {
@@ -670,8 +670,8 @@ const NOTHING_SAID: Duration = Duration::from_secs(6);
 /// reste entendu et un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué (`heard_over`). Dans
 /// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
 async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
-    let live = super::live::active();
-    let headset = live && super::live::load(state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
+    let live = super::live_session::active();
+    let headset = live && super::live_session::load(state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
     let meeting = state.port::<dyn AlfredInMeeting>();
     let started_mask = (headset || speaker.aloud && !live).then(|| meeting.speech_starts(phrase, headset).ok()).flatten();
     let masked = started_mask.is_some();

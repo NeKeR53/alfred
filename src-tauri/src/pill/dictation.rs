@@ -1,5 +1,6 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
+pub(super) use super::warmup::{prepare_to_hear};
 use super::slot;
 use crate::kernel::state::AppState;
 use crate::voice::api::vad::Endpointer;
@@ -34,9 +35,9 @@ pub fn on_shortcut(slot: slot::Slot, pressed: bool) {
         }
         // Un second appui arrête.
         slot::Slot::Live if pressed => {
-            if !live::stop() {
+            if !live::alfred::stop() {
                 meeting::stop();
-                live::start(&state);
+                live::alfred::start(&state, super::effects::run);
             }
         }
         slot::Slot::Bar if pressed => toggle_agents(&state),
@@ -117,7 +118,7 @@ fn close_unspoken(state: &Arc<AppState>) {
     let generation = pill().generation;
     let state = state.clone();
     background(async move {
-        let settings = live::load(&state);
+        let settings = super::live_session::load(&state);
         let mut vad = Endpointer::new(Endpointing { idle_ms: NO_SPEECH_MS, ..settings.endpointing() });
         let mut sink = None;
         let mut read = 0;
@@ -233,13 +234,6 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
     let _ = state.port::<dyn Microphone>().cancel(state, crate::voice::api::PILL_OWNER).await;
     pill().failed(generation, None, message, None);
     publish(state, false);
-}
-
-/// L’utilisateur commence à parler ou à écrire, par n’importe quel chemin : Laya et la recherche se chargent pendant ce
-/// temps (AP-91, AP-120). Sa demande ne les attendra pas.
-pub(super) fn prepare_to_hear(state: &Arc<AppState>) {
-    state.port::<dyn crate::ai::api::Decisions>().ready(state);
-    state.port::<dyn crate::functions::api::Embeddings>().warm(state);
 }
 
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.

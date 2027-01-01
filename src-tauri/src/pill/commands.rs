@@ -551,7 +551,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return Some(activities::command(state, command, args).await);
     }
     if command.starts_with("pill.live.") {
-        return Some(live::command(state, command, args).await);
+        return Some(live::alfred::command(state, command, args, run).await);
     }
     if command.starts_with("pill.meeting.") {
         return Some(meeting::command(state, command, args).await);

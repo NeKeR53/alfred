@@ -12,7 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, lessons, live, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
+use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, lessons, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
 const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
@@ -474,6 +474,18 @@ impl Pill {
     }
 }
 
+/// Une question fermée sans réponse : la pastille le montre, son agent l’apprend en arrière-plan.
+pub(super) fn tell_closed(state: &Arc<AppState>, conversation: String, text: String) {
+    publish(state, false);
+    let state = state.clone();
+    background(async move {
+        let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), answer::Said::default(), None).await;
+        if let Err(error) = told {
+            log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
+        }
+    });
+}
+
 #[cfg(test)]
 pub(crate) mod arrows {
     use std::sync::Mutex;
@@ -499,7 +511,7 @@ pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text:
         let said = questions::Said { words: Some(text.clone()), mockup: None };
         let mut contexts = vec![pill_context()];
         // Dans la conversation vocale, la réponse du bon agent se dit aussi.
-        contexts.extend(live::active().then(voice_context));
+        contexts.extend(super::live_session::active().then(voice_context));
         send_routed(&state, generation, request, text, contexts, said, target, By::Alfred).await;
     });
 }

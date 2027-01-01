@@ -5,13 +5,11 @@
 //! ou de celle d’avant, est donc l’écho ; un ordre reconnu en entier passe, sauf si ces mêmes mots y sont.
 
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::sync::{Mutex};
 use std::time::{Duration, Instant};
-
 use super::live::Sentence;
-use super::{consent, Phase, Pill};
-use crate::meetings::api::Voices;
-use crate::kernel::state::AppState;
+use super::{consent, Pill};
+
 
 /// Après la voix, sa transcription peut encore arriver.
 const LINGERS: Duration = Duration::from_secs(12);
@@ -137,47 +135,6 @@ pub(super) fn over_tale(pill: &Pill, sentence: &Sentence, told: &[String]) -> Op
         Over::Speech if front == Some(true) => Some(Over::Speech),
         _ => None,
     }
-}
-
-/// Les mots passent par le chemin ordinaire du récit : un ordre s’applique, une question part, récit en pause.
-async fn route(state: &Arc<AppState>, words: &str) {
-    let effect = {
-        let mut pill = super::pill();
-        // Une dictée ou une saisie garde la pastille.
-        if matches!(pill.phase, Phase::Listening | Phase::Typing { .. }) {
-            return;
-        }
-        pill.route_heard(words, None)
-    };
-    super::run(state, effect).await;
-}
-
-/// L’entrée de la conversation continue : `true` si la phrase est traitée ici. Rien n’attend la transcription.
-pub(super) fn live(state: &Arc<AppState>, meeting: &str, sentence: &Sentence) -> bool {
-    let over = over_tale(&super::pill(), sentence, &told());
-    let Some(over) = over else { return false };
-    let (state, meeting, sentence) = (state.clone(), meeting.to_string(), sentence.clone());
-    match over {
-        Over::Echo => {}
-        Over::Order(words) => super::background(async move { route(&state, &words).await }),
-        Over::Speech => {
-            // La voix s’arrête d’abord ; qui parle se vérifie ensuite.
-            super::pill().tale_barged();
-            super::publish(&state, false);
-            super::background(async move {
-                let other = {
-                    let (state, sentence) = (state.clone(), sentence.clone());
-                    tokio::task::spawn_blocking(move || state.port::<dyn Voices>().is_someone_else(&state, &meeting, sentence.track, sentence.start_ms, sentence.end_ms)).await.unwrap_or(false)
-                };
-                if other {
-                    super::pill().tale_goes_on();
-                    return super::publish(&state, false);
-                }
-                route(&state, &sentence.text).await;
-            });
-        }
-    }
-    true
 }
 
 #[cfg(test)]

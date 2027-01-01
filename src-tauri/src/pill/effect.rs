@@ -45,3 +45,6 @@ pub(super) fn leaves(question: Question, answer: Answer) -> Effect {
         said: questions::said(&question, &answer),
     }
 }
+
+/// Faire un effet, depuis un fichier d’en dessous des effets : la fonction lui est passée.
+pub(super) type Run = for<'a> fn(&'a std::sync::Arc<crate::kernel::state::AppState>, Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;

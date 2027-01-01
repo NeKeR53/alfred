@@ -17,11 +17,11 @@
 //! La logique ([`Conversation`]) ne connaît que le trait [`World`] : les tests la font tourner sans micro, avec des
 //! phrases inventées et de fausses empreintes de voix.
 
-mod alfred;
+pub(crate) mod alfred;
 #[cfg(test)]
-use alfred::{kept, settings_of};
-pub use alfred::{active, load, announce, start, stop, command};
-pub(crate) use alfred::{heard, recorded};
+use alfred::kept;
+#[cfg(test)]
+use super::live_session::settings_of;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +43,7 @@ pub(super) use super::heard_over::over_tale as over_of;
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
 /// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
-const IDLE_CHOSEN: &str = "idleChosen";
+pub(super) const IDLE_CHOSEN: &str = "idleChosen";
 /// La dictée attend au moins ce silence pour finir une phrase ; la conversation peut couper plus court.
 const DICTATION_SILENCE_MS: u32 = 900;
 
