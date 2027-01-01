@@ -1,6 +1,8 @@
 //! Modules et menu : visibilité, pages de l’utilisateur, icônes, mise en route, librairies, modules importés.
 
-use super::*;
+use serde_json::{json, Value};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use super::family::{Call, Run, Shared, tool};
 
 /// Outils de cette famille qui réécrivent un manifeste de l’espace.
 pub(super) const WRITES: [&str; 3] = ["user_pages", "set_visibility", "set_section_icon"];

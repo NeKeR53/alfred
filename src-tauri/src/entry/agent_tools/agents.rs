@@ -1,6 +1,10 @@
 //! Agents et délégation : les outils des modules `agent_*`, et l’agent qu’une page lance.
 
-use super::*;
+use serde_json::{json, Value};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::accounts::permissions::Subject;
+use super::family::Shared;
 use crate::space::api::OfferedFunction;
 
 pub(super) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {

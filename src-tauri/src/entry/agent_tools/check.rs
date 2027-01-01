@@ -1,7 +1,14 @@
 //! Vérification de ce que l’agent a construit : `check`, les captures, `verify` et la console des pages.
 
-use super::pages::{with_selection, page_reference, unknown_page, design_preferences};
-use super::*;
+use std::sync::Arc;
+use std::time::Duration;
+use serde_json::{json, Value};
+use crate::kernel::error::{opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::space::Snapshot;
+use crate::space::space_db;
+use super::pages::{find_page, with_selection, page_reference, unknown_page, design_preferences};
+use super::family::{Call, Run, tool, delegated, IMAGE_KEY};
 
 pub(super) fn tools() -> Vec<Value> {
     vec![
@@ -389,7 +396,7 @@ async fn page_screenshot(call: Call<'_>) -> AppResult<Value> {
 }
 
 async fn verify(call: Call<'_>) -> AppResult<Value> {
-    let Call { state, space, conversation, args, .. } = call;
+    let Call { state, space, conversation, args, again, .. } = call;
     let snapshot = space.snapshot()?;
     let reference = page_reference(&snapshot, args)?;
     let page = find_page(&snapshot, &reference).ok_or_else(|| unknown_page(&snapshot, &reference))?;
@@ -453,7 +460,7 @@ async fn verify(call: Call<'_>) -> AppResult<Value> {
         }
         return Ok(answer);
     }
-    let mut report = Box::pin(call_tool(state, conversation, "check", &json!({ "module": module }))).await?;
+    let mut report = again(state, conversation, "check", &json!({ "module": module })).await?;
     compact_check(&mut report);
     if let Some(object) = report.as_object_mut() {
         object.remove("next");
@@ -476,7 +483,7 @@ async fn verify(call: Call<'_>) -> AppResult<Value> {
     if let Some(selection) = args.get("selection") {
         shot_args["selection"] = selection.clone();
     }
-    let shot = Box::pin(call_tool(state, conversation, "page_screenshot", &shot_args)).await;
+    let shot = again(state, conversation, "page_screenshot", &shot_args).await;
     // Scénario minimal : l’action principale (le bouton plein) est appuyée dans un cadre d’essai caché. Les
     // lectures passent, les écritures et les gestes sont retenus : rien ne change chez l’utilisateur. Une
     // notification d’erreur ou une exception est un échec ; la console se lit juste après.

@@ -1,6 +1,7 @@
 //! La pastille : questions, gestes, affichage, réunion, activités. Chaque outil se déclare dans son module de `pill/`.
 
-use super::*;
+use serde_json::Value;
+use super::family::{Call, Run};
 
 pub(super) fn tools() -> Vec<Value> {
     let mut list = Vec::new();

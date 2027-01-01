@@ -1,6 +1,11 @@
 //! Pages de l’espace : les placer, les maquetter, les composer et les supprimer.
 
-use super::*;
+use std::time::Duration;
+use serde_json::{json, Value};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::accounts::permissions;
+use crate::space::{PlaceTarget, Snapshot};
+use super::family::{Call, Run, tool, IMAGE_KEY};
 
 pub(super) fn tools() -> Vec<Value> {
     let placement = json!({

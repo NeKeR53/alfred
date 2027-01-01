@@ -7,7 +7,10 @@ use super::conversation::{plan_steps};
 use super::modules::{set_section_icon};
 use axum::http::header;
 use axum::Router;
-use crate::space::{ScheduleDecl, Space, WebhookDecl};
+use serde_json::json;
+use std::sync::Arc;
+use crate::kernel::app_db;
+use crate::space::{space_db, PlaceTarget, ScheduleDecl, Space, WebhookDecl};
 
 #[test]
 fn check_dit_l_etape_suivante_et_tait_ce_qui_est_vide() {
@@ -1653,7 +1656,7 @@ async fn chaque_outil_propose_a_une_execution_et_une_seule() {
     let space = state.space().unwrap();
     let args = json!({});
     for name in &names {
-        let call = Call { state: &state, space: &space, conversation: conversation, name, args: &args };
+        let call = Call { state: &state, space: &space, conversation: conversation, name, args: &args, again };
         let owners = FAMILIES.iter().filter(|family| family(call).is_some()).count();
         assert!(owners <= 1, "{name} : exécuté par {owners} familles");
         // Les outils des modules `agent_*` et de la délégation ne se reconnaissent qu’à l’appel.

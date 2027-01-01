@@ -4,23 +4,12 @@
 //! (`code_mode.rs`). Chaque commande a un schéma d’arguments, d’où la CLI tire son aide et sa lecture des options.
 //! Il n’y a plus de serveur MCP : ces définitions n’entrent jamais dans le contexte d’une conversation neuve.
 
-use std::future::Future;
-use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
+use serde_json::Value;
 
-use serde_json::{json, Value};
-
-#[cfg(test)]
-use crate::kernel::app_db;
 use crate::kernel::app_db::AgentScope;
-use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::accounts::permissions::{self, Subject};
-use crate::space::{PlaceTarget, Snapshot};
+use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
-use crate::{functions, space::space_db};
-
-type Shared = Arc<AppState>;
+use crate::functions;
 
 mod agents;
 mod automations;
@@ -28,6 +17,8 @@ mod check;
 mod connectors;
 mod conversation;
 mod data;
+mod family;
+pub(crate) mod hidden;
 mod memory;
 mod modules;
 mod pages;
@@ -36,25 +27,14 @@ mod pill;
 mod tests;
 
 pub use agents::handle;
-pub(crate) use crate::kernel::conversation_scope::{scope_of, tool_scope};
+pub(crate) use family::IMAGE_KEY;
+use family::{Call, Run, Shared};
+use hidden::{secret_target, without_hidden};
+pub(crate) use crate::kernel::conversation_scope::tool_scope;
 #[cfg(test)]
 pub(crate) use crate::kernel::conversation_scope::{with_fixed_input, without_fixed_fields};
-pub(crate) use pages::find_page;
 #[cfg(test)]
 pub use pages::DESIGN_PREFERENCES;
-
-/// Un appel d’outil, tel que sa famille le reçoit.
-#[derive(Clone, Copy)]
-struct Call<'a> {
-    state: &'a Shared,
-    space: &'a crate::space::Space,
-    conversation: &'a str,
-    name: &'a str,
-    args: &'a Value,
-}
-
-/// L’exécution d’un outil, prête mais pas lancée.
-type Run<'a> = Pin<Box<dyn Future<Output = AppResult<Value>> + Send + 'a>>;
 
 /// Une famille d’outils : l’exécution de l’appel s’il est des siens. Ajouter un outil ne touche que son fichier.
 type Family = for<'a> fn(Call<'a>) -> Option<Run<'a>>;
@@ -66,9 +46,6 @@ const FAMILIES: [Family; 9] = [pages::call, connectors::call, automations::call,
 fn scoped_tool(scope: &AgentScope, name: &str) -> bool {
     if scope.only { name == "plan" || name == "view" } else { SCOPED_TOOLS.contains(&name) }
 }
-
-/// Clé du résultat d’un outil qui porte une image : la CLI l’écrit en PNG.
-const IMAGE_KEY: &str = crate::entry::agent_cli::IMAGE_KEY;
 
 /// Outils qu’une conversation lancée par un module peut utiliser : rien qui change la structure de l’espace ni qui
 /// lise au-delà du module.
@@ -103,14 +80,6 @@ pub(crate) async fn run_tool(state: &Shared, conversation: &str, name: &str, arg
     outcome
 }
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({
-        "name": name,
-        "description": description,
-        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-    })
-}
-
 pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let mut list = pages::tools();
     list.extend(connectors::tools());
@@ -141,11 +110,6 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     list
 }
 
-/// Résultat d’une commande déléguée à un autre domaine ; `None` voudrait dire qu’il ne la connaît plus.
-fn delegated(result: Option<AppResult<Value>>) -> AppResult<Value> {
-    result.unwrap_or_else(|| Err(AppError::new("Commande indisponible dans cette version d’Alfred.")))
-}
-
 /// Fonction proposée comme outil : celles que l’utilisateur offre aux agents et, pour une conversation lancée par un
 /// module, seulement celles de ce module ou celles que la page a demandées et que l’utilisateur a accordées.
 pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
@@ -164,33 +128,9 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
     Ok(if hidden.is_empty() { result } else { without_hidden(&hidden, result) })
 }
 
-/// Module secret que visent les arguments d’un outil (`module`, ou « module/… » dans `page`, `reference`,
-/// `function`, `event`, `state`).
-pub(crate) fn secret_target(hidden: &std::collections::BTreeSet<String>, args: &Value) -> Option<String> {
-    if hidden.is_empty() {
-        return None;
-    }
-    ["module", "page", "reference", "function", "event", "state", "name"].into_iter().find_map(|field| {
-        let text = args.get(field)?.as_str()?;
-        let module = if field == "module" { text } else { text.split_once('/')?.0 };
-        hidden.contains(module).then(|| module.to_string())
-    })
-}
-
-/// Retire d’un résultat en liste (`entries`, ou un tableau) les lignes d’un module secret.
-pub(crate) fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value) -> Value {
-    let secret = |entry: &Value| {
-        ["module", "page", "subject", "reference"].into_iter().any(|field| {
-            entry.get(field).and_then(Value::as_str).is_some_and(|text| hidden.contains(text.split('/').next().unwrap_or(text)))
-        })
-    };
-    if let Some(list) = result.as_array_mut() {
-        list.retain(|entry| !secret(entry));
-    }
-    if let Some(list) = result.get_mut("entries").and_then(Value::as_array_mut) {
-        list.retain(|entry| !secret(entry));
-    }
-    result
+/// `call_tool` rendu à la famille qui en enchaîne d’autres : elle le reçoit avec l’appel.
+fn again<'a>(state: &'a Shared, conversation: &'a str, name: &'a str, args: &'a Value) -> Run<'a> {
+    Box::pin(call_tool(state, conversation, name, args))
 }
 
 async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
@@ -244,7 +184,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         _ => args.clone(),
     };
-    let call = Call { state, space: &space, conversation, name, args };
+    let call = Call { state, space: &space, conversation, name, args, again };
     // Lié avant de rendre : l’exécution emprunte `space` et `args`.
     let outcome = match FAMILIES.iter().find_map(|family| family(call)) {
         Some(run) => run.await,
