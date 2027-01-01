@@ -28,7 +28,7 @@ impl Pooled for Server {
 pub(super) struct Enclosed {
     /// Empreinte de la clôture (`Enclosure::key`), dans la clé du pool.
     pub key: String,
-    /// Programme à lancer : le vrai, derrière le raccourci d’un installateur (`program.rs`).
+    /// Programme à lancer : le vrai, derrière le raccourci d’un installateur (`opencode_program.rs`).
     pub program: PathBuf,
     pub sandbox: Sandbox,
     /// Dossiers que le serveur écrit pour lui-même, créés avant son lancement.

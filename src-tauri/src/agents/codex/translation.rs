@@ -1,6 +1,14 @@
 //! Ce que dit l’`app-server`, traduit en événements d’Alfred.
 
-use super::*;
+use std::collections::HashMap;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::generated as g;
+use crate::agents::content::{content_files, image_data_url, is_document, pretty, readable};
+use crate::agents::event::{ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, AgentTask, PlanStatus, PlanStep, TaskKind, TaskStatus};
+use crate::agents::session::{attached_list, InputFile};
 
 /// Erreur annoncée par Codex (`error`), lue dans le JSON brut : chaque version de Codex y ajoute des champs
 /// (`codexErrorInfo`, `misalignment`…) que le type généré refusait, et l’échec se perdait.

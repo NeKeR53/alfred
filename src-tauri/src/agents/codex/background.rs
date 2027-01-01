@@ -1,6 +1,13 @@
 //! Ce qui continue après un tour : sous-agents, commandes de fond, et leur retour.
 
-use super::*;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::generated as g;
+use super::state::State;
+use super::translation::{activity_from_item, error_notice, status_text, task_status};
+use crate::agents::event::{ActivityKind, AgentTask, HarnessEvent, TaskKind};
 
 /// Délai entre la fin d’une réponse et le réveil : le message que l’utilisateur a en attente passe avant (AP-138).
 pub(super) const WAKE_GRACE: Duration = Duration::from_millis(1_500);

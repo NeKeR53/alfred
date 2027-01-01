@@ -43,8 +43,10 @@ mod content;
 pub mod delegation;
 pub mod event;
 mod opencode;
+mod output;
 mod own_folders;
 mod pool;
+mod program;
 pub mod session;
 pub(crate) mod task_course;
 mod task_output;
@@ -92,44 +94,13 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::error::{arg, AppResult};
 use crate::kernel::state::AppState;
 
-impl Provider {
-    /// Programme du CLI : il porte le nom du harnais.
-    fn program(self) -> &'static str {
-        self.id()
-    }
-}
-
-use adapters::programs::{command, real, resolve_program};
-pub(crate) use adapters::programs::search_path;
-
-pub(crate) fn missing(provider: Provider) -> AppError {
-    AppError::new(format!(
-        "{} n’est pas installé sur ce poste, ou introuvable dans le PATH.",
-        provider.label()
-    ))
-}
-
-pub(crate) fn checked_dir(path: &str) -> AppResult<&str> {
-    if adapters::folders::is_folder(path) {
-        Ok(path)
-    } else {
-        Err(AppError::new(format!("Le dossier de travail de l’agent est introuvable : {path}")))
-    }
-}
-
 pub(crate) use api::{simple_value, Provider, PROVIDERS};
-
-/// Destination des sorties d’un agent. Dans la fenêtre, comme dans OneApp, un `Channel` Tauri propre à la session :
-/// rapide et sans perte. Le bus d’événements commun, borné, jette les messages quand la fenêtre prend du retard,
-/// ce qui arrive sous Windows avec un CLI bavard comme Codex ; il ne sert plus qu’au pont de développement.
-#[derive(Clone)]
-pub enum Output {
-    Events,
-    Channel(Arc<dyn Fn(Value) + Send + Sync>),
-}
+pub use output::Output;
+pub(crate) use program::{checked_dir, missing, search_path};
+use program::{real, resolve_program, unavailable};
 
 /// Ouvre une session dont les événements arrivent par `output` (voir `session::start`).
 pub async fn spawn(state: &Arc<AppState>, args: &Value, output: Output) -> AppResult<Value> {
@@ -188,7 +159,6 @@ async fn probe(args: &Value) -> AppResult<Value> {
     Ok(json!({ "installed": version.is_some(), "version": version, "loggedIn": logged_in }))
 }
 
-
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if command == "agents.probe" {
         return Some(probe(args).await);
@@ -205,20 +175,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return watches::handle(state, command, args).await;
     }
     session::handle(state, command, args).await
-}
-
-pub(in crate::agents) fn unavailable() -> AppError {
-    AppError::new("Le processus de l’agent n’est plus disponible.")
-}
-
-fn not_launched(label: &str, error: std::io::Error) -> AppError {
-    AppError::new(format!("Impossible de lancer {label} : {error}"))
-}
-
-impl From<adapters::process::Gone> for AppError {
-    fn from(_: adapters::process::Gone) -> Self {
-        unavailable()
-    }
 }
 
 #[cfg(test)]

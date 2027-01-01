@@ -1,6 +1,15 @@
 //! Ce qu’OpenCode dit avoir : ses modèles et ses serveurs MCP.
 
-use super::*;
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::Value;
+
+use super::generated;
+use super::protocol::unavailable;
+use crate::agents::adapters::opencode_server::Server;
+use crate::agents::session::Model;
+use crate::kernel::error::{AppError, AppResult};
 
 /// Attente des fournisseurs chargés par les plugins d’OpenCode, juste après le démarrage du serveur.
 pub(super) const PLUGINS_WAIT: Duration = Duration::from_secs(10);

@@ -1,6 +1,19 @@
 //! La liaison avec un `app-server` : requêtes numérotées et leurs réponses.
 
-use super::*;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use tokio::sync::oneshot;
+
+use super::config::imposed;
+use super::generated as g;
+use super::protocol::{protocol_error, typed, CLIENT, REQUEST_TIMEOUT};
+use crate::agents::adapters::process::LineProcess;
+use crate::agents::program::{command, unavailable};
+use crate::kernel::error::{AppError, AppResult};
 
 pub(super) type Pending = Mutex<HashMap<i64, oneshot::Sender<Result<Value, String>>>>;
 
@@ -33,7 +46,7 @@ impl Rpc {
             Ok(Ok(Err(detail))) => Err(imposed(&detail).unwrap_or_else(|| {
                 AppError::new(format!(
                     "Codex CLI n’a pas pu traiter la requête ({}). Fermez la conversation puis réessayez.",
-                    super::super::event::redacted(&detail)
+                    crate::agents::event::redacted(&detail)
                 ))
             })),
             Ok(Err(_)) => Err(AppError::new("Codex s’est arrêté.")),
@@ -109,7 +122,7 @@ pub(super) async fn connect(
             on_exit(reason);
         },
     )
-        .map_err(|error| super::super::not_launched("codex", error))?;
+        .map_err(|error| crate::agents::program::not_launched("codex", error))?;
     if let Ok(mut slot) = rpc.process.lock() {
         *slot = Some(process);
     }
