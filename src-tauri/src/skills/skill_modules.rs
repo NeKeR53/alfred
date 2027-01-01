@@ -76,7 +76,7 @@ impl SkillNeed {
 /// Dossier d’un skill de l’espace, s’il existe (un `SKILL.md`, vrai fichier).
 /// Un skill de `skills/` passe avant un skill APM du même nom (`.alfred/apm/.agents/skills/`).
 pub fn skill_dir(root: &Path, name: &str) -> Option<PathBuf> {
-    crate::skills::space_skill_dir(root, name).or_else(|| crate::skills::skills_apm::skill_dir(root, name))
+    crate::skills::folders::space_skill_dir(root, name).or_else(|| crate::skills::skills_apm::skill_dir(root, name))
 }
 
 /// Chemin relatif sûr dans le dossier du skill : ni absolu, ni `..`.
@@ -246,7 +246,7 @@ pub fn agent_skill_scripts(root: &Path, manifest: &ModuleManifest) -> Vec<String
         .collect();
     agent_skills(root, manifest)
         .iter()
-        .flat_map(|(_, dir)| crate::skills::scripts_of(dir))
+        .flat_map(|(_, dir)| crate::skills::scripts::scripts_of(dir))
         .filter(|script| !functions.contains(&script))
         .map(|script| script.to_string_lossy().to_string())
         .collect()
@@ -363,7 +363,7 @@ fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
 /// `alfred.skill.json` reste facultatif, pour préciser une entrée, un effet ou des tests.
 fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: &mut SkillLink) {
     let described: Vec<PathBuf> = link.files.values().cloned().collect();
-    for script in crate::skills::scripts_of(dir) {
+    for script in crate::skills::scripts::scripts_of(dir) {
         let parent = script.parent().unwrap_or(dir);
         let file = script.file_name().map(|file| file.to_string_lossy().to_string()).unwrap_or_default();
         if described.contains(&script) || (parent != dir && parent != dir.join("scripts")) || file.starts_with('_') {

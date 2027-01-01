@@ -1,6 +1,17 @@
 //! Ce qu’un script en cours demande au cœur : une fonction, un état, une commande `alfred`, la commande d’un skill.
 
-use super::*;
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::{AppError, AppResult, arg, opt_arg};
+use crate::kernel::state::AppState;
+use crate::skills::api::{ALFRED_CALL, AgentDesk};
+use crate::space::api::ResolvedFunction;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use super::catalog::allowed;
+use super::consent::approve_write;
+use super::execution::{CALLER, MAX_DURATION, Registered, Who, active, count, too_long};
+use super::names::ident;
+use tokio::time::Instant;
 
 /// Appel exact d’une fonction dans un script : `suivi-projets/lister-taches` → `api.suiviProjets.listerTaches`.
 pub fn call_of(reference: &str) -> String {
@@ -23,34 +34,6 @@ pub(super) fn resolve<'a>(functions: &'a [ResolvedFunction], args: &Value) -> Ap
             (function.module == module || ident(&function.module) == module) && (function.id == name || ident(&function.id) == name)
         })
         .ok_or_else(|| AppError::new(format!("La fonction « {module}/{name} » n’existe pas. `alfred api` liste celles que tu peux appeler.")))
-}
-
-pub(super) fn too_long() -> AppError {
-    AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs()))
-}
-
-pub(super) fn active(args: &Value) -> AppResult<Arc<Run>> {
-    let id: String = arg(args, "run")?;
-    let run = runs()
-        .lock()
-        .ok()
-        .and_then(|all| all.get(&id).cloned())
-        .ok_or_else(|| AppError::new("Cette exécution est terminée."))?;
-    // Après un arrêt du Mac, la demande du script peut passer avant la minuterie.
-    run.deadline.forgive();
-    if Instant::now() > run.deadline_at() {
-        return Err(run.expired());
-    }
-    Ok(run)
-}
-
-pub(super) fn count(run: &Run, what: String) -> AppResult<()> {
-    let mut counted = Some(run);
-    while let Some(run) = counted {
-        run.calls.lock().map_err(|_| AppError::new("Code Mode indisponible."))?.push(what.clone());
-        counted = run.parent.as_deref();
-    }
-    Ok(())
 }
 
 /// Requêtes du cadre d’une exécution, relayées par la coquille.
@@ -184,7 +167,7 @@ pub(super) async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<
         Ok(_) => format!("alfred {command}"),
         Err(error) => format!("alfred {command} → {}", error.message.chars().take(300).collect::<String>()),
     };
-    crate::skills::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
+    crate::skills::notices::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
     outcome
 }
 
@@ -236,7 +219,7 @@ pub(super) async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult
     }
     // Le Journal dit quelles clés sont parties : leurs noms.
     let detail = (!wanted.is_empty()).then(|| json!({ "secrets": wanted }));
-    crate::skills::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
+    crate::skills::notices::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
     outcome
 }
 
@@ -265,4 +248,19 @@ pub(super) async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult
     state.port::<dyn crate::functions::api::Live>().state(state, &request)
         .await
         .unwrap_or_else(|| Err(AppError::new("Lecture d’état indisponible.")))
+}
+
+/// Appel d’une fonction comme depuis le code d’un agent (`api.call`), pour les tests du cœur sans interface.
+#[cfg(test)]
+pub async fn call_as_agent(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
+    call_once(state, conversation, reference, input).await
+}
+
+/// Un seul appel, avec les mêmes contrôles que le code d’un agent : périmètre, entrées imposées, accord, durée.
+pub(super) async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let run = Who::of(state, conversation).run(String::new(), MAX_DURATION, false);
+    let mut registered = Registered::new(state, &id, run)?;
+    registered.answered = true;
+    call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
 }

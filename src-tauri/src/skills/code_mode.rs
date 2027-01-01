@@ -12,50 +12,32 @@
 //! pas dans la durée de l’exécution. Une conversation lancée par une page n’écrit que par les fonctions que la page
 //! lui offre (accordées par l’utilisateur), sans carte ; elle ne demande rien de plus.
 
-pub use crate::skills::api::{ALFRED_CALL, APPROVAL_WAIT};
+pub use crate::skills::api::ALFRED_CALL;
 #[cfg(test)]
 pub use crate::skills::api::TEST_ANSWERS;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-// L’horloge de tokio : les essais la tiennent.
-use tokio::time::Instant;
 
-use serde_json::{json, Map, Value};
-
-use crate::skills::adapters::{grant_store, script_files, skill_dirs};
-use crate::skills::api::{AgentDesk, Allow, Choice, Workshop};
-use crate::kernel::app_db::AgentScope;
-use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::api::{Effect, ResolvedFunction};
-use crate::kernel::state::AppState;
-
+mod arguments;
 mod calls;
 mod catalog;
+mod commands;
 mod consent;
+mod execution;
+mod launch;
+mod names;
+mod output;
 
-pub use calls::*;
-pub use catalog::*;
-pub(crate) use consent::*;
-
-/// Durée maximale d’une exécution, comptée depuis que la page l’a commencée.
-pub const MAX_DURATION: Duration = Duration::from_secs(60);
-/// Attente maximale de ce départ (AP-148) : la page annonce le script quand elle l’a chargé.
-const START_LIMIT: Duration = Duration::from_secs(120);
-/// Pas de la minuterie d’une exécution en cours.
-const TICK: Duration = Duration::from_secs(2);
-/// Retard de cette minuterie à partir duquel le Mac a figé : ce temps n’est pas compté au script.
-const FROZEN: Duration = Duration::from_secs(2);
-/// Temps figé rendu à une exécution, au plus.
-const FROZEN_MAX: Duration = Duration::from_secs(60);
-/// Attente maximale d’une exécution, accords compris : au-delà, le cadre s’arrête de lui-même.
-const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
-/// Taille maximale de la sortie rendue à l’agent (valeur rendue et console), en caractères.
-pub const MAX_OUTPUT: usize = 20_000;
-/// Lignes de console gardées au plus.
-const MAX_LOG_LINES: usize = 300;
+#[cfg(test)]
+pub use calls::call_as_agent;
+pub use calls::{call_of, handle_command};
+pub use commands::handle;
+pub(crate) use consent::approve_reference;
+pub(crate) use execution::pause;
+pub use execution::{frame_key, script};
+pub use launch::execute_for_agent;
+pub use launch::execute;
+#[cfg(test)]
+pub use launch::TEST_SHORT;
+pub use names::ident;
 
 /// Commandes de Code Mode : nom, usage, description.
 pub const COMMANDS: &[(&str, &str, &str)] = &[
@@ -77,609 +59,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("runs", "alfred runs [--limit n]", "Exécutions d’`alfred run` gardées 7 jours : id, date, réussite, nombre d’appels, début du code."),
 ];
 
-/// Exécution en cours : ce que ses requêtes peuvent faire, et ce qu’elles ont fait.
-struct Run {
-    conversation: String,
-    /// Agent dont une automatisation lance le script gardé (AP-97) : ses droits se lisent sur sa fiche, sans conversation
-    /// ouverte. `None` : ceux de la conversation.
-    owner: Option<String>,
-    scope: Option<AgentScope>,
-    js: String,
-    /// Échéance : celle du départ, puis de l’exécution ; repoussée du temps passé à attendre un accord.
-    deadline: Arc<Deadline>,
-    /// Durée laissée à l’exécution une fois commencée.
-    limit: Duration,
-    /// La page a commencé le script.
-    started: AtomicBool,
-    calls: Mutex<Vec<String>>,
-    /// Les fonctions rendent leurs données d’exemple, sans joindre aucun service.
-    examples: bool,
-    /// Conversation au nom de laquelle partent ses commandes `alfred` (AP-113).
-    thread: String,
-    /// Passage d’automatisation que mène le script : `thread` y est rattachée à la première commande.
-    passage: Option<AgentScope>,
-    /// Script dont une commande `alfred run` ou `alfred call` a lancé celle-ci : même échéance, et ses appels comptent
-    /// aussi pour lui.
-    parent: Option<Arc<Run>>,
-    /// Le script est coupé avant sa fin : ce qu’il a lancé s’arrête avec lui.
-    cut: tokio::sync::watch::Sender<bool>,
-    /// Passage « En continu » qui l’a lancé (A-35) : ses commandes y retiennent leurs lignes de Journal.
-    pass: Option<Arc<crate::kernel::listening_pass::ListeningPass>>,
-}
-
-/// L’échéance d’un script. Qui l’attend dort jusqu’à elle, se réveille si elle bouge, et tous les [`TICK`] pour voir si
-/// le Mac a figé : aucun réveil hors d’une exécution.
-struct Deadline {
-    at: tokio::sync::watch::Sender<Instant>,
-    /// Dernier passage de la minuterie, et temps figé déjà rendu. Partagés : un même arrêt ne se rend qu’une fois.
-    clock: Mutex<(Instant, Duration)>,
-}
-
-impl Deadline {
-    fn new(at: Instant) -> Arc<Self> {
-        Arc::new(Self { at: tokio::sync::watch::Sender::new(at), clock: Mutex::new((Instant::now(), Duration::ZERO)) })
-    }
-
-    async fn passed(&self) {
-        let mut moved = self.at.subscribe();
-        loop {
-            let at = *moved.borrow_and_update();
-            tokio::select! {
-                _ = tokio::time::sleep_until(at.min(Instant::now() + TICK)) => {}
-                // L’émetteur vit autant que `self` : l’attente ne finit que par un changement.
-                _ = moved.changed() => {}
-            }
-            self.forgive();
-            if Instant::now() >= *self.at.borrow() {
-                return;
-            }
-        }
-    }
-
-    /// La minuterie passe en retard : le Mac n’a rien fait tourner, le script non plus. L’échéance recule d’autant.
-    fn forgive(&self) {
-        let Ok(mut clock) = self.clock.lock() else { return };
-        let now = Instant::now();
-        let gap = now.saturating_duration_since(clock.0);
-        clock.0 = now;
-        if gap <= TICK + FROZEN {
-            return;
-        }
-        let lost = (gap - TICK).min(FROZEN_MAX.saturating_sub(clock.1));
-        clock.1 += lost;
-        self.at.send_modify(|at| *at += lost);
-    }
-}
-
-tokio::task_local! {
-    /// Le script dont une commande `alfred` est en cours.
-    static CALLER: Arc<Run>;
-}
-
-fn caller() -> Option<Arc<Run>> {
-    CALLER.try_with(Arc::clone).ok()
-}
-
-/// Repousse l’échéance du script qui attend la réponse de l’utilisateur à une carte, jusqu’à la fin de l’attente : la
-/// carte a tout son temps, le calcul garde ses 60 s.
-pub(crate) struct Pause(Option<(Arc<Run>, Instant, Instant)>);
-
-pub(crate) fn pause(wait: Duration) -> Pause {
-    Pause(caller().map(|run| {
-        let before = run.deadline_at();
-        run.set_deadline(before + wait + Duration::from_secs(5));
-        (run, before, Instant::now())
-    }))
-}
-
-impl Drop for Pause {
-    fn drop(&mut self) {
-        if let Some((run, before, since)) = &self.0 {
-            run.set_deadline(*before + since.elapsed());
-        }
-    }
-}
-
-fn runs() -> &'static Mutex<HashMap<String, Arc<Run>>> {
-    static RUNS: OnceLock<Mutex<HashMap<String, Arc<Run>>>> = OnceLock::new();
-    RUNS.get_or_init(Default::default)
-}
-
-/// Retire l’exécution de la table quand elle se termine, quelle qu’en soit l’issue. Coupée avant sa réponse (arrêt,
-/// durée dépassée), elle arrête ce qu’elle a lancé et ferme son cadre.
-struct Registered<'a> {
-    state: &'a AppState,
-    id: String,
-    answered: bool,
-}
-
-impl<'a> Registered<'a> {
-    fn new(state: &'a AppState, id: &str, run: Arc<Run>) -> AppResult<Self> {
-        runs().lock().map_err(|_| AppError::new("Code Mode indisponible."))?.insert(id.to_string(), run);
-        Ok(Self { state, id: id.to_string(), answered: false })
-    }
-}
-
-impl Drop for Registered<'_> {
-    fn drop(&mut self) {
-        let run = runs().lock().ok().and_then(|mut all| all.remove(&self.id));
-        if !self.answered {
-            if let Some(run) = run {
-                run.cut.send_replace(true);
-            }
-            self.state.emit("agent:codeCancel", json!({ "run": self.id }));
-        }
-    }
-}
-
-/// Clé qui ouvre le code d’une exécution à son cadre : signée par le secret du lancement, inconnue des pages.
-pub fn frame_key(state: &AppState) -> String {
-    let mac = crate::functions::api::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
-    crate::kernel::hex::encode(&mac[..16])
-}
-
-/// Code transpilé d’une exécution en cours, servi au cadre par `pages.rs`.
-pub fn script(run: &str) -> Option<String> {
-    runs().lock().ok()?.get(run).map(|run| run.js.clone())
-}
-
-pub async fn handle(
-    state: &Arc<AppState>,
-    conversation: &str,
-    command: &str,
-    argv: &[String],
-    stdin: Option<&str>,
-    cwd: Option<&Path>,
-) -> Option<AppResult<Value>> {
-    match command {
-        "api" => Some(api(state, conversation, argv)),
-        "call" => Some(call_command(state, conversation, argv, stdin, cwd).await),
-        "run" => Some(run_command(state, conversation, argv, stdin, cwd).await),
-        "runs" => Some(options(argv, &["limit"]).and_then(|(_, named)| {
-            let limit = named.get("limit").and_then(Value::as_str).and_then(|raw| raw.parse().ok()).unwrap_or(20usize);
-            crate::skills::kept_scripts::list(state, limit.clamp(1, 200))
-        })),
-        _ => None,
-    }
-}
-
-/// `alfred call module/fonction --champ valeur` : une fonction, ses champs en options, sans code à citer.
-async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value> {
-    let target = argv.first().filter(|value| value.contains('/') && !value.starts_with("--")).ok_or_else(|| {
-        AppError::new("Donne la fonction : `alfred call module/fonction --champ valeur`. `alfred api` les liste.")
-    })?;
-    let scope = crate::kernel::conversation_scope::tool_scope(state, conversation);
-    let snapshot = state.space()?.snapshot()?;
-    let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
-    let schema = crate::kernel::conversation_scope::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
-    let tool = json!({ "name": "call", "inputSchema": schema });
-    let input = state.port::<dyn crate::kernel::contracts::app::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
-    let reference = function.reference.clone();
-    let outcome = call_once(state, conversation, &reference, input).await;
-    crate::skills::journal(
-        state,
-        "agent",
-        "alfred call",
-        outcome.is_ok(),
-        None,
-        &format!("{reference} : {}", if outcome.is_ok() { "ok" } else { "échec" }),
-        Some(&json!({ "conversation": conversation, "calls": [reference] })),
-    );
-    let mut value = outcome?;
-    let text = serde_json::to_string(&value).unwrap_or_default();
-    let size = text.chars().count();
-    if size > MAX_OUTPUT {
-        value = json!({
-            "result": text.chars().take(MAX_OUTPUT / 2).collect::<String>(),
-            "truncated": format!("Sortie de {size} caractères coupée (limite {MAX_OUTPUT}) : demande moins, ou filtre avec `alfred run`."),
-        });
-    }
-    Ok(value)
-}
-
-/// Options d’une commande de Code Mode : `--nom valeur` et valeurs sans nom.
-fn options(argv: &[String], known: &[&str]) -> AppResult<(Vec<String>, Map<String, Value>)> {
-    options_with(argv, known, &[])
-}
-
-/// Comme `options`, avec des drapeaux sans valeur (`--examples`).
-fn options_with(argv: &[String], known: &[&str], switches: &[&str]) -> AppResult<(Vec<String>, Map<String, Value>)> {
-    let mut positional = Vec::new();
-    let mut named = Map::new();
-    let mut index = 0;
-    while index < argv.len() {
-        let token = &argv[index];
-        index += 1;
-        let Some(flag) = token.strip_prefix("--") else {
-            positional.push(token.clone());
-            continue;
-        };
-        if switches.contains(&flag) {
-            named.insert(flag.to_string(), Value::Bool(true));
-            continue;
-        }
-        let (flag, value) = match flag.split_once('=') {
-            Some((flag, value)) => (flag.to_string(), value.to_string()),
-            None => {
-                let value = argv.get(index).cloned().ok_or_else(|| AppError::new(format!("--{flag} attend une valeur.")))?;
-                index += 1;
-                (flag.to_string(), value)
-            }
-        };
-        if !known.contains(&flag.as_str()) {
-            let list: Vec<String> = known.iter().chain(switches).map(|known| format!("--{known}")).collect();
-            return Err(AppError::new(format!("Option inconnue : --{flag}. Options : {}.", list.join(", "))));
-        }
-        named.insert(flag, Value::String(value));
-    }
-    Ok((positional, named))
-}
-
-// --- Exécution -----------------------------------------------------------------------------------------------
-
-/// Source à exécuter : un fichier (relatif au dossier de l’agent) ou l’entrée standard.
-/// Morceaux d’un objet donné à `--input`, jusqu’à son accolade.
-fn cut_input(argv: &[String], first: &str) -> String {
-    let start = argv.iter().position(|token| token == "--input").map_or(argv.len(), |at| at + 1);
-    let mut whole = String::new();
-    for token in argv.iter().skip(start) {
-        if !whole.is_empty() {
-            whole.push(' ');
-        }
-        whole.push_str(token);
-        if token.ends_with('}') {
-            return whole;
-        }
-    }
-    first.to_string()
-}
-
-fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<String> {
-    match positional.first().map(String::as_str) {
-        None | Some("-") => stdin
-            .map(str::to_string)
-            .filter(|code| !code.trim().is_empty())
-            .ok_or_else(|| AppError::new("Donne le code : `alfred run fichier.ts`, ou `alfred run -` avec le code sur l’entrée standard.")),
-        Some(file) => {
-            let path = cwd.map(|cwd| cwd.join(file)).unwrap_or_else(|| Path::new(file).to_path_buf());
-            // `alfred run scripts/a.ts` : le script du carnet de l’agent, d’où que parte la commande. Un chemin Windows
-            // entier perd ses barres obliques inverses dans un shell `sh`.
-            let named = file.replace('\\', "/");
-            if !skill_dirs::has_file(&path) && named.trim_start_matches("./").starts_with("scripts/") {
-                let space = state.space()?;
-                let kept = state.port::<dyn AgentDesk>().script_file(state, &space, conversation, &named)?;
-                return script_files::text(&kept).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", kept.display())));
-            }
-            script_files::text(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))
-        }
-    }
-}
-
-/// Le code de l’agent devient le corps d’une fonction asynchrone `(api, input)`.
-pub fn wrap(state: &AppState, code: &str) -> AppResult<String> {
-    if code.lines().any(|line| {
-        let line = line.trim_start();
-        line.starts_with("import ") || line.starts_with("import{") || line.starts_with("export ")
-    }) {
-        return Err(AppError::new(
-            "Pas d’import ni d’export dans `alfred run` : le code est le corps d’une fonction. Appelle les fonctions par `api.module.fonction(entrée)`.",
-        ));
-    }
-    let source = format!("export default async function (api, input) {{\n{code}\n}}\n");
-    state.port::<dyn Workshop>().compile(&source, "alfred-run.ts").map_err(|diagnostics| {
-        // Les lignes comptent depuis le code de l’agent, sans la ligne ajoutée.
-        let shifted: Vec<Value> = diagnostics
-            .iter()
-            .map(|diagnostic| json!({ "message": diagnostic.message, "line": diagnostic.line.map(|line| line.saturating_sub(1)), "column": diagnostic.column }))
-            .collect();
-        AppError::with_detail("Le code ne se compile pas.", json!(shifted))
-    })
-}
-
-async fn run_command(
-    state: &Arc<AppState>,
-    conversation: &str,
-    argv: &[String],
-    stdin: Option<&str>,
-    cwd: Option<&Path>,
-) -> AppResult<Value> {
-    let (positional, named) = options_with(argv, &["input", "again", "save", "description", "params"], &["examples", "new"])?;
-    let text = |name: &str| named.get(name).and_then(Value::as_str).map(str::to_string);
-    let input = match text("input") {
-        Some(raw) => {
-            // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
-            let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
-            Some(state.port::<dyn crate::kernel::contracts::app::AlfredCli>().json_input(&rest, stdin, cwd)?)
-        }
-        None => None,
-    };
-    let (code, input) = match text("again") {
-        Some(id) => {
-            if positional.iter().any(|value| value != "-") {
-                return Err(AppError::new("`--again` relance une exécution gardée : sans fichier."));
-            }
-            let stored = crate::skills::kept_scripts::load(state, &id)?;
-            (stored.code, input.unwrap_or(stored.input))
-        }
-        None => (source(state, conversation, &positional, stdin, cwd)?, input.unwrap_or_else(|| json!({}))),
-    };
-    let examples = named.contains_key("examples");
-    let started = std::time::Instant::now();
-    let (outcome, calls) = execute(state, conversation, &code, input.clone(), examples).await;
-    let ms = started.elapsed().as_millis() as u64;
-    // Un code qui ne compile pas n’a pas tourné : il n’est pas gardé.
-    let compiled = !matches!(&outcome, Err(error) if error.message == "Le code ne se compile pas.");
-    let id = if compiled { Some(crate::skills::kept_scripts::record(state, conversation, &code, &input, &outcome, &calls, ms)?) } else { None };
-    let mut shown = outcome?;
-    shown["run"] = json!(id);
-    if let (Some(target), Some(id)) = (text("save"), &id) {
-        let stored = crate::skills::kept_scripts::load(state, id)?;
-        let params = match text("params") {
-            Some(raw) => serde_json::from_str(&raw).map_err(|_| {
-                AppError::new("`--params` attend un tableau JSON : [{\"id\": \"equipe\", \"description\": \"Équipe suivie\", \"default\": \"Data\", \"example\": \"Ventes\"}].")
-            })?,
-            None => Vec::new(),
-        };
-        let options = crate::skills::kept_scripts::KeepOptions { description: text("description"), params, new: named.contains_key("new") };
-        shown["saved"] = crate::skills::kept_scripts::save(state, conversation, &target, options, &stored).await?;
-    }
-    Ok(shown)
-}
-
-/// Exécute `code` pour la conversation : `{ result, logs, calls, ms }`, et les appels faits.
-pub async fn execute(state: &Arc<AppState>, conversation: &str, code: &str, input: Value, examples: bool) -> (AppResult<Value>, Vec<String>) {
-    let who = Who::of(state, conversation);
-    match execute_inner(state, who, code, input, examples).await {
-        Ok((answer, calls, ms)) => (answer.and_then(|answer| shape(answer, &calls, ms)), calls),
-        Err(error) => (Err(error), Vec::new()),
-    }
-}
-
-/// Exécute le script gardé d’un agent dans un passage d’automatisation (AP-97), avec les droits de cet agent et rien de
-/// plus : sa fiche, ses skills, ses dossiers. `scope` : celui du passage, où personne ne répond à une carte. `thread` :
-/// la conversation au nom de laquelle partent ses commandes `alfred`. Rend la sortie du script, entière, et les appels
-/// faits, même après un échec.
-pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentScope, thread: &str, code: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
-    let who = Who {
-        conversation: scope.module.clone(),
-        owner: Some(agent.to_string()),
-        scope: None,
-        thread: thread.to_string(),
-        passage: Some(scope).filter(crate::kernel::conversation_scope::plain_passage),
-        parent: None,
-    };
-    match execute_inner(state, who, code, input, false).await {
-        Ok((answer, calls, _)) => (answer.and_then(|answer| failure(&answer, &calls).map_or_else(|| Ok(answer["output"].clone()), Err)), calls),
-        Err(error) => (Err(error), Vec::new()),
-    }
-}
-
-fn allowed_time(_run: &str) -> Duration {
-    #[cfg(test)]
-    if TEST_SHORT.lock().is_ok_and(|short| short.iter().any(|known| known == _run)) {
-        return Duration::from_millis(500);
-    }
-    MAX_DURATION
-}
-
-/// Exécutions à la durée écourtée dans les tests.
-#[cfg(test)]
-pub static TEST_SHORT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-/// Pour qui tourne une exécution (voir `Run`).
-struct Who {
-    conversation: String,
-    owner: Option<String>,
-    scope: Option<AgentScope>,
-    thread: String,
-    passage: Option<AgentScope>,
-    parent: Option<Arc<Run>>,
-}
-
-impl Who {
-    /// La conversation ; dans un script, celle et les droits de ce script.
-    fn of(state: &AppState, conversation: &str) -> Self {
-        if let Some(run) = caller() {
-            return Who {
-                conversation: run.conversation.clone(),
-                owner: run.owner.clone(),
-                scope: run.scope.clone(),
-                thread: run.thread.clone(),
-                passage: run.passage.clone(),
-                parent: Some(run),
-            };
-        }
-        Who {
-            conversation: conversation.to_string(),
-            owner: None,
-            scope: crate::kernel::conversation_scope::tool_scope(state, conversation),
-            thread: conversation.to_string(),
-            passage: None,
-            parent: None,
-        }
-    }
-
-    fn run(self, js: String, time: Duration, examples: bool) -> Arc<Run> {
-        let deadline = self.parent.as_ref().map_or_else(|| Deadline::new(Instant::now() + time), |parent| parent.deadline.clone());
-        Arc::new(Run {
-            conversation: self.conversation,
-            owner: self.owner,
-            scope: self.scope,
-            js,
-            deadline,
-            limit: time,
-            started: AtomicBool::new(false),
-            calls: Mutex::new(Vec::new()),
-            examples,
-            thread: self.thread,
-            passage: self.passage,
-            parent: self.parent,
-            cut: tokio::sync::watch::Sender::new(false),
-            pass: crate::kernel::listening_pass::current(),
-        })
-    }
-}
-
-/// Réponse brute du cadre, appels faits et durée.
-type Ran = (AppResult<Value>, Vec<String>, u64);
-
-async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value, examples: bool) -> AppResult<Ran> {
-    let js = wrap(state, code)?;
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let conversation = who.conversation.clone();
-    let owner = who.owner.clone();
-    let run = who.run(js, allowed_time(&conversation), examples);
-    // Seul, il a d’abord le temps de partir ; lancé par un script, il garde l’échéance de celui-ci.
-    if run.parent.is_none() {
-        run.set_deadline(Instant::now() + START_LIMIT);
-    }
-    let mut registered = Registered::new(state, &id, run.clone())?;
-    let started = Instant::now();
-    // Le cadre attend sans limite propre : le cœur l’arrête à l’échéance, repoussée pendant l’attente d’un accord.
-    let ask = state.ask_ui(
-        "agent:code",
-        json!({ "run": id, "key": frame_key(state), "input": input, "timeoutMs": MAX_WAIT.as_millis() as u64 }),
-        MAX_WAIT,
-    );
-    tokio::pin!(ask);
-    let answer = tokio::select! {
-        answer = &mut ask => {
-            registered.answered = true;
-            answer
-        }
-        () = run.deadline.passed() => Err(run.expired()),
-    };
-    drop(registered);
-    let ms = started.elapsed().as_millis() as u64;
-    let calls = run.calls.lock().map(|calls| calls.clone()).unwrap_or_default();
-    let failed = match &answer {
-        Ok(answer) => failure(answer, &calls),
-        Err(error) => Some(AppError::new(error.message.clone())),
-    };
-    let summary = match &failed {
-        None => format!("Code Mode : {} appel(s) en {ms} ms", calls.len()),
-        Some(error) => format!("Code Mode, échec : {}", error.message),
-    };
-    crate::skills::journal(
-        state,
-        "agent",
-        "alfred run",
-        failed.is_none(),
-        Some(ms),
-        &summary,
-        Some(&match owner {
-            Some(owner) => json!({ "agent": owner, "run": conversation, "calls": calls }),
-            None => json!({ "conversation": conversation, "calls": calls }),
-        }),
-    );
-    Ok((answer, calls, ms))
-}
-
-/// Lignes de console gardées pour l’agent.
-fn logs_of(answer: &Value) -> Vec<String> {
-    let mut logs: Vec<String> = answer["logs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(MAX_LOG_LINES)
-        .map(|line| match line["level"].as_str() {
-            Some("log") | None => line["text"].as_str().unwrap_or_default().to_string(),
-            Some(level) => format!("[{level}] {}", line["text"].as_str().unwrap_or_default()),
-        })
-        .collect();
-    if answer["logs"].as_array().is_some_and(|all| all.len() > MAX_LOG_LINES) {
-        logs.push(format!("… console coupée à {MAX_LOG_LINES} lignes."));
-    }
-    logs
-}
-
-/// L’erreur du code, si le cadre en rapporte une.
-fn failure(answer: &Value, calls: &[String]) -> Option<AppError> {
-    let error = answer.get("error").filter(|error| !error.is_null())?;
-    let message = error["message"].as_str().unwrap_or("Le code a échoué.");
-    Some(AppError::with_detail(format!("Le code a échoué : {message}"), json!({ "logs": logs_of(answer), "calls": calls, "stack": error["stack"] })))
-}
-
-/// Réponse du cadre `{ output, logs, error }` : la sortie rendue à l’agent, bornée.
-fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
-    if let Some(error) = failure(&answer, calls) {
-        return Err(error);
-    }
-    let logs = logs_of(&answer);
-    let result = answer.get("output").cloned().unwrap_or(Value::Null);
-    let launches = result.get("launch").is_some_and(|launch| !launch.is_null());
-    let mut shown = json!({ "result": result, "logs": logs, "calls": calls.len(), "ms": ms });
-    if launches {
-        shown["hint"] = json!("Essai : l’agent part seulement dans une automatisation.");
-    }
-    let size = serde_json::to_string(&shown).map(|text| text.chars().count()).unwrap_or_default();
-    if size > MAX_OUTPUT {
-        let text = serde_json::to_string(&result).unwrap_or_default();
-        let kept: String = text.chars().take(MAX_OUTPUT / 2).collect();
-        shown["result"] = Value::String(kept);
-        shown["truncated"] = json!(format!(
-            "Sortie de {size} caractères coupée (limite {MAX_OUTPUT}) : rends moins (slice, champs choisis, totaux)."
-        ));
-        let mut length = 0;
-        let logs: Vec<String> = logs.into_iter().take_while(|line| { length += line.len(); length < MAX_OUTPUT / 4 }).collect();
-        shown["logs"] = json!(logs);
-    }
-    Ok(shown)
-}
-
-impl Run {
-    /// Un module secret ne s’ouvre qu’à un modèle secret ; tous les autres sont ouverts à tous les agents (AP-101).
-    fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
-        match &self.owner {
-            Some(agent) => state.port::<dyn crate::ai::api::Secrecy>().guard_module_for_agent(state, agent, module),
-            None => state.port::<dyn crate::ai::api::Secrecy>().guard_module(state, &self.conversation, module),
-        }
-    }
-
-    /// La page commence le script : ses 60 s partent de là, une seule fois.
-    fn begin(&self) {
-        if self.parent.is_none() && !self.started.swap(true, Ordering::SeqCst) {
-            self.set_deadline(Instant::now() + self.limit);
-        }
-    }
-
-    /// Ce que dit une échéance passée : le script a trop duré, ou n’est jamais parti.
-    fn expired(&self) -> AppError {
-        if self.parent.is_some() || self.started.load(Ordering::SeqCst) {
-            too_long()
-        } else {
-            AppError::new("Le script n’a pas pu démarrer.")
-        }
-    }
-
-    fn deadline_at(&self) -> Instant {
-        *self.deadline.at.borrow()
-    }
-
-    fn set_deadline(&self, at: Instant) {
-        self.deadline.at.send_replace(at);
-    }
-}
-
-/// Appel d’une fonction comme depuis le code d’un agent (`api.call`), pour les tests du cœur sans interface.
-#[cfg(test)]
-pub async fn call_as_agent(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
-    call_once(state, conversation, reference, input).await
-}
-
-/// Un seul appel, avec les mêmes contrôles que le code d’un agent : périmètre, entrées imposées, accord, durée.
-async fn call_once(state: &Arc<AppState>, conversation: &str, reference: &str, input: Value) -> AppResult<Value> {
-    let id = uuid::Uuid::new_v4().simple().to_string();
-    let run = Who::of(state, conversation).run(String::new(), MAX_DURATION, false);
-    let mut registered = Registered::new(state, &id, run)?;
-    registered.answered = true;
-    call_function(state, &json!({ "run": id, "function": reference, "input": input })).await
-}
-
-/// Le cadre invisible, joué par Node dans les tests : le vrai code tourne, ses requêtes vont au cœur.
 #[cfg(test)]
 pub mod testing {
-    use super::*;
+    //! Le cadre invisible, joué par Node dans les tests : le vrai code tourne, ses requêtes vont au cœur.
+
+    use std::sync::Arc;
+
+    use serde_json::{json, Value};
+
+    use super::calls::handle_command;
+    use super::execution::script;
+    use crate::kernel::state::AppState;
 
     const HOST: &str = r#"
 import { createInterface } from "node:readline";
@@ -758,7 +148,23 @@ process.stdout.write("", () => process.exit(0));
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use serde_json::{json, Value};
+
+    use super::calls::{call_of, handle_command};
+    use super::catalog::{allowed, api_with, ts_type, FULL_LIST_MAX};
+    use super::execution::MAX_DURATION;
+    use super::catalog::{search_words, word_match, write_note};
+    use super::consent::write_without_card;
+    use super::execution::{active, Registered, Who, CALLER};
+    use super::launch::{execute, wrap};
+    use crate::space::api::Effect;
     use super::*;
+    use crate::kernel::app_db::AgentScope;
+    use crate::kernel::error::AppResult;
+    use crate::kernel::state::AppState;
 
     /// La page d’essai : reçoit la demande d’un script, rend les identifiants de la demande et de l’exécution.
     async fn asked(events: &mut tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>) -> (String, String) {

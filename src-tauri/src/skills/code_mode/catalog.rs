@@ -1,28 +1,15 @@
 //! `alfred api` : les fonctions et les états offerts à l’agent, en types TypeScript, en liste et par recherche.
 
-use super::*;
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::space::api::{Effect, ResolvedFunction};
+use serde_json::Value;
+use std::sync::Arc;
+use super::arguments::options;
+use super::names::ident;
 
 // --- Types ---------------------------------------------------------------------------------------------------
-
-/// `list-tickets` s’écrit `listTickets` dans `api`.
-pub fn ident(id: &str) -> String {
-    let mut out = String::new();
-    let mut upper = false;
-    for character in id.chars() {
-        if character == '-' || character == '_' {
-            upper = !out.is_empty();
-        } else if upper {
-            out.extend(character.to_uppercase());
-            upper = false;
-        } else {
-            out.push(character);
-        }
-    }
-    if out.chars().next().is_some_and(|first| first.is_ascii_digit()) {
-        return format!("_{out}");
-    }
-    out
-}
 
 pub(super) fn property_name(name: &str) -> String {
     let plain = !name.is_empty()

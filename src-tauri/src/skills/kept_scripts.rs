@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::{FunctionDecl, ModuleManifest, Snapshot};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
@@ -785,7 +785,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         }));
     }
     let title = format!("Fonction « {reference} » à valider");
-    crate::skills::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
+    crate::skills::notices::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
     state.emit(
         "agent:notice",
         json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
@@ -871,7 +871,7 @@ fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str
     }
     let print = fingerprint(space, reference);
     store::accept(&*store::open(state)?, &space.key(), reference, &print)?;
-    crate::skills::journal(
+    crate::skills::notices::journal(
         state,
         "function",
         reference,

@@ -5,7 +5,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::skills::SKILL_FILE;
+use crate::skills::folders::SKILL_FILE;
 
 /// Début d’un fichier texte : assez pour son en-tête YAML.
 pub(in crate::skills) fn head(path: &Path, limit: u64) -> Option<String> {

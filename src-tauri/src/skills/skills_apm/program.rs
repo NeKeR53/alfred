@@ -1,6 +1,36 @@
 //! Le programme APM : lequel, sa version, son installation, et ce que dit un arrêt.
 
-use super::*;
+#[cfg(test)]
+use super::testing;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use crate::skills::adapters::{apm_files, apm_process, programs, skill_dirs};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Version d’apm-cli installée par Alfred : celle qu’il connaît.
+pub const APM_VERSION: &str = "0.40.1";
+
+/// Une commande d’APM qui ne finit pas (réseau bloqué) est arrêtée.
+const TIMEOUT: Duration = Duration::from_secs(600);
+
+/// L’installation d’APM par uv (téléchargement de Python et d’apm-cli) : arrêtée passé ce délai.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Hébergeurs dont Alfred garde un jeton pour APM : identifiant, variable d’APM, libellé, page de création.
+pub const HOSTS: [(&str, &str, &str, &str); 3] = [
+    ("github", "GITHUB_APM_PAT", "GitHub", "https://github.com/settings/personal-access-tokens/new"),
+    ("gitlab", "GITLAB_APM_PAT", "GitLab", "https://gitlab.com/-/user_settings/personal_access_tokens"),
+    ("ado", "ADO_APM_PAT", "Azure DevOps", "https://dev.azure.com/_usersSettings/tokens"),
+];
+
+pub(super) fn secret_id(host: &str) -> String {
+    format!("apm-{host}")
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Programme APM
@@ -270,36 +300,6 @@ pub(super) fn forget_version(state: &AppState) {
     VERSIONS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(dir, _), _| dir != &state.data_dir);
 }
 
-pub(super) fn status(state: &AppState, space: &Space) -> Value {
-    let installed = program(state).is_some();
-    let (path, origin) = match located(state) {
-        Some((path, origin)) => (Some(path.to_string_lossy().into_owned()), Some(origin.key())),
-        None => (None, None),
-    };
-    let version = program(state).and_then(|(bin, _)| version_of(state, &bin));
-    let secrets = state.port::<dyn crate::accounts::api::Secrets>();
-    let tokens: serde_json::Map<String, Value> = HOSTS
-        .iter()
-        .map(|(host, _, label, url)| {
-            let saved = secrets.read(&secret_id(host)).ok().flatten().is_some();
-            (host.to_string(), json!({ "label": label, "saved": saved, "createUrl": url }))
-        })
-        .collect();
-    let too_old = version.as_deref().and_then(semver).zip(semver(APM_MINIMUM)).is_some_and(|(have, need)| have < need);
-    json!({
-        "installed": installed,
-        "version": version,
-        "path": path,
-        "origin": origin,
-        "configured": configured_path(state).map(|path| path.to_string_lossy().into_owned()),
-        "minimum": APM_MINIMUM,
-        "tooOld": too_old,
-        "uv": programs::uv().is_some(),
-        "tokens": tokens,
-        "updates": read_updates(space),
-    })
-}
-
 /// Installe APM par uv dans les données d’Alfred, à la version qu’Alfred connaît.
 pub(super) fn setup(state: &AppState) -> AppResult<Value> {
     #[cfg(test)]
@@ -330,6 +330,6 @@ pub(super) fn setup(state: &AppState) -> AppResult<Value> {
         return Err(AppError::new(format!("Installation d’APM impossible : {}", tail.join("\n"))));
     }
     forget_version(state);
-    crate::skills::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
+    crate::skills::notices::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
     Ok(json!({ "installed": program(state).is_some() }))
 }

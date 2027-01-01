@@ -1,6 +1,30 @@
 //! Les mises à jour : ce qu’elles changent, les appliquer, revenir à la version d’avant.
 
-use super::*;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use crate::skills::adapters::{apm_files, skill_dirs};
+use crate::skills::adapters::apm_receipts::{pack_receipt, unpack_receipt};
+use crate::skills::api::{Policy, UpdatePolicies};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+use super::manifest::set_ref;
+use super::packages::{Package, packages};
+use super::places::{PREVIOUS, STAGE, project_dir, skills_root_of};
+use super::program::{failure, plain, program, run, space_home};
+use super::queue::exclusive;
+use super::staging::{carry_skills, install_locked, prepare, receipt_or_log, swap_in};
+use super::versions::compatibility;
+
+/// Mises à jour en attente d’accord, et date de la dernière vérification.
+const UPDATES_FILE: &str = "apm-updates.json";
+
+/// Vérification des mises à jour : une fois par jour au plus.
+const DAILY: Duration = Duration::from_secs(86_400);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Mises à jour
@@ -87,34 +111,6 @@ pub(super) fn modified_files(project: &Path, package: &Package) -> Vec<String> {
         .collect()
 }
 
-/// Copie `apm.yml` et le verrou dans un projet neuf. `without` : paquet retiré du verrou, qu’APM résoudra de nouveau.
-pub(super) fn prepare(project: &Path, target: &Path, without: Option<&str>) -> AppResult<()> {
-    apm_files::clear(target)?;
-    apm_files::folder(target)?;
-    apm_files::copy(&project.join("apm.yml"), &target.join("apm.yml"))?;
-    let lock = project.join("apm.lock.yaml");
-    if let (Some(key), Ok(source)) = (without, apm_files::text(&lock)) {
-        let mut value: serde_yaml_ng::Value =
-            serde_yaml_ng::from_str(&source).map_err(|error| AppError::new(format!("Verrou d’APM illisible : {error}")))?;
-        if let Some(list) = value.get_mut("dependencies").and_then(|deps| deps.as_sequence_mut()) {
-            list.retain(|dependency| {
-                let repo = text(dependency, "repo_url").unwrap_or_default();
-                let full = match text(dependency, "virtual_path") {
-                    Some(path) if !path.is_empty() => format!("{repo}/{path}"),
-                    _ => repo,
-                };
-                full != key
-            });
-        }
-        // Écrit en JSON, qui est aussi du YAML : APM le relit, puis réécrit son verrou.
-        let json: Value = serde_yaml_ng::from_value(value).map_err(|error| AppError::new(error.to_string()))?;
-        apm_files::write(&target.join("apm.lock.yaml"), serde_json::to_string_pretty(&json)?)?;
-    } else if skill_dirs::has_file(&lock) {
-        apm_files::copy(&lock, &target.join("apm.lock.yaml"))?;
-    }
-    Ok(())
-}
-
 /// Ce qu’APM propose comme mises à jour, résolues dans des projets à part et comparées au projet :
 /// - dans la plage suivie (`apm.yml` tel quel : `^1.2.0` prend la plus haute 1.x ; un tag exact ne bouge pas ; une
 ///   branche prend sa pointe), dans `.alfred/apm-stage/` ;
@@ -188,10 +184,6 @@ pub(super) fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>>
     Ok(updates)
 }
 
-pub(super) fn skills_root_of(project: &Path) -> PathBuf {
-    project.join(".agents").join("skills")
-}
-
 /// Applique la mise à jour d’un paquet : APM le résout de nouveau dans un projet à part (les autres restent à leur
 /// version du verrou), puis ce projet prend la place de l’ancien, gardé comme version d’avant. `major` : la
 /// nouvelle version majeure acceptée, dont la plage remplace l’ancienne (`^2.0.0`).
@@ -222,33 +214,6 @@ pub(super) fn apply(state: &AppState, space: &Space, key: &str, major: Option<&s
     swap_in(space, &staged, PREVIOUS)
 }
 
-/// Un reçu qui ne suit pas n’empêche pas l’échange : APM repart alors sans reçu.
-pub(super) fn receipt_or_log(result: AppResult<()>) {
-    if let Err(error) = result {
-        log::warn!("reçu d’APM non suivi : {}", error.message);
-    }
-}
-
-/// Le projet préparé devient le projet ; l’ancien est rangé dans `aside` (`PREVIOUS` : la version d’avant).
-pub(super) fn swap_in(space: &Space, staged: &Path, aside: &str) -> AppResult<()> {
-    let project = project_dir(space);
-    let previous = space.local_dir().join(aside);
-    let home = space_home(space);
-    apm_files::clear(&previous)?;
-    receipt_or_log(pack_receipt(&home, &project));
-    receipt_or_log(pack_receipt(&home, staged));
-    let swapped = apm_files::rename(&project, &previous).and_then(|()| {
-        apm_files::rename(staged, &project).inspect_err(|_| {
-            if let Err(undo) = apm_files::rename(&previous, &project) {
-                log::error!("projet APM non remis en place : il est dans {} ({undo})", previous.display());
-            }
-        })
-    });
-    // Échange fait ou défait : le dossier en place retrouve son reçu.
-    receipt_or_log(unpack_receipt(&home, &project));
-    Ok(swapped?)
-}
-
 /// Revient à la version d’avant (et garde l’actuelle comme version d’avant : un second retour l’annule).
 pub(super) fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
     let project = project_dir(space);
@@ -272,7 +237,7 @@ pub(super) fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
             policies.hold_after_rollback(space, "skills", skill, policy)?;
         }
     }
-    crate::skills::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
+    crate::skills::notices::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
     Ok(())
 }
 
@@ -322,7 +287,7 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
         } else {
             match apply(state, space, &update.package, None) {
                 Ok(()) => {
-                    crate::skills::journal(
+                    crate::skills::notices::journal(
                         state,
                         "skills",
                         &format!("apm/{}", update.package),
@@ -339,7 +304,7 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
                     applied.push(update);
                 }
                 Err(error) => {
-                    crate::skills::journal(state, "skills", &format!("apm/{}", update.package), false, None, &error.message, None);
+                    crate::skills::notices::journal(state, "skills", &format!("apm/{}", update.package), false, None, &error.message, None);
                 }
             }
         }
@@ -366,7 +331,7 @@ pub(super) fn accept(state: &AppState, space: &Space, key: &str, major: bool) ->
         installed.or_else(|| update["fromVersion"].as_str().map(str::to_string)).unwrap_or_else(|| update["from"].as_str().unwrap_or("").to_string()),
         update["toVersion"].as_str().or(update["to"].as_str()).unwrap_or("").to_string(),
     );
-    crate::skills::journal(
+    crate::skills::notices::journal(
         state,
         "skills",
         &format!("apm/{key}"),
@@ -412,7 +377,7 @@ pub fn check_in_background(state: &Arc<AppState>, space: &Space) {
         if due && program(&state).is_some() && skill_dirs::has_file(&project_dir(&space).join("apm.lock.yaml")) {
             let _work = exclusive();
             match check(&state, &space) {
-                Ok(_) => state.emit(crate::skills::CHANGED, Value::Null),
+                Ok(_) => state.emit(crate::skills::notices::CHANGED, Value::Null),
                 Err(error) => log::warn!("mises à jour des skills APM : {}", error.message),
             }
         }
