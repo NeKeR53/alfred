@@ -3,7 +3,7 @@
 //! retranscription rattrape des phrases que la coupe seule perdait. Les mots ne valent que s’ils redisent exactement le texte du passage : un texte changé les ignore.
 
 use crate::meetings::diarize::cluster::MIN_SPLIT_SPEECH;
-use crate::meetings::providers::Turn;
+use crate::meetings::diarize::Turn;
 use crate::voice::api::Word;
 
 /// Quand plusieurs voix parlent sur un mot, celles qui en couvrent au moins cette part de la mieux placée restent

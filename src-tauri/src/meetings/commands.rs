@@ -1,6 +1,31 @@
 //! Les commandes des réunions, pour la page et les modules.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use serde_json::{json, Value};
+use crate::accounts::api::{Consents, Subject};
+use crate::ai::api::{Capability, LocalModels};
+use crate::functions::api::ModuleData;
+use crate::kernel::contracts::user::{Activity as Signs, MeetingSign};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::voice::api::Dictation;
+
+use super::activity::activity;
+use super::adapters::store;
+use super::importing::import;
+use super::known_voices::{voice_sample, audio_slice, known_voice_sample, rename_voice, forget_known_voice, voices};
+use super::library::{get, list, delete};
+use super::naming::name_speaker;
+use super::listening::{start_recording, stop_recording};
+use super::live::CHANGED;
+use super::minutes::{check_summary, export_bytes, export, transcript_text};
+use super::preferences::{Settings, save_settings, models};
+use super::separating::{rediarize, Hint, set_hint};
+use super::status::changed;
+use super::stored::{db, still_there, valid_id, blocking};
+use super::{capture, diarize, followup, kept_followup, live, naming, suite};
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if let Some(result) = diarize::handle(state, command, args).await {
@@ -84,7 +109,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Ok(id), Ok(title)) if !title.trim().is_empty() => blocking(state, move |state| {
                 valid_id(&id)?;
                 still_there(store::rename(&*db(state)?, &id, title.trim())?)?;
-                followup::set_titled(&*db(state)?, &id)?;
+                kept_followup::set_titled(&*db(state)?, &id)?;
                 changed(state, &id);
                 get(state, &id)
             })

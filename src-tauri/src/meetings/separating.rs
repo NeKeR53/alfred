@@ -1,6 +1,29 @@
 //! Séparer les voix : pendant l’enregistrement, à sa fin, et à la demande, avec ce que l’utilisateur dit des présents.
 
-use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use serde_json::{json, Value};
+use crate::ai::api::{Capability, Engines, Provider};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::voice::api::{Transcriber, Word};
+use crate::meetings::api::MeetingScreen;
+
+use super::activity::activity;
+use super::adapters::store;
+use super::cuts::{SplitPlan, split_plan, split_passage};
+use super::diarize::Diarization;
+use super::folder::{dir, audio_path, SAMPLE_RATE};
+use super::library::get;
+use super::live::CHANGED;
+use super::preferences::{settings, local_transcriber, language_of};
+use super::speakers::{Names, apply_diarization};
+use super::status::{changed, set_status, add_notice};
+use super::stored::{db, still_there, meeting_of, known_participants, voice_print, valid_id, blocking};
+use super::transcribing::read_track;
+use super::adapters::audio_file;
+use super::{chunker, diarize, identity, live, people, providers, words};
 
 /// Après l’enregistrement ou l’import : séparation des voix, puis réunion prête. `live` : la séparation faite pendant
 /// l’enregistrement, que la dernière passe complète.
@@ -175,62 +198,6 @@ pub(super) async fn split_and_apply(
     let state = state.clone();
     let id = id.to_string();
     tokio::task::spawn_blocking(move || apply_diarization(&state, &id, &diarization, names, true)).await.map_err(|_| AppError::new("Séparation des voix interrompue."))?
-}
-
-/// Les passages à couper : `(numéro, piste, morceaux (début, fin) en ms)`.
-pub(super) type SplitPlan = Vec<(i64, Option<usize>, Vec<(u64, u64)>)>;
-
-/// Les pistes d’un passage : le son entier, le micro, le son du système.
-pub(super) const TRACKS: [Option<usize>; 3] = [None, Some(diarize::MIC), Some(diarize::SYSTEM)];
-
-/// Les passages à couper, du dernier au premier (une coupe renumérote ceux qui suivent).
-pub(super) fn split_plan(db: &crate::kernel::Base, id: &str, diarization: &Diarization) -> AppResult<SplitPlan> {
-    let turns = TRACKS.map(|track| diarization.turns_on(track));
-    let mut plan: SplitPlan = store::segment_spans(db, id)?
-        .into_iter()
-        .filter_map(|store::Span { idx, start, end, track }| {
-            let pieces = diarize::cluster::pieces(&turns[track.map_or(0, |t| t + 1)], start as f64 / 1000.0, end as f64 / 1000.0, diarize::cluster::MIN_SPLIT_SPEECH);
-            let ms: Vec<(u64, u64)> = pieces.iter().map(|(a, b, _)| ((a * 1000.0).round() as u64, (b * 1000.0).round() as u64)).collect();
-            (ms.len() > 1).then(|| {
-                // Les bornes extrêmes restent celles du passage, au milliseconde près.
-                let mut ms = ms;
-                ms[0].0 = start;
-                ms.last_mut().expect("deux morceaux").1 = end;
-                (idx, track, ms)
-            })
-        })
-        .collect();
-    plan.sort_by_key(|(idx, ..)| std::cmp::Reverse(*idx));
-    Ok(plan)
-}
-
-/// Le dernier tour du modèle peut s’arrêter un peu avant la fin du dernier mot d’un passage qu’il a pourtant entendu.
-pub(super) const HEARD_SLACK: f64 = 0.5;
-
-/// La séparation a entendu tous les mots d’un passage : `heard`, la fin de son dernier tour (secondes).
-pub(super) fn heard_all(words: &[Word], heard: f64) -> bool {
-    words.last().is_some_and(|word| word.1 as f64 / 1000.0 <= heard + HEARD_SLACK)
-}
-
-fn split_passage(db: &mut crate::kernel::Base, id: &str, idx: i64, parts: &[(u64, u64, String)]) -> AppResult<()> {
-    store::split_segment(db, id, idx, parts)?.then_some(()).ok_or_else(|| AppError::new("Ce passage n’existe plus."))
-}
-
-/// Coupe aux mots les passages dits par plusieurs voix, du dernier au premier (une coupe renumérote ceux qui suivent).
-/// Un passage pas entendu jusqu’au bout attend : une coupe ne se défait pas. Rend le nombre de passages coupés.
-/// En direct, c’est la seule coupe ; à la fin, les morceaux retranscrits ne laissent que les répliques courtes.
-pub(super) fn cut_at_words(db: &mut crate::kernel::Base, id: &str, turns: &[Vec<providers::Turn>; 3], heard: f64, finished: bool) -> AppResult<usize> {
-    let timed = store::segment_words(db, id)?;
-    let mut cut = 0;
-    for store::Span { idx, start, end, track } in store::segment_spans(db, id)?.into_iter().rev() {
-        let Some(words) = timed.get(&idx).filter(|words| heard_all(words, heard)) else { continue };
-        let parts = words::pieces(&turns[track.map_or(0, |t| t + 1)], words, start, end, finished);
-        if !parts.is_empty() {
-            split_passage(db, id, idx, &parts)?;
-            cut += 1;
-        }
-    }
-    Ok(cut)
 }
 
 /// Un passage transcrit d’un bloc (4 à 25 s, coupé sur les silences) peut contenir plusieurs voix : il prendrait

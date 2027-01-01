@@ -1,6 +1,17 @@
 //! Nommer les locuteurs d’une réunion : ce que la séparation rend, les noms repris et les voix reconnues.
 
-use super::*;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+
+use super::adapters::store;
+use super::api::VOICE_MATCH;
+use super::clips::keep_voice_clip;
+use super::cuts::{TRACKS, heard_all, cut_at_words};
+use super::diarize::Diarization;
+use super::folder::dir;
+use super::known_voices::{EXPECTED_VOICE_MATCH, remember_voice, replaced_line};
+use super::stored::{db, known_people};
+use super::{diarize, identity, words};
 
 /// Ce que deviennent les noms déjà donnés aux locuteurs d’une réunion quand une séparation est appliquée.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,21 +206,6 @@ pub(super) fn refresh_named_voices(state: &AppState, db: &crate::kernel::Base, i
     Ok(())
 }
 
-/// La ligne du journal d’un remplacement d’empreinte : la voix, l’ancienne source et la similarité entre l’ancienne
-/// empreinte et la nouvelle.
-pub(super) fn replaced_line(voice: &store::Voice, embedding: &[f32], why: &str) -> String {
-    let source = match (&voice.source_meeting, voice.source_speaker) {
-        (Some(meeting), Some(speaker)) => format!("réunion {meeting}, locuteur {}", speaker + 1),
-        (Some(meeting), None) => format!("réunion {meeting}"),
-        _ => "inconnue (moyenne d’avant)".to_string(),
-    };
-    format!(
-        "Empreinte de « {} » remplacée ({why}) ; ancienne source : {source} ; similarité ancienne / nouvelle : {:.2}",
-        voice.name,
-        diarize::cluster::cosine(&voice.embedding, embedding)
-    )
-}
-
 /// Le nom proposé à un locuteur d’une nouvelle séparation, et la décision, pour le journal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heir {
@@ -298,31 +294,4 @@ pub fn recognize(voices: &[store::Voice], embeddings: &[Vec<f32>], threshold: f3
         }
     }
     out
-}
-
-/// Nomme un locuteur. `remember` : sa voix est enregistrée pour être reconnue aux réunions suivantes. Un nom déjà porté
-/// par une autre voix de la réunion : c’est la même personne, les deux se rejoignent.
-pub(super) fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: bool) -> AppResult<Value> {
-    valid_id(id)?;
-    if speaker == alfred::ALFRED_SPEAKER {
-        return Err(AppError::new("Ce passage est celui d’Alfred : il garde son nom."));
-    }
-    let db = db(state)?;
-    let name = name.trim();
-    identity::name_of(&db, id, speaker)?;
-    let before = identity::Before::read(&db, id)?;
-    let speaker = if name.is_empty() {
-        identity::unname_voice(&db, id, speaker)?;
-        speaker
-    } else {
-        identity::name_voice(&db, id, speaker, name, None)?.speaker.unwrap_or(speaker)
-    };
-    drop(db);
-    naming::undoable(state, before);
-    changed(state, id);
-    if remember && !name.is_empty() {
-        // Le nom est donné quoi qu’il arrive ; sans empreinte ni modèle sur ce poste, la voix ne se garde pas.
-        naming::keep(state, id, speaker).map_err(|error| AppError::new(format!("Le nom est donné, mais la voix n’est pas gardée : {}", error.message)))?;
-    }
-    get(state, id)
 }

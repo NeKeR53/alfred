@@ -1,6 +1,42 @@
 use std::sync::Mutex;
 
 use super::*;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+
+use super::activity::*;
+use super::adapters::store;
+use super::alfred;
+use super::diarize::Diarization;
+use super::handle;
+use super::chunker::Chunker;
+use crate::ai::api::Capability;
+use std::path::PathBuf;
+use std::time::Instant;
+use super::folder::*;
+use super::items::Item;
+use super::known_voices::*;
+use super::library::*;
+use super::listening::*;
+use super::live::SEGMENT;
+use super::minutes::*;
+use super::naming::*;
+use super::preferences::*;
+use super::recording::*;
+use super::speakers::*;
+use super::stored::*;
+use super::transcribing::*;
+use super::separating::*;
+use super::clips::*;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::meetings::api::VOICE_MATCH;
+use crate::voice::api::Transcriber;
 use super::chunker::Chunk;
 use crate::voice::stt::BoxFuture;
 use crate::voice::VoiceError;
@@ -154,7 +190,7 @@ async fn a_named_voice_is_recognized_in_the_next_meeting_and_can_be_forgotten() 
         store::add_segment(&db, id, 4_000, 9_000, "Réponse.").unwrap();
     }
     let diarization = |a: Vec<f32>, b: Vec<f32>| Diarization {
-        turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
+        turns: vec![diarize::Turn { start: 0.0, end: 4.0, speaker: 0 }, diarize::Turn { start: 4.2, end: 9.0, speaker: 1 }],
         embeddings: vec![a, b],
         ..Default::default()
     };
@@ -210,7 +246,7 @@ async fn the_final_print_replaces_the_live_one_and_an_older_meeting_does_not_ove
         store::add_segment(&db, id, 5_000, 10_000, "Réponse.").unwrap();
         std::fs::create_dir_all(dir(&state, id)).unwrap();
     }
-    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let turn = |start: f64, end: f64, speaker: usize| diarize::Turn { start, end, speaker };
     let two = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 0), turn(5.0, 10.0, 1)], embeddings: vec![a, b], ..Default::default() };
     // Les mêmes moments, sous d’autres numéros : la première à parler est le locuteur 2.
     let renumbered = |a: Vec<f32>, b: Vec<f32>| Diarization { turns: vec![turn(0.0, 5.0, 1), turn(5.0, 10.0, 0)], embeddings: vec![a, b], ..Default::default() };
@@ -256,7 +292,7 @@ async fn a_voice_named_during_the_recording_keeps_its_name_and_a_known_voice_is_
         store::add_segment(&db, id, 0, 5_000, "On commence ?").unwrap();
         store::add_segment(&db, id, 5_000, 10_000, "Oui, allons-y.").unwrap();
     }
-    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let turn = |start: f64, end: f64, speaker: usize| diarize::Turn { start, end, speaker };
     // Marie est connue d’une réunion précédente.
     let marie = vec![0.0, 0.0, 1.0];
     apply_diarization(&state, earlier, &Diarization { turns: vec![turn(0.0, 4.0, 0)], embeddings: vec![marie.clone()], ..Default::default() }, Names::Fresh, true).unwrap();
@@ -302,7 +338,7 @@ async fn a_name_given_live_follows_its_voice_after_the_final_regrouping() {
         store::add_segment(&db, id, 10_000, 15_000, "On y va.").unwrap();
     }
     std::fs::create_dir_all(dir(&state, id)).unwrap();
-    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let turn = |start: f64, end: f64, speaker: usize| diarize::Turn { start, end, speaker };
     let (paul, lea) = (vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]);
     // En direct : Léa est le locuteur 1, Paul le 2 ; l’utilisateur nomme Paul.
     let live = Diarization { turns: vec![turn(0.0, 5.0, 1), turn(5.0, 10.0, 0)], embeddings: vec![lea.clone(), paul.clone()], ..Default::default() };
@@ -337,7 +373,7 @@ async fn a_speaker_without_speech_or_name_is_not_listed() {
         store::create(&db, &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "large-v3-turbo" }).unwrap();
         store::add_segment(&db, id, 0, 5_000, "Bonjour.").unwrap();
     }
-    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let turn = |start: f64, end: f64, speaker: usize| diarize::Turn { start, end, speaker };
     let voices = vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0], vec![0.0, 0.0, 1.0]];
     let first = Diarization { turns: vec![turn(0.0, 3.0, 0), turn(3.0, 5.0, 1)], embeddings: voices.clone(), ..Default::default() };
     apply_diarization(&state, id, &first, Names::KeepNumbers, false).unwrap();
@@ -391,7 +427,7 @@ async fn only_the_people_present_are_recognized_with_a_lower_threshold() {
     let marie_far = vec![0.55, 0.0, (1.0f32 - 0.55 * 0.55).sqrt()];
     assert!((diarize::cluster::cosine(&marie_far, &[1.0, 0.0, 0.0]) - 0.55).abs() < 1e-3);
     let diarization = Diarization {
-        turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 4.2, end: 9.0, speaker: 1 }],
+        turns: vec![diarize::Turn { start: 0.0, end: 4.0, speaker: 0 }, diarize::Turn { start: 4.2, end: 9.0, speaker: 1 }],
         embeddings: vec![marie_far, vec![0.0, 1.0, 0.0]],
         ..Default::default()
     };
@@ -709,7 +745,7 @@ fn meeting_with_a_long_passage(state: &Arc<AppState>, id: &str) {
 
 fn diarization_with(turns: Vec<(f64, f64, usize)>) -> Diarization {
     Diarization {
-        turns: turns.into_iter().map(|(start, end, speaker)| providers::Turn { start, end, speaker }).collect(),
+        turns: turns.into_iter().map(|(start, end, speaker)| diarize::Turn { start, end, speaker }).collect(),
         embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
         ..Default::default()
     }
@@ -939,7 +975,7 @@ async fn a_known_voice_keeps_a_clip_and_can_be_renamed_or_forgotten() {
     let other = "20261213-110000-bbbbbb";
     meeting_with_a_long_passage(&state, id);
     meeting_with_a_long_passage(&state, other);
-    let turn = |start: f64, end: f64, speaker: usize| providers::Turn { start, end, speaker };
+    let turn = |start: f64, end: f64, speaker: usize| diarize::Turn { start, end, speaker };
     let diarization = Diarization {
         turns: vec![turn(0.0, 4.0, 0), turn(4.0, 24.0, 1), turn(24.0, 30.0, 0)],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
@@ -1000,7 +1036,7 @@ async fn alfreds_reply_keeps_his_name_through_diarization() {
         assert_eq!(spans.iter().map(|span| span.idx).collect::<Vec<_>>(), vec![0, 2], "la voix d’Alfred ne se sépare pas");
     }
     let diarization = Diarization {
-        turns: vec![providers::Turn { start: 0.0, end: 4.0, speaker: 0 }, providers::Turn { start: 6.0, end: 9.0, speaker: 1 }],
+        turns: vec![diarize::Turn { start: 0.0, end: 4.0, speaker: 0 }, diarize::Turn { start: 6.0, end: 9.0, speaker: 1 }],
         embeddings: vec![vec![1.0, 0.0, 0.0], vec![0.0, 1.0, 0.0]],
         ..Default::default()
     };
@@ -1038,8 +1074,8 @@ async fn a_microphone_passage_never_goes_to_a_voice_of_the_call() {
     assert_eq!(*heard.0.lock().unwrap(), ["muet", "voix", "vide"], "chaque morceau se lit sur sa piste");
     let diarization = Diarization {
         turns: vec![
-            providers::Turn { start: 0.0, end: 2.0, speaker: 0 },
-            providers::Turn { start: 0.5, end: 0.9, speaker: 1 },
+            diarize::Turn { start: 0.0, end: 2.0, speaker: 0 },
+            diarize::Turn { start: 0.5, end: 0.9, speaker: 1 },
         ],
         embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]],
         sources: vec![diarize::cluster::Source::System, diarize::cluster::Source::Mic],
@@ -1065,7 +1101,7 @@ async fn a_passage_of_two_voices_is_cut_between_its_words() {
         store::set_ask(&db, id, 0, "Alfred", "asked").unwrap();
         store::add_segment(&db, id, 4_000, 8_000, "Sans temps de mots.").unwrap();
     }
-    let turns = vec![providers::Turn { start: 0.0, end: 2.0, speaker: 0 }, providers::Turn { start: 2.3, end: 3.0, speaker: 1 }, providers::Turn { start: 4.0, end: 8.0, speaker: 0 }];
+    let turns = vec![diarize::Turn { start: 0.0, end: 2.0, speaker: 0 }, diarize::Turn { start: 2.3, end: 3.0, speaker: 1 }, diarize::Turn { start: 4.0, end: 8.0, speaker: 0 }];
     let diarization = Diarization { turns, embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]], ..Default::default() };
     for _ in 0..2 {
         apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
@@ -1092,7 +1128,7 @@ async fn a_passage_not_yet_heard_waits_without_a_name() {
         store::add_segment(&db, id, 4_000, 9_000, "Je commence, d’accord.").unwrap();
         store::set_segment_words(&db, id, 1, &[word(4_200, 5_000, "Je"), word(5_000, 6_000, "commence,"), word(8_000, 8_600, "d’accord.")]).unwrap();
     }
-    let turn = |start, end, speaker| providers::Turn { start, end, speaker };
+    let turn = |start, end, speaker| diarize::Turn { start, end, speaker };
     let read = || {
         let segments = store::segments(&db(&state).unwrap(), id).unwrap();
         segments.iter().map(|s| (s["text"].as_str().unwrap().to_string(), s["speaker"].as_i64())).collect::<Vec<_>>()

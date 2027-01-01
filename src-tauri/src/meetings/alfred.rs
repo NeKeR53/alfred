@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use super::chunker::Chunk;
 use super::cutter::Cutter;
+use super::items::Item;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
@@ -30,24 +30,6 @@ pub const ALFRED_NAME: &str = "Alfred";
 /// Le masque dure encore ce temps après la fin de la voix : sa fin peut encore sonner dans la pièce.
 pub const TAIL_MS: u64 = 300;
 const RATE: u64 = 16_000;
-
-/// Ce que la transcription d’une réunion reçoit, dans l’ordre.
-pub enum Item {
-    /// Un morceau de son à transcrire.
-    Audio(Chunk),
-    /// Tout ce qui précède est traité : prévenir celui qui a demandé la coupe.
-    Mark(oneshot::Sender<()>),
-    /// L’écho a été reconnu après ce son : les passages du micro qui répètent la visio s’y retirent.
-    Unsure { from_ms: u64, to_ms: u64 },
-    /// La réponse dite par Alfred, à écrire en son nom.
-    Said { start_ms: u64, end_ms: u64, text: String },
-}
-
-impl From<Chunk> for Item {
-    fn from(chunk: Chunk) -> Self {
-        Item::Audio(chunk)
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Mask {

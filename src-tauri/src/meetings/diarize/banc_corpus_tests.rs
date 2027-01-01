@@ -25,11 +25,13 @@ use tokio::sync::mpsc;
 
 use super::listen::{Voices, VOICES};
 use super::{all_windows, assign_sources, load, load_voices, separate, tracks_of, Models, Voiced, EMBEDDING, FRAME_SAMPLES, MIC, SEGMENTATION, STEP, SYSTEM, WINDOW};
-use crate::meetings::alfred::{self, Item};
+use crate::meetings::alfred;
+use crate::meetings::items::Item;
 use crate::meetings::chunker::{Chunker, Cutting};
 use crate::meetings::cutter::Cutter;
-use crate::meetings::providers::{Diarization, Turn};
-use crate::meetings::{self, audio_file, capture, adapters::store, Names};
+use crate::meetings::diarize::{Diarization, Turn};
+use crate::meetings::speakers::Names;
+use crate::meetings::{self, audio_file, capture, adapters::store};
 use crate::ai::model_files::ModelSpec;
 use crate::kernel::state::AppState;
 use crate::voice::stt::Transcriber;
@@ -135,7 +137,7 @@ fn print_of(answer: &dyn Fn(&Value) -> Value, wav: &Path, track: Option<usize>, 
     reply["embedding"].as_array().into_iter().flatten().map(|value| value.as_f64().unwrap_or(0.0) as f32).collect()
 }
 
-/// L’enregistrement du produit (`meetings::record`) sur des flux qui rendent tout le son d’un coup.
+/// L’enregistrement du produit (`meetings::recording::record`) sur des flux qui rendent tout le son d’un coup.
 fn record(state: &AppState, id: &str, mic: Vec<f32>, system: Vec<f32>, cutting: Option<Cutting>) -> Vec<Item> {
     let (mic_queue, system_queue) = (capture::Queue::default(), capture::Queue::default());
     mic_queue.lock().unwrap().extend(mic);
@@ -146,7 +148,7 @@ fn record(state: &AppState, id: &str, mic: Vec<f32>, system: Vec<f32>, cutting: 
     let cutter = cutting.map_or_else(Cutter::default, Cutter::cutting);
     let (sender, mut receiver) = mpsc::unbounded_channel();
     let (settled, _known) = tokio::sync::oneshot::channel();
-    meetings::record(state, id, opened, cutter, &AtomicBool::new(true), &sender, &alfred::Control::default(), settled).unwrap();
+    meetings::recording::record(state, id, opened, cutter, &AtomicBool::new(true), &sender, &alfred::Control::default(), settled).unwrap();
     drop(sender);
     std::iter::from_fn(|| receiver.try_recv().ok()).collect()
 }
@@ -265,7 +267,7 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
     let data = tempfile::tempdir().unwrap();
     let state = AppState::new(data.path()).unwrap();
     let id = "20260101-000000-banc00";
-    let folder = meetings::dir(&state, id);
+    let folder = meetings::folder::dir(&state, id);
     std::fs::create_dir_all(&folder).unwrap();
     let language = "fr";
     store::create(&state.app_db.lock().unwrap(), &store::NewMeeting { id, title: "Banc", source: "record", status: "recording", language, model: "parakeet-ultra" }).unwrap();
@@ -322,7 +324,7 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
         let (sender, receiver) = mpsc::unbounded_channel();
         items.into_iter().for_each(|item| sender.send(item).unwrap_or_else(|_| panic!("file fermée")));
         drop(sender);
-        runtime.block_on(meetings::transcribe_chunks(state.clone(), id.to_string(), Ok(transcriber.clone()), receiver));
+        runtime.block_on(meetings::transcribing::transcribe_chunks(state.clone(), id.to_string(), Ok(transcriber.clone()), receiver));
         transcriber
     });
     lap("transcription", &mut clock);
@@ -360,13 +362,13 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
         return result;
     };
 
-    let plan = meetings::split_plan(&state.app_db.lock().unwrap(), id, &diarization).unwrap();
+    let plan = meetings::cuts::split_plan(&state.app_db.lock().unwrap(), id, &diarization).unwrap();
     result["plan"] = json!(plan);
-    runtime.block_on(meetings::split_and_apply(&state, id, diarization.clone(), std::future::ready(Ok(transcriber.clone())), Names::Inherit)).unwrap();
+    runtime.block_on(meetings::separating::split_and_apply(&state, id, diarization.clone(), std::future::ready(Ok(transcriber.clone())), Names::Inherit)).unwrap();
     lap("recoupe_attribution", &mut clock);
     result["applied"] = json!({ "passages": passages(&state, id), "speakers": speakers(&state, id) });
     let print = |track: Option<usize>, start: u64, end: u64| print_of(&*answer, &wav, track, start, end);
-    meetings::keep_people(&state, id, Some(&print)).unwrap();
+    meetings::separating::keep_people(&state, id, Some(&print)).unwrap();
     lap("personnes", &mut clock);
     result["people"] = json!({ "passages": passages(&state, id), "speakers": speakers(&state, id) });
     if job.prints {
@@ -393,9 +395,9 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
         result["live"] = live(&state, &folder, engines.nemotron(), &result["transcribed"], job, language);
         // L’enregistrement s’arrête : la séparation complète repart des passages que le direct a déjà coupés.
         let recorded = "20260101-000000-direct";
-        runtime.block_on(meetings::split_and_apply(&state, recorded, diarization.clone(), std::future::ready(Ok(transcriber)), Names::Inherit)).unwrap();
+        runtime.block_on(meetings::separating::split_and_apply(&state, recorded, diarization.clone(), std::future::ready(Ok(transcriber)), Names::Inherit)).unwrap();
         let again = |track: Option<usize>, start: u64, end: u64| print_of(&*answer, &wav, track, start, end);
-        meetings::keep_people(&state, recorded, Some(&again)).unwrap();
+        meetings::separating::keep_people(&state, recorded, Some(&again)).unwrap();
         result["afterLive"] = json!({ "passages": passages(&state, recorded), "speakers": speakers(&state, recorded) });
         lap("direct", &mut clock);
     }
@@ -408,7 +410,7 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
 /// de séparation, l’attribution et les personnes, comme `diarize_live`. Puis la séparation finale.
 fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &Value, job: &Job, language: &str) -> Value {
     let id = "20260101-000000-direct";
-    let folder = meetings::dir(state, id);
+    let folder = meetings::folder::dir(state, id);
     std::fs::create_dir_all(&folder).unwrap();
     store::create(&state.app_db.lock().unwrap(), &store::NewMeeting { id, title: "Direct", source: "record", status: "recording", language, model: "parakeet-ultra" }).unwrap();
     let mono = samples_of(&source.join("audio.wav"), None);
@@ -460,8 +462,8 @@ fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &
             continue;
         }
         let diarization = separation.diarization().unwrap();
-        meetings::apply_diarization(state, id, &diarization, Names::KeepNumbers, false).unwrap();
-        meetings::keep_people(state, id, None).unwrap();
+        meetings::speakers::apply_diarization(state, id, &diarization, Names::KeepNumbers, false).unwrap();
+        meetings::separating::keep_people(state, id, None).unwrap();
         let heard = raw.lock().unwrap().values().flat_map(|turns| turns.as_array().into_iter().flatten()).filter_map(|turn| turn[1].as_u64()).max();
         passes.push(json!({
             "atMs": at_ms,

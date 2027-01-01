@@ -1,6 +1,14 @@
 //! Le compte rendu : sa forme, le document exporté et la transcription en texte.
 
-use super::*;
+use std::path::Path;
+use serde_json::{json, Value};
+use crate::documents::api::{Block, Writing};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+
+use super::adapters::files;
+use super::api::clock;
+use super::library::get;
 
 /// Le compte rendu doit avoir cette forme (celle du schéma demandé au modèle par la page).
 pub(super) fn check_summary(summary: &Value) -> AppResult<()> {

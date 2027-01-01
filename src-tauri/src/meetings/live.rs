@@ -11,6 +11,10 @@ use tokio::sync::Notify;
 
 use crate::kernel::state::AppState;
 
+pub const CHANGED: &str = "meetings:changed";
+pub const SEGMENT: &str = "meetings:segment";
+pub const LEVEL: &str = "meetings:level";
+
 /// Événements gardés : au-delà, les plus anciens sont oubliés et un lecteur en retard est prévenu (`lost`).
 const KEPT: usize = 1_000;
 /// Attente la plus longue d’une lecture.
@@ -37,7 +41,7 @@ pub fn emit(state: &AppState, name: &str, payload: Value) {
         let (lock, _) = journal();
         let mut journal = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         journal.seq += 1;
-        if name == super::LEVEL {
+        if name == LEVEL {
             if let Some(id) = payload["id"].as_str() {
                 journal.levels.insert(id.to_string(), payload.clone());
             }
@@ -114,8 +118,8 @@ mod tests {
         let start = watch(0, Duration::ZERO).await["cursor"].as_u64().unwrap();
         let waiting = tokio::spawn(async move { watch(start, Duration::from_secs(5)).await });
         tokio::time::sleep(Duration::from_millis(50)).await;
-        emit(&state, super::super::SEGMENT, json!({ "id": "r1", "segment": { "idx": 0, "text": "bonjour" } }));
-        emit(&state, super::super::LEVEL, json!({ "id": "r1", "mic": 0.1, "elapsedMs": 100 }));
+        emit(&state, super::SEGMENT, json!({ "id": "r1", "segment": { "idx": 0, "text": "bonjour" } }));
+        emit(&state, super::LEVEL, json!({ "id": "r1", "mic": 0.1, "elapsedMs": 100 }));
         // D’autres essais émettent dans le même journal : la lecture reprend jusqu’au passage attendu.
         let mut found = waiting.await.unwrap();
         loop {

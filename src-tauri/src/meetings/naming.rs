@@ -9,7 +9,16 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::identity::{self, Before, Moment};
-use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, adapters::store, meeting_of, valid_id, voice_print, SAMPLE_RATE};
+use super::activity::activity;
+use super::adapters::store;
+use super::api::clock;
+use super::folder::{audio_path, SAMPLE_RATE};
+use super::known_voices::remember_voice;
+use super::library::get;
+use super::live::{self, CHANGED};
+use super::status::changed;
+use super::stored::{blocking, db, meeting_of, valid_id, voice_print};
+use super::{alfred, diarize, replay};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -97,7 +106,7 @@ fn moment(db: &crate::kernel::Base, id: &str, at: u64) -> AppResult<Moment> {
     let spans = store::segment_spans(db, id)?;
     let nearest = spans.iter().min_by_key(|span| if (span.start..=span.end).contains(&at) { 0 } else { span.start.abs_diff(at).min(span.end.abs_diff(at)) });
     let near = nearest.filter(|span| span.start <= at + 3_000 && span.end + 3_000 >= at);
-    near.map(Moment::from).ok_or_else(|| AppError::new(format!("Personne ne parle à {} dans cette réunion.", super::clock(at as i64))))
+    near.map(Moment::from).ok_or_else(|| AppError::new(format!("Personne ne parle à {} dans cette réunion.", clock(at as i64))))
 }
 
 /// Donne un nom à une voix, même pas encore séparée. `remember` : l’utilisateur a dit oui pour garder sa voix.
@@ -155,7 +164,7 @@ pub fn keep(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
                     ranges.push([span.start * rate, (span.start + length) * rate]);
                 }
             }
-            let print = diarize::print(state, &super::audio_path(state, id), track, &ranges);
+            let print = diarize::print(state, &audio_path(state, id), track, &ranges);
             // Une écoute ou une séparation en cours se sert encore du processus.
             if activity().busy.is_empty() {
                 diarize::release();
@@ -171,7 +180,7 @@ pub fn keep(state: &AppState, id: &str, speaker: i64) -> AppResult<Value> {
     let voice = remember_voice(state, &db, id, speaker, &name, print)?;
     identity::name_voice(&db, id, speaker, &name, Some(&voice))?;
     drop(db);
-    super::live::emit(state, super::CHANGED, json!({ "voices": true }));
+    live::emit(state, CHANGED, json!({ "voices": true }));
     changed(state, id);
     speakers(state, id)
 }
@@ -231,6 +240,33 @@ pub fn speakers(state: &AppState, id: &str) -> AppResult<Value> {
         "id": id, "status": meeting["status"], "notice": meeting["notice"], "speakers": store::speakers(&db, id)?, "passages": passages,
         "waiting": identity::marks(&db, id)?.iter().filter(|mark| mark.kind == identity::Kind::Voice && mark.remember).count(),
     }))
+}
+
+/// Nomme un locuteur. `remember` : sa voix est enregistrée pour être reconnue aux réunions suivantes. Un nom déjà porté
+/// par une autre voix de la réunion : c’est la même personne, les deux se rejoignent.
+pub(super) fn name_speaker(state: &AppState, id: &str, speaker: i64, name: &str, remember: bool) -> AppResult<Value> {
+    valid_id(id)?;
+    if speaker == alfred::ALFRED_SPEAKER {
+        return Err(AppError::new("Ce passage est celui d’Alfred : il garde son nom."));
+    }
+    let db = db(state)?;
+    let name = name.trim();
+    identity::name_of(&db, id, speaker)?;
+    let before = identity::Before::read(&db, id)?;
+    let speaker = if name.is_empty() {
+        identity::unname_voice(&db, id, speaker)?;
+        speaker
+    } else {
+        identity::name_voice(&db, id, speaker, name, None)?.speaker.unwrap_or(speaker)
+    };
+    drop(db);
+    undoable(state, before);
+    changed(state, id);
+    if remember && !name.is_empty() {
+        // Le nom est donné quoi qu’il arrive ; sans empreinte ni modèle sur ce poste, la voix ne se garde pas.
+        keep(state, id, speaker).map_err(|error| AppError::new(format!("Le nom est donné, mais la voix n’est pas gardée : {}", error.message)))?;
+    }
+    get(state, id)
 }
 
 /// Le locuteur dont on parle : son numéro (`speaker`), ou comme on le dit (`who` : « Paul », « Locuteur 2 », « 12:03 », `last`).

@@ -6,7 +6,7 @@
 
 use tokio::sync::oneshot;
 
-use super::alfred::Item;
+use super::items::Item;
 use super::chunker::{Chunk, Chunker, Cutting};
 
 /// Une coupe demandée : l’instant (échantillons), et qui prévenir quand ce qui précède est transcrit.

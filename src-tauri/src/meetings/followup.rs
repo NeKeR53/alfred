@@ -10,11 +10,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{alfred, changed, clock, db, providers::MODULE, adapters::store, meeting_of, not_found, still_there, valid_id};
+use super::adapters::store;
+use super::alfred;
+use super::api::clock;
+use super::kept_followup::{load, save};
+pub use super::kept_followup::{Followup, Status};
+use super::library::get;
+use super::providers::MODULE;
+use super::status::changed;
+use super::stored::{db, meeting_of, still_there, valid_id};
 use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
 use crate::kernel::state::AppState;
@@ -33,46 +40,6 @@ const AROUND_MS: i64 = 45_000;
 const ANSWER_WAIT: Duration = Duration::from_secs(900);
 /// Lancements d’une même analyse : le premier, puis une reprise.
 const TRIES: u32 = 2;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Status {
-    #[default]
-    Pending,
-    Ready,
-    Failed,
-}
-
-/// Ce qui se garde avec la réunion.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Followup {
-    pub status: Status,
-    pub tries: u32,
-    pub proposals: Vec<Proposal>,
-    /// L’entrée de la mémoire, relative à son dossier.
-    pub memory: Option<String>,
-}
-
-pub use super::adapters::store::set_titled;
-
-pub fn load(db: &Base, id: &str) -> AppResult<Option<Followup>> {
-    let text = store::followup_text(db, id)?;
-    Ok(text.ok_or_else(not_found)?.and_then(|text| serde_json::from_str(&text).ok()))
-}
-
-fn save(db: &Base, id: &str, followup: &Followup) -> AppResult<()> {
-    store::set_followup(db, id, &serde_json::to_string(followup)?)
-}
-
-/// Ajoute à `meetings.get` l’état de la suite et ses propositions.
-pub(super) fn show(db: &Base, id: &str, meeting: &mut Value) -> AppResult<()> {
-    if let Some(followup) = load(db, id)? {
-        meeting["followup"] = json!(followup.status);
-        meeting["proposals"] = json!(followup.proposals);
-    }
-    Ok(())
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Les choix de l’utilisateur
@@ -124,7 +91,7 @@ pub(crate) fn finished(state: &AppState, id: &str, proposal: &str, done: bool) {
 
 /// Ce que l’agent reçoit avec la demande : d’où elle vient, et le passage, pas toute la transcription.
 pub(crate) fn context(state: &AppState, id: &str, proposals: &[Proposal]) -> AppResult<Value> {
-    let meeting = super::get(state, id)?;
+    let meeting = get(state, id)?;
     let lines = lines(&meeting);
     let mut text = format!("Demandes que l’utilisateur vient de cocher après « {} ».", meeting["title"].as_str().unwrap_or_default());
     for proposal in proposals {
@@ -186,7 +153,7 @@ fn excerpt(meeting: &Value, voices: &std::collections::HashMap<i64, (String, boo
 
 /// `None` : plus rien à choisir.
 pub(crate) fn card(state: &AppState, id: &str) -> Option<View> {
-    let meeting = super::get(state, id).ok()?;
+    let meeting = get(state, id).ok()?;
     let followup = load(&*db(state).ok()?, id).ok()??;
     let voices = voices(&meeting);
     let rows: Vec<Row> = followup
@@ -269,7 +236,7 @@ pub(super) fn resume(state: &Arc<AppState>) {
 /// `meetings.followup` : la redemander.
 pub(super) fn again(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     valid_id(id)?;
-    let meeting = super::get(state, id)?;
+    let meeting = get(state, id)?;
     if !meeting["progress"].is_null() || meeting["status"] == "recording" {
         return Err(AppError::new("Cette réunion est encore en cours de traitement."));
     }
@@ -278,7 +245,7 @@ pub(super) fn again(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         changed(state, id);
         start(state, id);
     }
-    super::get(state, id)
+    get(state, id)
 }
 
 /// Une seule analyse à la fois.
@@ -294,7 +261,7 @@ struct Loaded {
 
 /// La réunion dont la suite attend, ce lancement compté. `None` : supprimée, déjà faite, ou `Err` après trop de reprises.
 fn begin(state: &AppState, id: &str) -> Option<Result<Loaded, Loaded>> {
-    let meeting = super::get(state, id).ok()?;
+    let meeting = get(state, id).ok()?;
     let db = db(state).ok()?;
     let mut followup = load(&db, id).ok()??;
     if followup.status != Status::Pending {
@@ -361,7 +328,7 @@ fn apply(state: &AppState, id: &str, found: Loaded, analysis: AppResult<Option<A
         log::info!("Réunion {id} : suite abandonnée ({})", error.message);
         return None;
     }
-    let meeting = super::get(state, id).ok()?;
+    let meeting = get(state, id).ok()?;
     remember(state, id, &meeting, &mut followup);
     if let Err(error) = db(state).and_then(|db| save(&db, id, &followup)) {
         log::warn!("Réunion {id} : suite non gardée ({})", error.message);
@@ -387,15 +354,6 @@ fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup
         Ok(Some(path)) => followup.memory = Some(path),
         Ok(None) => {}
         Err(error) => log::warn!("Réunion {id} : non gardée en mémoire ({})", error.message),
-    }
-}
-
-/// La réunion est effacée : son entrée de la mémoire aussi.
-pub(super) fn forget(state: &AppState, memory: Option<String>) {
-    if let Some(path) = memory {
-        if let Err(error) = state.port::<dyn Keeping>().forget_entry(state, &path) {
-            log::warn!("Mémoire : réunion effacée, entrée gardée ({})", error.message);
-        }
     }
 }
 

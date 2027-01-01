@@ -1,6 +1,16 @@
 //! Les réglages des réunions, et le modèle de transcription qui sert.
 
-use super::*;
+use std::path::PathBuf;
+use std::sync::Arc;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use crate::ai::api::{Capability, LocalModels};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::voice::api::{missing_model_message, Dictation, DictationChoice, Transcriber};
+
+use super::diarize;
+use super::stored::db;
 
 pub(super) const SETTING: &str = "meetings";
 

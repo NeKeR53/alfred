@@ -1,6 +1,27 @@
 //! Démarrer et arrêter une écoute : le micro s’ouvre, l’enregistreur et les tâches de fond partent, puis s’arrêtent.
 
-use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+use crate::kernel::contracts::user::{Activity as Signs, MeetingSign};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::voice::api::Transcriber;
+use crate::meetings::api::MeetingScreen;
+
+use super::activity::activity;
+use super::adapters::{store, files};
+use super::folder::dir;
+use super::library::SOUND_KEPT_DAYS;
+use super::preferences::{settings, transcription_model_id, local_transcriber};
+use super::recording::record;
+use super::separating::{finish, LiveVoices, local_diarization, diarize_live, check_participants, check_people};
+use super::status::{changed, set_status, add_notice};
+use super::stored::{db, still_there, meeting_of, new_id, default_title, blocking};
+use super::transcribing::{transcribe_chunks, no_transcription};
+use super::{alfred, capture, chunker, cutter, followup, kept_followup, providers};
 
 /// Attente la plus longue du transcripteur : au-delà, la réunion le dit au lieu de rester « en transcription ».
 pub(super) const PREPARE_WAIT: Duration = Duration::from_secs(60);
@@ -176,7 +197,7 @@ pub(super) async fn record_opened(
         still_there(store::set_participants(&db, &id, new.participants)?)?;
         still_there(store::set_people(&db, &id, &new.people)?)?;
         if new.titled {
-            followup::set_titled(&db, &id)?;
+            kept_followup::set_titled(&db, &id)?;
         }
     }
     let stop = Arc::new(AtomicBool::new(false));

@@ -1,6 +1,23 @@
 //! Transcrire au fil de l’eau : chaque morceau est relu dans le WAV, dans l’ordre.
 
-use super::*;
+use std::path::Path;
+use std::sync::Arc;
+use serde_json::json;
+use tokio::sync::mpsc;
+use crate::kernel::contracts::user::Activity as Signs;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
+use crate::voice::api::{Transcribed, Transcriber};
+
+use super::adapters::store;
+use super::folder::{dir, unreadable_sound, SAMPLE_RATE};
+use super::items::Item;
+use super::live::{CHANGED, SEGMENT};
+use super::preferences::language_of;
+use super::status::{changed, add_notice};
+use super::stored::db;
+use super::adapters::audio_file;
+use super::{alfred, chunker, diarize, live, replay, words};
 
 /// Le son d’un morceau : sa piste pour un enregistrement, le son entier pour un import.
 pub(super) fn read_track(folder: &Path, track: Option<usize>, start: u64, end: u64) -> Result<Vec<f32>, String> {

@@ -1,9 +1,21 @@
 //! La séparation des voix pendant l’enregistrement, puis sa passe finale.
 
-use super::*;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-/// Calcule une tranche : le processus de séparation (ou les modèles d’un essai).
-pub(super) type Ask = Box<dyn FnMut(&Value) -> AppResult<Value> + Send>;
+use serde_json::Value;
+
+use super::cluster::{self, Local as LocalSpeaker};
+use super::diarization::Diarization;
+use super::process::{call, engine_of, listen_with};
+use super::frames::{FRAME_SAMPLES, STEP, WINDOW};
+use super::listen::{self, journal_voices, whole, Ask};
+use super::models::Engine;
+use super::separation::{assign_sources, by_source, join_tracks, journal, journal_separation, separate, similarities, system_speaks, track_levels, tracks_of, windows_between, Tracks};
+use super::source::{Source, MIC, SYSTEM};
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
+use crate::meetings::adapters::audio_file;
 
 /// La séparation des voix pendant l’enregistrement, avec le moteur choisi au début de la réunion.
 pub enum Live {
@@ -85,10 +97,10 @@ impl LiveWindows {
     /// Calcule les fenêtres complètes encore à faire, puis la source de chacune. Rend le nombre de fenêtres calculées.
     pub(super) fn compute(&mut self, finished: bool) -> AppResult<usize> {
         let tracks = tracks_of(&self.wav);
-        let stereo = super::audio_file::track_samples(&tracks) > 0;
+        let stereo = audio_file::track_samples(&tracks) > 0;
         // Les pistes sont écrites en même temps que le son mélangé : on s’arrête au plus court des deux.
-        let samples = super::audio_file::samples(&self.wav);
-        let samples = if stereo { samples.min(super::audio_file::track_samples(&tracks)) } else { samples };
+        let samples = audio_file::samples(&self.wav);
+        let samples = if stereo { samples.min(audio_file::track_samples(&tracks)) } else { samples };
         let duration = samples as f64 / 16_000.0;
         // Une fenêtre ne se calcule qu’entière : elle commence au plus tard à `duration - WINDOW`.
         let upper = if finished { (duration - WINDOW).max(0.0) + STEP } else { duration - WINDOW + 1e-6 };
@@ -147,7 +159,7 @@ impl LiveWindows {
 
     /// Lit la suite de l’énergie des pistes (journal) ; sur le son mélangé, la source de chaque fenêtre en dépend.
     pub(super) fn read_energies(&mut self) {
-        let read = super::audio_file::read_energies(&tracks_of(&self.wav), self.energies.len() as u64, FRAME_SAMPLES).unwrap_or_default();
+        let read = audio_file::read_energies(&tracks_of(&self.wav), self.energies.len() as u64, FRAME_SAMPLES).unwrap_or_default();
         self.energies.extend(read);
         if !self.tracks.per_track {
             // Toutes les fenêtres : le son du système a pu commencer après les premières.
@@ -163,7 +175,7 @@ impl LiveWindows {
         if windows == 0 && !finished {
             return Ok(None);
         }
-        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
+        let duration = audio_file::samples(&self.wav) as f64 / 16_000.0;
         let diarization = self.tracker.diarize(duration);
         let sources = self.tracker.locals_mut().iter().fold([0usize; 3], |mut count, local| {
             count[local.source as usize] += 1;
@@ -199,7 +211,7 @@ impl LiveWindows {
     pub fn finish(mut self) -> AppResult<Diarization> {
         let started = std::time::Instant::now();
         self.compute(true)?;
-        let duration = super::audio_file::samples(&self.wav) as f64 / 16_000.0;
+        let duration = audio_file::samples(&self.wav) as f64 / 16_000.0;
         let dir = self.dir();
         let participants = self.tracker.max_groups;
         let separation = separate(self.tracker.into_locals(), duration, participants);

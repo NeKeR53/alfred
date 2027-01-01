@@ -9,7 +9,14 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::api::{AlfredInMeeting, Followups, Match, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
-use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, adapters::store};
+use super::adapters::store;
+use super::importing::why_not_decoded;
+use super::known_voices::voice_names;
+use super::listening::{start_recording_of, stop_recording_from_pill, Kind};
+use super::preferences::transcription_model;
+use super::stored::db;
+use super::adapters::audio_file;
+use super::{alfred, asking, capture, chunker, diarize, followup, naming, recognize, replay};
 use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
@@ -24,12 +31,12 @@ impl Recording for Listening {
     }
 
     fn start_conversation<'a>(&'a self, state: &'a Arc<AppState>, silence_ms: u32) -> BoxFuture<'a, AppResult<Value>> {
-        let kind = super::Kind::Conversation { silence_ms };
-        Box::pin(super::start_recording_of(state, kind, None, None, Vec::new(), capture::open))
+        let kind = Kind::Conversation { silence_ms };
+        Box::pin(start_recording_of(state, kind, None, None, Vec::new(), capture::open))
     }
 
     fn stop(&self, state: &AppState) -> AppResult<Value> {
-        super::stop_recording_from_pill(state)
+        stop_recording_from_pill(state)
     }
 
     fn dictation(&self, on: bool) {
@@ -51,13 +58,13 @@ impl Gathering for Listening {
     }
 
     fn known_people(&self, state: &AppState) -> AppResult<Vec<String>> {
-        super::voice_names(state)
+        voice_names(state)
     }
 }
 
 impl SoundReading for Listening {
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
-        audio_file::import_at(input, scratch, rate, each).map_err(super::why_not_decoded)
+        audio_file::import_at(input, scratch, rate, each).map_err(why_not_decoded)
     }
 
     fn cutter(&self) -> Cutter {
@@ -76,7 +83,7 @@ impl SoundReading for Listening {
     }
 
     fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)> {
-        super::transcription_model(state)
+        transcription_model(state)
     }
 }
 
