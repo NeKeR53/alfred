@@ -85,9 +85,50 @@ fn imported<'a>(mut rest: &'a [&'a str], before: &[String], shared: bool, found:
     }
 }
 
+/// Les jetons qui disent un lien : sans `pub(in …)`, qui est une visibilité, et sans les `super::` qui restent dans un
+/// module écrit dans le même fichier.
+fn linking(source: &str) -> Vec<&str> {
+    let tokens = tokens(source);
+    let (mut found, mut inner, mut depth, mut at) = (Vec::new(), Vec::new(), 0, 0);
+    while at < tokens.len() {
+        match tokens[at..] {
+            ["pub", "(", "in", ..] => {
+                found.push("pub");
+                at += tokens[at..].iter().position(|token| *token == ")").unwrap_or(0);
+            }
+            ["super", ..] if !inner.is_empty() && found.last() != Some(&"::") => {
+                let up = tokens[at..].chunks(2).take_while(|pair| *pair == ["super", "::"]).count();
+                found.extend(["super", "::"].repeat(up.saturating_sub(inner.len())));
+                if up <= inner.len() {
+                    found.extend(["self", "::"]);
+                }
+                at += 2 * up;
+                continue;
+            }
+            ["{", ..] => {
+                depth += 1;
+                if at > 1 && tokens[at - 2] == "mod" {
+                    inner.push(depth);
+                }
+                found.push("{");
+            }
+            ["}", ..] => {
+                if inner.last() == Some(&depth) {
+                    inner.pop();
+                }
+                depth -= 1;
+                found.push("}");
+            }
+            _ => found.push(tokens[at]),
+        }
+        at += 1;
+    }
+    found
+}
+
 fn read(source: &str) -> Module {
     const DEFINING: [&str; 9] = ["fn", "struct", "enum", "union", "trait", "type", "const", "static", "mod"];
-    let tokens = tokens(source);
+    let tokens = linking(source);
     let (mut module, mut at) = (Module::default(), 0);
     while at < tokens.len() {
         let before = at.checked_sub(1).map(|at| tokens[at]);
@@ -241,6 +282,11 @@ fn a_circle_is_seen_however_it_is_written() {
     }
     let straight = [root, ("pill/a.rs", "use super::Shown; pub fn run() {}"), ("pill/b.rs", "pub struct Shown;")];
     assert!(circles(&straight).is_empty(), "une reprise n’est pas un lien");
+    for inside in ["pub(in crate::pill::a) struct Shown;", "pub struct Shown; mod made { use super::Shown; fn f(a: super::super::b::Shown) {} }"] {
+        assert!(circles(&[root, ("pill/a.rs", "use super::b::Shown;"), ("pill/b.rs", inside)]).is_empty(), "{inside}");
+    }
+    let inline = [root, ("pill/a.rs", "use super::b::Shown;"), ("pill/b.rs", "pub struct Shown; mod made { use super::super::a; }")];
+    assert_eq!(circles(&inline), pair, "un module écrit dans le fichier cite encore ses voisins");
     let parent = [("pill/mod.rs", "mod a; pub struct Pill; fn f() { a::run() }"), ("pill/a.rs", "use super::Pill; pub fn run(pill: Pill) {}")];
     assert_eq!(circles(&parent), vec![vec!["pill".to_string(), "pill/a".to_string()]], "un parent et son enfant comptent aussi");
 }
