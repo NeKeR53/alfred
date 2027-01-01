@@ -1,13 +1,12 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use super::activities::live_view;
 use super::ended_runs;
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
-
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
-
 use crate::agents::api::ApprovalOption;
 use crate::meetings::api::MeetingScreen;
 use crate::kernel::contracts::user::{Activity, Announced, Announcement, Attention, Consent, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller, TurnEnd};
@@ -197,7 +196,7 @@ impl Presence for Busy {
 
 impl Activity for Signs {
     fn view(&self) -> Value {
-        activities::view_value()
+        live_view::view_value()
     }
 
     fn tasks_of(&self, agent: &str) -> Vec<Task> {

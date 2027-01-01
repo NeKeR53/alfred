@@ -1,8 +1,9 @@
 //! Le pointeur et le clic sur l’icône d’Alfred, et la ligne des agents.
 
+use super::activities::live_view;
 use crate::kernel::state::AppState;
 use std::sync::Arc;
-use super::{AGENTS_AFTER, Agents, Phase, Pill, RECENT, activities, background, home_life, pill, shared, stage, stop_what_runs, publish};
+use super::{AGENTS_AFTER, Agents, Phase, Pill, RECENT, background, home_life, pill, shared, stage, stop_what_runs, publish};
 
 /// Clic sur l’icône d’Alfred.
 pub fn icon_pressed() {
@@ -36,7 +37,7 @@ pub fn icon_pointed(icon: stage::Rect) {
 /// Le pointeur attend sur l’icône (`true`), ou a quitté l’icône et la pastille.
 pub(super) fn hovered(over: bool) {
     let Some(state) = shared() else { return };
-    let running = activities::running();
+    let running = live_view::running();
     // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
     let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
     let busy = works || running.listens || super::ties::muted().is_some();

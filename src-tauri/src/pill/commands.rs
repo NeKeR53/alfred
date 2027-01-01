@@ -1,5 +1,6 @@
 //! Les commandes de la pastille (`pill.*`), reçues de ses fenêtres et de la fenêtre principale.
 
+use super::activities::live_view;
 use super::typed_notes;
 use super::targets;
 use super::slot;
@@ -435,7 +436,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let asks = opt_arg::<bool>(args, "asks")?.unwrap_or(false);
             let failed = opt_arg::<bool>(args, "failed")?.unwrap_or(false);
             // Alfred a confié le travail : rien n’est fini, l’agent rendra le résultat (AP-58).
-            let entrusted = activities::only_entrusts(&conversation, since, &text);
+            let entrusted = live_view::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
             // Lu avant de prendre la pastille : la fiche est sur le disque.
             let agent = crate::kernel::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &conversation)));

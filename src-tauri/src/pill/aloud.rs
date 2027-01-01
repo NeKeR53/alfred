@@ -1,12 +1,13 @@
 //! Ce qu’Alfred dit à voix haute : la consigne jointe à une demande, et la réponse dite à la fin d’un tour.
 
+use super::activities::live_view;
 use crate::kernel::state::AppState;
 use crate::voice::api::Origin;
 use serde_json::Value;
 use serde_json::json;
 use std::collections::HashSet;
 use std::sync::Arc;
-use super::{Effect, Pill, Question, activities, first_aloud, is_viewed, live, pill, tell, publish};
+use super::{Effect, Pill, Question, first_aloud, is_viewed, live, pill, tell, publish};
 
 pub(super) fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {
@@ -51,7 +52,7 @@ impl Pill {
 pub(super) fn spoken(conversation: &str, started: i64, text: &str, asked: Option<String>, entrusts: bool, working: bool) -> Option<String> {
     let question = asked_since(conversation, started).or(asked);
     let origin = if entrusts { Origin::Typed } else { Origin::Voice };
-    let text = if activities::only_waits(text, working) { "" } else { text };
+    let text = if live_view::only_waits(text, working) { "" } else { text };
     super::ties::turn_phrase(conversation, started, text, question.as_deref(), origin)
 }
 
@@ -59,7 +60,7 @@ pub(super) fn spoken(conversation: &str, started: i64, text: &str, asked: Option
 pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str, asked: Option<&str>, origin: Origin, working: bool) -> Option<String> {
     let asked = asked.map(crate::voice::api::spoken::speakable).filter(|asked| crate::voice::api::spoken::check(asked).is_ok());
     if origin == Origin::Voice {
-        return spoken(conversation, since, text, asked, activities::only_entrusts(conversation, since, text), working);
+        return spoken(conversation, since, text, asked, live_view::only_entrusts(conversation, since, text), working);
     }
     // Sa conversation sous les yeux, l’utilisateur y lit déjà la question.
     let question = if origin == Origin::Background || is_viewed(conversation) {
@@ -70,7 +71,7 @@ pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str,
         asked_since(conversation, since).or_else(above).or(asked)
     };
     // Une phrase marquée `<say aloud>` se dit même à qui a écrit (AP-159).
-    let text = if activities::only_waits(text, working) { "" } else { text };
+    let text = if live_view::only_waits(text, working) { "" } else { text };
     let phrase = super::ties::turn_phrase(conversation, since, text, question.as_deref(), origin)?;
     // Un autre agent parle : la voix dit qui (AP-64).
     let from = crate::kernel::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
@@ -84,7 +85,7 @@ pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str,
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>, turn: Option<&str>) {
     // Pendant la conversation continue, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
-    let quiet = entrusts || activities::only_waits(text, working);
+    let quiet = entrusts || live_view::only_waits(text, working);
     let here = || crate::voice::api::spoken::signal(text).filter(|_| live::active() && !quiet);
     let Some(phrase) = spoken(conversation, started, text, None, entrusts, working).or_else(here) else { return };
     // La coquille a pu dire ce tour (AP-161).

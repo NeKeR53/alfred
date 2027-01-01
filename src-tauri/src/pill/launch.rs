@@ -6,6 +6,7 @@
 //! appel ou une réunion : elle part dès que la place est libre, dans les [`GRACE_MS`]. Au-delà, elle s’annonce et sa carte dit
 //! pourquoi elle n’est pas partie. Jamais un échec muet.
 
+use super::announcing;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
 use super::question::Question;
-use super::{contents, adapters::launch_store, pill, tell};
+use super::{adapters::launch_store, pill, tell};
 pub use super::adapters::launch_store::migrate;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -75,7 +76,7 @@ fn date_of(at: i64) -> DateTime<Local> {
 pub(super) fn plan(state: &Arc<AppState>, agent: &str, question: Question, said: &str) -> AppResult<Value> {
     let at = read_at(said, Local::now())?;
     let id = format!("{PREFIX}{}", uuid::Uuid::new_v4().simple());
-    let question = contents::of_question(question);
+    let question = announcing::of_question(question);
     crate::kernel::blocking::run(|| -> AppResult<()> {
         let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
         launch_store::insert(&db, &id, at, agent, &serde_json::to_string(&question)?)

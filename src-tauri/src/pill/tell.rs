@@ -9,6 +9,7 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
+use super::announcing;
 pub use super::targets::{PAGE_TARGET, TOLD_EVENT};
 
 
@@ -150,7 +151,7 @@ pub(super) fn ring(state: &AppState, target: &str, content: Option<&str>, news: 
 /// Le contenu d’une annonce : celui que l’agent a joint, sinon son texte entier s’il est trop long pour une carte.
 /// `conversation` : où partent les mots dits devant lui.
 fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>) -> Option<Question> {
-    show.or_else(|| body.filter(|body| super::contents::is_long(body)).map(|body| super::contents::of_text(conversation, name, title, body)))
+    show.or_else(|| body.filter(|body| announcing::is_long(body)).map(|body| announcing::of_text(conversation, name, title, body)))
 }
 
 /// Garde le contenu montré par `run` et l’annonce : une nouvelle par travail, même s’il en montre plusieurs. Rend le
@@ -235,7 +236,7 @@ pub fn show_alone(state: &AppState, conversation: &str, agent: &str, run: &str, 
 }
 
 fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, run: &str, question: Question) -> String {
-    let question = super::contents::of_question(question);
+    let question = announcing::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
     let reminder = passage.and_then(|run| reminder_of(state, run));
     let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, asked_to_see: passage.is_none(), ..super::Report::of(&question.conversation, "") };

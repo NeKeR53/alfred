@@ -3,12 +3,13 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use super::activities::live_view;
 use super::adapters::tasks;
 use crate::kernel::state::AppState;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
-use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, activities, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, window};
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, window};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -65,7 +66,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
 
 /// L’icône dit où en est Alfred, sans la page.
 pub(crate) fn refresh_icon() {
-    let running = activities::running();
+    let running = live_view::running();
     // Barrée aussi pendant un silence demandé (AP-175).
     let muted = super::ties::muted().is_some() || super::ties::silenced();
     let (look, count) = {

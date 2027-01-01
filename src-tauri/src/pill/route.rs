@@ -1,5 +1,6 @@
 //! Les mots de l’utilisateur : à quoi ils répondent, ou la demande qui part.
 
+use super::asks;
 use super::question;
 use super::gesture;
 use super::answer;
@@ -34,11 +35,11 @@ impl Pill {
         self.sent = None;
         self.took = false;
         // Demandée en toutes lettres, l’application s’ouvre ; « montre » reste dans la grande vue (AP-149).
-        if let Some(asked) = contents::asks_app(&text) {
+        if let Some(asked) = asks::asks_app(&text) {
             self.phase = Phase::Closed;
             return match asked {
-                contents::AppAsk::Window => Effect::Reveal,
-                contents::AppAsk::Conversation => Effect::Open { conversation: self.current_conversation() },
+                asks::AppAsk::Window => Effect::Reveal,
+                asks::AppAsk::Conversation => Effect::Open { conversation: self.current_conversation() },
             };
         }
         if let Some(effect) = self.corrects_name(&text) {
@@ -182,7 +183,7 @@ impl Pill {
             Act::Named { .. } | Act::Words => {
                 // Devant un contenu qui n’attend rien, la vue reste et les mots partent à l’agent (AP-171).
                 // Des mots qui demandent à voir autre chose libèrent l’écran, comme avant.
-                let stays = !contents::asks_to_see(&text);
+                let stays = !asks::asks_to_see(&text);
                 if let Some(screen) = self.screen().filter(|screen| stays && screen.question.id == question && screen.front.is_some() && !screen.question.awaits()) {
                     return self.asked_in_tale(&screen, &text);
                 }

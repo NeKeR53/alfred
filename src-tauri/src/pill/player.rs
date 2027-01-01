@@ -9,6 +9,7 @@
 //!   Une question à l’agent la laisse en pause.
 //! - **Un lien suivi** ([`Pill::open_clip`]) ouvre la vidéo à la place de la diapo, et la rend ensuite, au même mot.
 
+use super::announcing;
 use super::shown_file;
 pub(super) use super::playing::{Player, Heard, Detour};
 pub use super::playing::{Seek, MediaView};
@@ -353,7 +354,7 @@ pub(super) async fn open_linked(state: &std::sync::Arc<crate::kernel::state::App
     .unwrap_or_default();
     match found {
         Some((path, at)) => {
-            let clip = super::contents::of_clip(&conversation, &agent, &path, at);
+            let clip = announcing::of_clip(&conversation, &agent, &path, at);
             super::pill().open_clip(clip);
             super::publish(state, false);
         }

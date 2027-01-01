@@ -1,5 +1,6 @@
 //! L’envoi d’une demande : à l’agent choisi par l’aiguilleur, ou à Alfred, puis sa réponse dans la pastille.
 
+use super::activities::live_view;
 use super::targets;
 use super::speaking;
 use super::answer;
@@ -11,7 +12,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, activities, background, lessons, live, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
+use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, background, lessons, live, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
 const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
@@ -187,7 +188,7 @@ pub(super) async fn send_to_alfred(
             let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
             let text = answer["text"].as_str().unwrap_or_default();
             // « C’est confié à Mails » passe dans la barre (AP-145) et ne se dit pas : le résultat viendra (AP-58).
-            let entrusts = status == "done" && activities::only_entrusts(&used, since, text);
+            let entrusts = status == "done" && live_view::only_entrusts(&used, since, text);
             // De quoi elle parle (AP-143) : écrit par l’agent, sinon les premiers mots de sa demande.
             let about = subject::resolve(subject::About {
                 written: subject::written(&answer),

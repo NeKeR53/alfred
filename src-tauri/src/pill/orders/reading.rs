@@ -1,7 +1,8 @@
 //! La lecture d’un ordre : un vocabulaire fermé, sans modèle.
 
+use super::super::asks;
 use super::super::ranks;
-use super::{Front, LibraryVoice, Order, Read, bare_words, consent, contents, laya, library, Desk, media_words};
+use super::{Front, LibraryVoice, Order, Read, bare_words, consent, laya, library, Desk, media_words};
 use crate::ai::api::names_music;
 
 /// Mots au plus, politesses ôtées.
@@ -220,8 +221,8 @@ pub(super) fn read_one(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
         return tells.then(|| Read { order: Order::Retell(voice), named: true });
     }
     // « Ouvre l’application » : sa règle a ses propres mots (AP-149).
-    if let Some(app) = contents::asks_app(text) {
-        return Some(Read { order: Order::OpenApp { conversation: app == contents::AppAsk::Conversation }, named: true });
+    if let Some(app) = asks::asks_app(text) {
+        return Some(Read { order: Order::OpenApp { conversation: app == asks::AppAsk::Conversation }, named: true });
     }
     let words = bare_words(text);
     if words.is_empty() || words.len() > MAX_WORDS {

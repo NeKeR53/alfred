@@ -1,6 +1,6 @@
 //! Le registre derrière son verrou, et ce qui se lit sans rien changer.
 
-use super::registry::now_ms;
+
 use super::super::limits::SHORT_REPLY;
 use std::sync::{Mutex, OnceLock};
 use serde_json::Value;
@@ -39,14 +39,6 @@ pub(crate) fn running() -> Running {
 pub(super) fn entrusted_at() -> &'static Mutex<std::collections::HashMap<String, i64>> {
     static ENTRUSTED: OnceLock<Mutex<std::collections::HashMap<String, i64>>> = OnceLock::new();
     ENTRUSTED.get_or_init(Default::default)
-}
-
-/// `coordinator` vient de confier ou de relancer une tâche.
-pub fn entrusted(coordinator: &str) {
-    if let Ok(mut entrusted) = entrusted_at().lock() {
-        entrusted.insert(coordinator.to_string(), now_ms());
-    }
-    super::work_entrusted(coordinator);
 }
 
 /// « C’est confié à Mails » : la fin courte d’un tour commencé à `since` qui a confié le travail. L’utilisateur attend le

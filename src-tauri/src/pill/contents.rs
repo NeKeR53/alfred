@@ -7,11 +7,12 @@
 //! « Montre », « ouvre-le », « lis-moi ce mail » se lisent ici, mot à mot, sans modèle : Laya n’en apprend rien. Tout
 //! autre mot part à Alfred ; un accord ne vaut jamais pour une annonce.
 
+use super::targets;
+use super::asks;
 pub use super::announcing::{PREFIX, is_long, of_text};
 use super::announcing::{announced};
-pub(super) use super::announcing::{of_clip, of_items, renumber, of_question};
 use super::asks::{wants, asks_for};
-pub(super) use super::asks::{AppAsk, asks_app, is_asking, asked_for, asks_to_see, asks_to_start};
+pub(super) use super::asks::{asked_for, asks_to_see};
 
 use super::opened;
 pub use super::announcement::{Announced};
@@ -26,7 +27,6 @@ use super::adapters::contents_store::KEPT;
 #[cfg(test)]
 pub(super) use super::adapters::contents_store::stored_in;
 use super::gesture::{Screen};
-use super::gestures::{self};
 use super::question::{Question};
 use super::questions::{self};
 use super::Pill;
@@ -348,7 +348,7 @@ impl Pill {
     pub(super) fn named_item(&self, name: &str) -> Option<String> {
         let (question, _) = self.preview.as_ref()?;
         let question = self.question(question).ok()?;
-        only_named(name, question.contents().map(|item| (item.id.as_str(), gestures::described(item), item))).map(|item| item.id.clone())
+        only_named(name, question.contents().map(|item| (item.id.as_str(), asks::described(item), item))).map(|item| item.id.clone())
     }
 
     /// Un contenu fermé qui se rouvre : annoncé et gardé, ou question qui attend encore.
@@ -367,7 +367,7 @@ impl Pill {
             .into_iter()
             .chain(self.reports.iter().rev().cloned())
             .chain(self.unread.iter().rev().cloned())
-            .filter(|report| super::hearing::offered(&report.conversation).is_some())
+            .filter(|report| targets::offered(&report.conversation).is_some())
             .find(|report| asks_for(text, &format!("réunion meeting besprechung reunión riunione {}", report.title.as_deref().unwrap_or_default())))
             .map(|report| report.conversation)
     }

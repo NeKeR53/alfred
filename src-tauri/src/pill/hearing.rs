@@ -11,13 +11,11 @@
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
 use super::targets::{SUMMARY};
-pub(super) use super::targets::{offered};
 use super::targets;
 use super::order;
 pub(super) use super::listening::{Note};
 pub use super::listening::{Recording, Mic, Big};
 use std::sync::Arc;
-
 
 use super::{Phase, Pill, Report};
 use crate::kernel::state::AppState;

@@ -11,6 +11,7 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
+use super::announcing;
 use super::targets;
 use super::question;
 use std::sync::Mutex;
@@ -19,7 +20,7 @@ use std::time::{Duration, Instant};
 use super::exchange::Exchange;
 use super::question::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{activities, contents, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
+use super::{activities, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 use crate::kernel::state::AppState;
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
@@ -210,12 +211,12 @@ impl Pill {
                 match known {
                     Some(known) => items.extend(known.question.items.iter().cloned()),
                     // Une nouvelle simple se lit à sa place, avec les autres.
-                    None => items.extend(contents::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
+                    None => items.extend(announcing::of_text(&report.conversation, "Alfred", report.headline(), &report.text).items),
                 }
             }
             let name = agent.as_ref().map_or("Alfred", |agent: &activities::Worker| agent.name.as_str());
             let held = members.iter().filter_map(|report| report.content.clone()).collect();
-            self.hold(contents::of_items(&conversation, name, &title, items), held)
+            self.hold(announcing::of_items(&conversation, name, &title, items), held)
         });
         let failed = members.iter().all(|report| report.failed);
         let wanted = members.iter().any(|report| report.wanted);
@@ -238,7 +239,7 @@ impl Pill {
             known.question.question = counted_title(&[&known.question, question]);
         }
         known.question.items.extend(question.items.iter().cloned());
-        contents::renumber(&mut known.question.items);
+        announcing::renumber(&mut known.question.items);
         // Des contenus de plusieurs gestes se parcourent, l’un après l’autre.
         known.question.together = false;
         known.changed();
@@ -539,12 +540,12 @@ impl Pill {
     /// Le texte entier d’une nouvelle, au centre, même court : sa carte n’en montre que trois lignes (AP-155).
     pub(super) fn open_news(&mut self, id: &str) {
         let Some(report) = self.all_news().find(|report| report.stamp.id == id).cloned() else { return };
-        if report.content.is_some() || contents::is_long(&report.text) {
+        if report.content.is_some() || announcing::is_long(&report.text) {
             return self.open_text(report);
         }
         let agent = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
         let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::kernel::i18n::tr("Réponse"));
-        let content = Some(self.announce(contents::of_text(&report.conversation, agent, &title, &report.text), false));
+        let content = Some(self.announce(announcing::of_text(&report.conversation, agent, &title, &report.text), false));
         self.open_text(Report { content, ..report });
     }
 

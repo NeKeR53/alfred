@@ -10,6 +10,8 @@
 
 mod reading;
 mod apply;
+use super::announcing;
+use super::activities::live_view;
 use super::targets;
 pub use super::order::{Front, Order, Read};
 pub(crate) use reading::of_action;
@@ -242,7 +244,7 @@ fn say(state: &Arc<AppState>, phrase: String) {
 
 /// Ce qui travaille : (identifiant, libellé).
 fn activities() -> Vec<(String, String)> {
-    let view = super::activities::view_value();
+    let view = live_view::view_value();
     let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_string();
     view["activities"].as_array().map(|list| list.iter().map(|one| (text(one, "id"), text(one, "label"))).collect()).unwrap_or_default()
 }
@@ -358,7 +360,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         let always = matches!(order, Order::Close(_) | Order::CloseAll | Order::Hush);
         // Nommé par l’agent, un contenu gardé en base se relit.
         if let Order::Show(id) = order {
-            if id.starts_with(contents::PREFIX) && contents::open(state, id)? {
+            if id.starts_with(announcing::PREFIX) && contents::open(state, id)? {
                 super::run(state, Effect::None).await;
                 return Ok(super::pill().screen_state(speaking));
             }

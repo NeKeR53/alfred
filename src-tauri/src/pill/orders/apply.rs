@@ -1,5 +1,6 @@
 //! Ce qu’un ordre fait à la pastille.
 
+use super::super::asks;
 use super::super::gesture;
 pub(in crate::pill) use super::super::order::{Closed};
 use serde_json::Value;
@@ -431,7 +432,7 @@ impl Pill {
     pub(in crate::pill) fn screen_state(&self, speaking: bool) -> Value {
         let preview = self.preview.as_ref().and_then(|(id, item)| {
             let question = self.question(id).ok()?;
-            let front = question.item(item).map(|(_, item)| gestures::described(item).trim().to_string());
+            let front = question.item(item).map(|(_, item)| asks::described(item).trim().to_string());
             let pages = self.pages().map(|pages| json!({ "at": pages.at, "count": pages.count }));
             Some(json!({ "content": id, "title": question.question, "item": front, "items": question.contents().count(), "page": pages }))
         });

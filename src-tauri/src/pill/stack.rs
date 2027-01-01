@@ -9,6 +9,8 @@
 //!   carte d’accord du harnais attend toujours : elle passe seulement derrière.
 //! - « Tout fermer » range les questions et s’annule pendant [`super::UNDO_MS`].
 
+use super::asks;
+use super::announcing;
 use super::targets;
 use super::question;
 use super::answer;
@@ -19,7 +21,7 @@ use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use super::exchange::Exchange;
 use super::opened::Seen;
 use super::question::Question;
-use super::{consent, contents, now_ms, questions, triage, Agents, Effect, Phase, Pill, Report, Undo};
+use super::{consent, now_ms, questions, triage, Agents, Effect, Phase, Pill, Report, Undo};
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
@@ -473,7 +475,7 @@ impl Pill {
     /// Écartée pour de bon : l’agent apprend que sa question est fermée.
     pub(super) fn discard_card(&mut self, id: &str) -> Effect {
         // Retirée de la cloche : la ligne d’un contenu porte son identifiant.
-        if id.starts_with(contents::PREFIX) {
+        if id.starts_with(announcing::PREFIX) {
             self.content_read(id);
             self.take_later_content(id);
             self.settle_stack();
@@ -525,7 +527,7 @@ impl Pill {
 
     /// Lue dans la cloche : par son numéro, ou par le contenu qu’elle annonce.
     pub(super) fn read_elsewhere(&mut self, id: &str) {
-        if id.starts_with(contents::PREFIX) {
+        if id.starts_with(announcing::PREFIX) {
             self.content_read(id);
         } else {
             self.read_news(id);
@@ -664,7 +666,7 @@ impl Pill {
         // « Montre-le » : le contenu de la carte devant.
         if let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack.agent.is_none()) {
             let known = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id));
-            if let Some(question) = known.map(|known| known.question.clone()).filter(|question| contents::asked_for(text, question)) {
+            if let Some(question) = known.map(|known| known.question.clone()).filter(|question| asks::asked_for(text, question)) {
                 self.phase = Phase::Closed;
                 self.open_content(question);
                 return Ok(Effect::None);
@@ -730,7 +732,7 @@ impl Pill {
 /// « Montre mes notifications », « mes notifs ».
 fn asks_for_all(words: &[String]) -> bool {
     words.iter().any(|word| NOTIFICATIONS.contains(&word.as_str()))
-        && words.iter().all(|word| NOTIFICATIONS.contains(&word.as_str()) || MINE.contains(&word.as_str()) || contents::is_asking(word))
+        && words.iter().all(|word| NOTIFICATIONS.contains(&word.as_str()) || MINE.contains(&word.as_str()) || asks::is_asking(word))
 }
 
 /// La question fermée, dite à qui l’a posée.

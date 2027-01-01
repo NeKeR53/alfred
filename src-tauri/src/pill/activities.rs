@@ -16,17 +16,17 @@
 //!   redessine pas la carte d’une question.
 
 mod registry;
-mod live_view;
+pub(super) mod live_view;
 
-use live_view::{registry};
-pub(crate) use live_view::{freeze, taken, view_value, running};
-pub use live_view::{entrusted, only_entrusts, only_waits};
+use live_view::{entrusted_at, registry};
+pub(crate) use live_view::{freeze, taken, view_value};
+
 use super::listening;
 pub use registry::{MAX_LABEL, MAX_DETAIL, MAX_PER_CONVERSATION};
 use registry::{now_ms, MENU_TASK};
 
 pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep};
-use super::{pill, pill_conversation, publish};
+use super::{pill, publish, pill_conversation};
 use registry::{delegation_look, fits};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -121,6 +121,22 @@ fn start_core(state: &AppState, new: New) -> Option<String> {
 
 /// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
 
+/// Un agent travaille, ou s’est arrêté (`activities::work`).
+pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
+    let changed = pill().agent_works(agent, busy);
+    if changed {
+        publish(state, false);
+    }
+}
+
+/// `coordinator` vient de confier ou de relancer une tâche.
+pub fn entrusted(coordinator: &str) {
+    if let Ok(mut entrusted) = entrusted_at().lock() {
+        entrusted.insert(coordinator.to_string(), now_ms());
+    }
+    work_entrusted(coordinator);
+}
+
 /// La conversation de la pastille a confié le travail : Alfred ne réfléchit plus, il attend (AP-58). Ce qu’il répondrait
 /// encore dans ce tour se montre quand même.
 pub(super) fn work_entrusted(conversation: &str) {
@@ -132,14 +148,6 @@ pub(super) fn work_entrusted(conversation: &str) {
     let changed = pill().entrusts();
     if changed {
         publish(&state, false);
-    }
-}
-
-/// Un agent travaille, ou s’est arrêté (`activities::work`).
-pub(super) fn agent_works(state: &AppState, agent: &str, busy: bool) {
-    let changed = pill().agent_works(agent, busy);
-    if changed {
-        publish(state, false);
     }
 }
 

@@ -1,5 +1,6 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
+use super::targets;
 pub(super) use super::activities::{agent_works};
 pub(crate) use super::once::{news_of, first_aloud};
 pub(super) use super::leader::{pill_conversation};
@@ -23,7 +24,7 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
             }
             Effect::Open { conversation } => {
                 // Une réunion annoncée se montre en grand, sans ouvrir l’application.
-                if let Some((meeting, view)) = hearing::offered(&conversation) {
+                if let Some((meeting, view)) = targets::offered(&conversation) {
                     hearing::enlarge(state, Some(meeting), Some(view));
                     return publish(state, false);
                 }
