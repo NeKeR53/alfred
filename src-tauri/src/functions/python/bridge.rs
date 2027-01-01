@@ -9,20 +9,19 @@
 //! - le SDK envoie aussi le module qu’il croit être (`X-Alfred-Module`) : un jeton pris à un autre module est refusé ;
 //! - une demande portant une origine (navigateur, page web) est refusée ;
 //! - le jeton passe par l’environnement (`ALFRED_SDK_TOKEN`), jamais par la ligne de commande, et il est effacé de
-//!   ce qui part au journal (`script_sdk::redact`).
+//!   ce qui part au journal (`sdk_grants::redact`).
 //!
 //! Le paquet `alfred` est embarqué dans le binaire et écrit au premier usage dans le dossier de données d’Alfred ;
 //! `PYTHONPATH` le désigne.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::functions::adapters::python_sdk;
 use crate::kernel::error::{AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::functions::script_sdk::{self, Grant};
+use crate::functions::sdk_grants::{grant_subject, url, Grant};
 use crate::kernel::state::AppState;
 
 /// Fichiers du paquet `alfred`, embarqués dans le binaire.
@@ -55,13 +54,13 @@ impl Bridge {
 ///
 /// Sans serveur local (tests), `ALFRED_SDK_URL` manque : le SDK le dit à la première demande.
 pub fn env(state: &AppState, module: &str, function: Option<&str>, examples: bool) -> AppResult<Bridge> {
-    let grant = script_sdk::grant_subject(subject(module, function, examples));
+    let grant = grant_subject(subject(module, function, examples));
     let mut env = vec![
         ("ALFRED_MODULE".to_string(), module.to_string()),
         ("ALFRED_SDK_TOKEN".to_string(), grant.token.clone()),
         ("PYTHONPATH".to_string(), package_dir(state)?.to_string_lossy().to_string()),
     ];
-    if let Some(url) = script_sdk::url(state) {
+    if let Some(url) = url(state) {
         env.push(("ALFRED_SDK_URL".to_string(), url));
     }
     if examples {
@@ -105,53 +104,14 @@ pub fn redact_error(error: AppError, token: &str) -> AppError {
     AppError { message: clean(&error.message), detail }
 }
 
-const TONES: &[&str] = &["info", "success", "warning", "error"];
-const LEVELS: &[&str] = &["info", "warning", "error"];
-
-fn text(params: &Value, field: &str, max: usize) -> Option<String> {
-    let value = params.get(field)?.as_str()?.trim();
-    (!value.is_empty()).then(|| script_sdk::redact(&value.chars().take(max).collect::<String>()))
-}
-
-/// Méthodes propres au code d’un module hors de toute page : `notify` et `log`. Les autres vont à `script_sdk`.
-pub fn handle(state: &Arc<AppState>, subject: &Subject, method: &str, params: &Value) -> Option<AppResult<Value>> {
-    match method {
-        "notify" => Some(notify(state, subject, params)),
-        "log" => Some(log(state, subject, params)),
-        _ => None,
-    }
-}
-
-fn notify(state: &AppState, subject: &Subject, params: &Value) -> AppResult<Value> {
-    let title = text(params, "title", 200).ok_or_else(|| AppError::new("Une notification a besoin d’un titre (`title`)."))?;
-    let tone = params.get("tone").and_then(Value::as_str).unwrap_or("info");
-    if !TONES.contains(&tone) {
-        return Err(AppError::new("`tone` vaut « info », « success », « warning » ou « error »."));
-    }
-    // L’interface l’affiche comme une notification de la page (surimpression, cloche, système en arrière-plan).
-    state.emit(
-        "module:notify",
-        json!({ "module": subject.module, "source": subject.reference, "title": title, "description": text(params, "description", 1000), "tone": tone }),
-    );
-    Ok(Value::Null)
-}
-
-fn log(state: &AppState, subject: &Subject, params: &Value) -> AppResult<Value> {
-    let message = text(params, "message", 2000).ok_or_else(|| AppError::new("Rien à écrire au journal (`message` vide)."))?;
-    let level = params.get("level").and_then(Value::as_str).unwrap_or("info");
-    if !LEVELS.contains(&level) {
-        return Err(AppError::new("`level` vaut « info », « warning » ou « error »."));
-    }
-    let data = params.get("data").filter(|data| !data.is_null()).map(|data| script_sdk::redact(&data.to_string()));
-    let data = data.and_then(|data| serde_json::from_str::<Value>(&data).ok());
-    let detail = json!({ "level": level, "data": data });
-    crate::functions::journal(state, "log", &subject.reference, level != "error", None, &message, Some(&detail));
-    Ok(Value::Null)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    use serde_json::json;
+
+    use crate::functions::script_sdk;
     use crate::space::{FunctionDecl, ModuleManifest, Space};
 
     /// Un espace avec deux modules à tables propres, le serveur local en route.

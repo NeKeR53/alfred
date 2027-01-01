@@ -11,7 +11,7 @@ use crate::ai::api::{Capability, Engines, Inference, LocalModels};
 use crate::functions::adapters::embed_engines as engines;
 use crate::functions::adapters::module_semantic_store as store;
 use crate::functions::api::Embedder;
-use crate::functions::module_semantic::kick;
+use crate::functions::semantic_wake::kick;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 

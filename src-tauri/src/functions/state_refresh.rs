@@ -25,8 +25,8 @@
 //!
 //! Tout cela tourne tant qu’Alfred est ouvert, avec ou sans page affichée. Alfred fermé, rien ne tourne.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
@@ -36,10 +36,14 @@ use crate::accounts::api::Subject;
 use crate::space::api::RefreshMode;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-use crate::functions::states::{StateTarget, CHANGED};
+use crate::functions::refresh_registry::{
+    max_age, module_written, refresh_now, registry, renew, revisit, rescheduled, runs_of, subscribe, unsubscribe, wake,
+    Status, PAGE_TTL,
+};
+use crate::functions::state_age::{period, provider_max_age, FAR, MIN_EVERY};
+use crate::functions::state_store::CHANGED;
+use crate::functions::state_targets::StateTarget;
 
-/// Période minimale d’un rafraîchissement.
-pub const MIN_EVERY: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_secs(10) };
 /// Écart minimal entre deux départs de rafraîchissement, toutes cibles confondues.
 pub const GAP: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(250) };
 /// Lectures simultanées au plus.
@@ -48,218 +52,11 @@ const MAX_RUNNING: usize = 4;
 const MAX_RUNNING_PER_MODULE: usize = MAX_RUNNING - 1;
 /// Recul maximal après des échecs.
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
-/// Un abonnement de page non renouvelé par sa coquille expire.
-pub const PAGE_TTL: Duration = Duration::from_secs(90);
 /// Durée d’un abonnement de fonction ou de script : par défaut 10 minutes, un jour au plus.
 const SCRIPT_TTL: Duration = Duration::from_secs(600);
 const MAX_SCRIPT_TTL: Duration = Duration::from_secs(86_400);
 /// Réveil de la boucle.
 const WAKE_EVERY: Duration = Duration::from_secs(1);
-/// Âge maximal d’une valeur quand le fournisseur n’en dit rien (ni `maxAge`, ni `refresh.every`).
-pub const DEFAULT_MAX_AGE: Duration = Duration::from_secs(600);
-/// « Jamais » : une échéance lointaine.
-const FAR: Duration = Duration::from_secs(86_400 * 365);
-
-/// Une période déclarée, en secondes. Une valeur démesurée (`every: 9e18` pour dire « jamais ») vaut [`FAR`] : ajoutée
-/// à une heure, elle déborderait.
-fn period(seconds: u64) -> Duration {
-    Duration::from_secs(seconds.min(FAR.as_secs())).max(MIN_EVERY)
-}
-
-struct Subscription {
-    target: StateTarget,
-    /// Qui s’abonne : `page module/page`, `fonction module/fonction`.
-    by: String,
-    expires: Instant,
-}
-
-/// État du rafraîchissement d’une cible.
-#[derive(Debug, Clone)]
-struct Status {
-    next: Instant,
-    running: bool,
-    runs: u64,
-    failures: u32,
-    last_run_at: Option<u64>,
-    last_ok_at: Option<u64>,
-    last_error: Option<String>,
-    /// Une lecture sans politique a déjà été faite (état vide au premier abonnement).
-    loaded: bool,
-    /// Lecture demandée maintenant (« Actualiser », écriture du module), même pour un état sans politique.
-    forced: bool,
-}
-
-impl Status {
-    /// Une cible qu’on se met à suivre : sa prochaine lecture dépend de l’âge de sa valeur connue (disque compris).
-    fn for_target(target: &StateTarget) -> Self {
-        let checked = crate::functions::states::checked_of(target);
-        Self {
-            next: Instant::now() + due_in(target, checked),
-            running: false,
-            runs: 0,
-            failures: 0,
-            last_run_at: None,
-            last_ok_at: checked,
-            last_error: None,
-            loaded: false,
-            forced: false,
-        }
-    }
-}
-
-/// Âge maximal d’une valeur : celui choisi par l’utilisateur (la page Activité), sinon celui du fournisseur
-/// (`maxAge`), sinon sa période (`refresh.every`), sinon [`DEFAULT_MAX_AGE`].
-pub(crate) fn max_age(target: &StateTarget) -> Duration {
-    crate::functions::states_disk::override_of(&target.scope.space, &target.name())
-        .map_or_else(|| provider_max_age(&target.declared), period)
-}
-
-/// Âge maximal choisi par le fournisseur.
-pub(crate) fn provider_max_age(declared: &crate::space::api::StateDecl) -> Duration {
-    declared
-        .max_age
-        .or(declared.refresh.as_ref().map(|refresh| refresh.every))
-        .map_or(DEFAULT_MAX_AGE, period)
-}
-
-/// Dans combien de temps la cible est à relire, d’après sa dernière lecture réussie (`checked`, ms). Vide ou
-/// périmée : maintenant. Fraîche : à sa période s’il en a une (comptée depuis cette lecture), sinon jamais.
-fn due_in(target: &StateTarget, checked: Option<u64>) -> Duration {
-    let Some(checked) = checked else { return Duration::ZERO };
-    let age = Duration::from_millis(crate::kernel::clock::now_ms().saturating_sub(checked));
-    let max_age = max_age(target);
-    if age >= max_age {
-        return Duration::ZERO;
-    }
-    match &target.declared.refresh {
-        Some(refresh) => {
-            let every = period(refresh.every);
-            let left = if age < every { every - age } else { every };
-            left.min(max_age - age)
-        }
-        None => FAR,
-    }
-}
-
-/// La cible est-elle périmée (ou vide) ?
-fn is_stale(target: &StateTarget) -> bool {
-    due_in(target, crate::functions::states::checked_of(target)).is_zero()
-}
-
-#[derive(Default)]
-struct Registry {
-    subscriptions: HashMap<String, Subscription>,
-    statuses: HashMap<String, Status>,
-    last_start: Option<Instant>,
-}
-
-fn registry() -> std::sync::MutexGuard<'static, Registry> {
-    static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Réveille la boucle : un abonné attend une lecture, elle part sans attendre le prochain passage.
-fn wake() -> &'static tokio::sync::Notify {
-    static WAKE: OnceLock<tokio::sync::Notify> = OnceLock::new();
-    WAKE.get_or_init(tokio::sync::Notify::new)
-}
-
-fn new_id() -> String {
-    use rand::Rng;
-    let suffix: String = rand::rng().sample_iter(rand::distr::Alphanumeric).take(16).map(char::from).collect();
-    format!("abo-{suffix}")
-}
-
-/// État du rafraîchissement d’une cible, pour ses abonnés (`refresh` de `frame.states.get`).
-pub fn status_of(key: &str) -> Value {
-    let registry = registry();
-    let Some(status) = registry.statuses.get(key) else { return Value::Null };
-    let next_in = status.next.saturating_duration_since(Instant::now()).as_millis() as u64;
-    json!({
-        "running": status.running,
-        "lastRunAt": status.last_run_at,
-        "lastOkAt": status.last_ok_at,
-        "lastError": status.last_error,
-        "failures": status.failures,
-        "nextAt": crate::kernel::clock::now_ms() + next_in,
-        "runs": status.runs,
-    })
-}
-
-/// Abonne `by` à un état : rend l’identifiant de l’abonnement. Le premier abonné d’une cible lance sa lecture.
-/// Une cible déjà suivie (par un autre abonné) mais périmée se relit pour le nouveau venu.
-pub fn subscribe(target: StateTarget, by: &str, ttl: Duration) -> String {
-    let id = new_id();
-    let stale = is_stale(&target);
-    let mut registry = registry();
-    let key = target.key.clone();
-    match registry.statuses.get_mut(&key) {
-        Some(status) if stale && !status.running => status.next = Instant::now(),
-        Some(_) => {}
-        None => {
-            let status = Status::for_target(&target);
-            registry.statuses.insert(key, status);
-        }
-    }
-    registry.subscriptions.insert(id.clone(), Subscription { target, by: by.to_string(), expires: Instant::now() + ttl });
-    wake().notify_one();
-    id
-}
-
-/// Retour sur une page (ou ouverture) : ses états périmés se relisent ; les frais ne bougent pas.
-pub fn revisit(ids: &[String]) -> usize {
-    let targets: Vec<StateTarget> = {
-        let registry = registry();
-        ids.iter().filter_map(|id| registry.subscriptions.get(id)).map(|subscription| subscription.target.clone()).collect()
-    };
-    let stale: Vec<String> = targets.iter().filter(|target| is_stale(target)).map(|target| target.key.clone()).collect();
-    let mut registry = registry();
-    let mut count = 0;
-    for key in stale {
-        if let Some(status) = registry.statuses.get_mut(&key).filter(|status| !status.running) {
-            status.next = Instant::now();
-            count += 1;
-        }
-    }
-    if count > 0 {
-        wake().notify_one();
-    }
-    count
-}
-
-/// L’âge maximal d’un état a changé : ses cibles suivies recalculent leur prochaine lecture.
-fn rescheduled(name: &str) {
-    let targets: Vec<StateTarget> = {
-        let registry = registry();
-        registry.subscriptions.values().filter(|subscription| subscription.target.name() == name).map(|subscription| subscription.target.clone()).collect()
-    };
-    let due: Vec<(String, Duration)> =
-        targets.iter().map(|target| (target.key.clone(), due_in(target, crate::functions::states::checked_of(target)))).collect();
-    let mut registry = registry();
-    for (key, due) in due {
-        if let Some(status) = registry.statuses.get_mut(&key).filter(|status| !status.running) {
-            status.next = Instant::now() + due;
-        }
-    }
-}
-
-pub fn unsubscribe(id: &str) -> bool {
-    registry().subscriptions.remove(id).is_some()
-}
-
-/// La coquille renouvelle les abonnements de ses pages ouvertes.
-pub fn renew(ids: &[String]) -> usize {
-    let mut registry = registry();
-    let until = Instant::now() + PAGE_TTL;
-    let mut renewed = 0;
-    for id in ids {
-        if let Some(subscription) = registry.subscriptions.get_mut(id) {
-            subscription.expires = until;
-            renewed += 1;
-        }
-    }
-    renewed
-}
 
 /// Une cible : l’état visé et ceux qui le suivent.
 #[derive(Debug, Clone)]
@@ -288,7 +85,7 @@ fn watched(state: &AppState, space: &Space) -> HashMap<String, Watched> {
     }
     for (automation, args) in state.port::<dyn crate::functions::api::StateWatchers>().watched_states(state) {
         let subject = Subject { kind: "automation".into(), module: owner_of(&args), reference: format!("automatisation/{automation}"), ..Default::default() };
-        if let Ok(target) = crate::functions::states::state_target(state, space, &subject, &args) {
+        if let Ok(target) = crate::functions::state_targets::state_target(state, space, &subject, &args) {
             found
                 .entry(target.key.clone())
                 .or_insert_with(|| Watched { target, subscribers: Vec::new() })
@@ -305,7 +102,7 @@ fn watched(state: &AppState, space: &Space) -> HashMap<String, Watched> {
             }
             let subject = Subject { kind: "module".into(), module: module.clone(), reference: format!("{module}/*"), ..Default::default() };
             let args = json!({ "name": format!("{module}/{}", declared.id) });
-            if let Ok(target) = crate::functions::states::state_target(state, space, &subject, &args) {
+            if let Ok(target) = crate::functions::state_targets::state_target(state, space, &subject, &args) {
                 found.entry(target.key.clone()).or_insert_with(|| Watched { target, subscribers: vec!["toujours".into()] });
             }
         }
@@ -321,7 +118,7 @@ fn owner_of(args: &Value) -> String {
 fn input_for(target: &StateTarget, param: Option<&str>) -> Map<String, Value> {
     let mut input = match (&target.entity, param) {
         (Some(_), Some(param)) => Map::from_iter([(param.to_string(), json!(target.sub))]),
-        _ => match crate::functions::states::params_of(&target.sub) {
+        _ => match crate::functions::state_targets::params_of(&target.sub) {
             Value::Object(fields) => fields,
             _ => Map::new(),
         },
@@ -430,7 +227,7 @@ async fn run(state: &Arc<AppState>, space: &Space, target: &StateTarget, functio
     let mut input = input_for(target, param);
     let since = registry().statuses.get(&target.key).and_then(|status| status.last_ok_at);
     if incremental {
-        input.insert("current".into(), crate::functions::states::current_value(&target.manifest, &target.scope, &target.declared, &target.sub));
+        input.insert("current".into(), crate::functions::state_store::current_value(&target.manifest, &target.scope, &target.declared, &target.sub));
         input.insert("since".into(), json!(since));
     }
     let started = crate::kernel::clock::now_ms();
@@ -441,15 +238,15 @@ async fn run(state: &Arc<AppState>, space: &Space, target: &StateTarget, functio
         finish(state, target, &reference, started, None, result.map(|_| ()));
         return;
     }
-    let result = crate::functions::call_unfed(state, &reference, Value::Object(input), "rafraîchissement", target.scope.examples).await;
+    let result = crate::functions::function_run::call_unfed(state, &reference, Value::Object(input), "rafraîchissement", target.scope.examples).await;
     let outcome = result.and_then(|output| {
-        let mut changes = crate::functions::states::Changes::default();
+        let mut changes = crate::functions::state_store::Changes::default();
         if incremental && since.is_some() {
-            crate::functions::states::merge_state(&mut changes, &target.manifest, &target.scope, &target.declared, &target.sub, &output)?;
+            crate::functions::state_writing::merge_state(&mut changes, &target.manifest, &target.scope, &target.declared, &target.sub, &output)?;
         } else {
-            crate::functions::states::write_state(&mut changes, &target.manifest, &target.scope, &target.declared, &target.sub, &output)?;
+            crate::functions::state_writing::write_state(&mut changes, &target.manifest, &target.scope, &target.declared, &target.sub, &output)?;
         }
-        crate::functions::states::announce(state, space, changes);
+        crate::functions::state_writing::announce(state, space, changes);
         Ok(())
     });
     let every = policy.as_ref().map(|refresh| period(refresh.every));
@@ -483,7 +280,7 @@ fn finish(state: &Arc<AppState>, target: &StateTarget, reference: &str, started:
     }
     // La valeur date du départ de cette lecture, même inchangée : c’est son âge, gardé sur le disque.
     if outcome.is_ok() {
-        crate::functions::states::mark_checked(&target.key, started);
+        crate::functions::state_store::mark_checked(&target.key, started);
     }
     if let Err(error) = &outcome {
         crate::functions::journal(state, "function", reference, false, None, &crate::kernel::i18n::fr(format!("Rafraîchissement de {} en échec : {}", target.name(), error.message)), None);
@@ -493,53 +290,6 @@ fn finish(state: &Arc<AppState>, target: &StateTarget, reference: &str, started:
     // Les abonnés relisent la valeur et l’état du rafraîchissement (heure, erreur).
     state.emit(CHANGED, json!({ "keys": [target.key] }));
     state.emit("states:refreshers", Value::Null);
-}
-
-/// Relit maintenant une cible suivie (« Actualiser ») : elle part au prochain passage de la boucle. Une lecture en
-/// cours en tient lieu : une seule pour tous.
-pub fn refresh_now(key: &str) -> bool {
-    let mut registry = registry();
-    let Some(status) = registry.statuses.get_mut(key) else { return false };
-    if !status.running {
-        status.next = Instant::now();
-        status.forced = true;
-        wake().notify_one();
-    }
-    true
-}
-
-/// Lectures terminées d’une cible : la page attend la suivante après « Actualiser ».
-fn runs_of(key: &str) -> u64 {
-    registry().statuses.get(key).map(|status| status.runs).unwrap_or(0)
-}
-
-/// Une écriture du module : les états qu’elle déclare changer (`touches`) se relisent, une lecture par cible ; sans
-/// déclaration, tous les états suivis du module. Une écriture qui rend son objet (`entity`) ne fait rien relire : sa
-/// sortie met l’entité à jour.
-pub fn module_written(state: &AppState, module: &str, function: Option<&str>) {
-    let touches: Option<Vec<String>> = function.and_then(|function| {
-        let space = state.try_space()?;
-        let manifest = space.module(module).ok()?;
-        manifest.functions.iter().find(|declared| declared.id == function).and_then(|declared| declared.touches.clone())
-    });
-    let root = state.try_space().map(|space| space.root.to_string_lossy().to_string()).unwrap_or_default();
-    let mut registry = registry();
-    let keys: Vec<String> = registry
-        .subscriptions
-        .values()
-        .filter(|subscription| subscription.target.manifest.id == module && subscription.target.scope.space == root)
-        .filter(|subscription| touches.as_ref().is_none_or(|touched| touched.contains(&subscription.target.declared.id)))
-        .map(|subscription| subscription.target.key.clone())
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    for key in keys {
-        if let Some(status) = registry.statuses.get_mut(&key).filter(|status| !status.running) {
-            status.next = Instant::now();
-            status.forced = true;
-            wake().notify_one();
-        }
-    }
 }
 
 /// Ce qui tourne, pour les Réglages : chaque cible suivie, ses abonnés et son dernier rafraîchissement.
@@ -556,13 +306,13 @@ pub fn overview(state: &AppState) -> AppResult<Value> {
                 "key": watched.target.key,
                 "state": watched.target.name(),
                 "description": watched.target.declared.description,
-                "params": crate::functions::states::params_of(&watched.target.sub),
+                "params": crate::functions::state_targets::params_of(&watched.target.sub),
                 "instance": watched.target.scope.instance,
                 "examples": watched.target.scope.examples,
                 "subscribers": watched.subscribers,
                 "every": policy.map(|refresh| refresh.every.max(MIN_EVERY.as_secs())),
                 "maxAge": max_age(&watched.target).as_secs(),
-                "checkedAt": crate::functions::states::checked_of(&watched.target),
+                "checkedAt": crate::functions::state_store::checked_of(&watched.target),
                 "incremental": policy.is_some_and(|refresh| refresh.incremental),
                 "mode": policy.map(|refresh| refresh.mode),
                 "function": policy.map(|refresh| refresh.function.clone()),
@@ -623,7 +373,7 @@ pub fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppR
         "frame.states.subscribe" => (|| {
             let subject: Subject = arg(args, "subject")?;
             let space = state.space()?;
-            let target = crate::functions::states::state_target(state, &space, &subject, args)?;
+            let target = crate::functions::state_targets::state_target(state, &space, &subject, args)?;
             let page = subject.kind == "page" || subject.kind == "panel";
             let ttl = if page {
                 PAGE_TTL
@@ -647,7 +397,7 @@ pub fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppR
         "frame.states.refresh" => (|| {
             let subject: Subject = arg(args, "subject")?;
             let space = state.space()?;
-            let target = crate::functions::states::state_target(state, &space, &subject, args)?;
+            let target = crate::functions::state_targets::state_target(state, &space, &subject, args)?;
             let key = target.key.clone();
             let runs = runs_of(&key);
             let reading = target.declared.refresh.is_some() || feeder(&target).is_some();
@@ -695,21 +445,9 @@ pub fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppR
 }
 
 #[cfg(all(test, unix))]
-pub(crate) fn is_tracked(key: &str) -> bool {
-    registry().statuses.contains_key(key)
-}
-
-/// Redémarrage d’Alfred, pour les tests : plus d’abonnement ni de rafraîchissement dans cet espace.
-#[cfg(all(test, unix))]
-pub(crate) fn drop_registry_for_tests(root: &str) {
-    let mut registry = registry();
-    registry.subscriptions.retain(|_, subscription| subscription.target.scope.space != root);
-    registry.statuses.retain(|key, _| crate::functions::states_disk::space_of(key) != Some(root));
-}
-
-#[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::functions::refresh_registry::{drop_registry_for_tests, is_stale, is_tracked};
     use crate::functions::scripts::Runtime;
     use crate::space::api::{EntityDecl, FunctionDecl, ModuleManifest, RefreshDecl, Requirement, StateDecl};
 
@@ -901,7 +639,7 @@ mod tests {
     fn restart(state: &Arc<AppState>, space: &Space) {
         let root = space.root.to_string_lossy().to_string();
         state.set_space(None);
-        crate::functions::states::drop_memory_for_tests(&root);
+        crate::functions::state_store::drop_memory_for_tests(&root);
         drop_registry_for_tests(&root);
         state.set_space(Some(space.clone()));
     }
@@ -960,14 +698,14 @@ mod tests {
         assert_eq!(lectures(&space), "1");
 
         // Deux minutes : encore fraîche (âge maximal de 10 minutes), même au retour sur la page.
-        crate::functions::states::mark_checked(&key, crate::kernel::clock::now_ms() - 2 * 60_000);
+        crate::functions::state_store::mark_checked(&key, crate::kernel::clock::now_ms() - 2 * 60_000);
         restart(&state, &space);
         let third = subscribe_mine(&state);
         assert_eq!(revisit(&[third["id"].as_str().unwrap().to_string()]), 0);
         assert_eq!(passage(&state).await, 0, "2 minutes : pas de relecture");
 
         // Une demi-heure : périmée. Le retour sur la page la relit, une fois.
-        crate::functions::states::mark_checked(&key, crate::kernel::clock::now_ms() - 30 * 60_000);
+        crate::functions::state_store::mark_checked(&key, crate::kernel::clock::now_ms() - 30 * 60_000);
         assert_eq!(revisit(&[third["id"].as_str().unwrap().to_string()]), 1);
         assert_eq!(passage(&state).await, 1, "30 minutes : relue");
         assert_eq!(passage(&state).await, 0);
@@ -975,7 +713,7 @@ mod tests {
         assert_eq!(mine(&state)["value"][0]["lecture"], json!(2));
 
         // Et après un redémarrage, une valeur périmée se relit dès l’abonnement.
-        crate::functions::states::mark_checked(&key, crate::kernel::clock::now_ms() - 30 * 60_000);
+        crate::functions::state_store::mark_checked(&key, crate::kernel::clock::now_ms() - 30 * 60_000);
         restart(&state, &space);
         assert_eq!(mine(&state)["value"][0]["lecture"], json!(2), "affichée d’abord");
         subscribe_mine(&state);
@@ -993,7 +731,7 @@ mod tests {
         let subscribed = subscribe_mine(&state);
         let key = subscribed["key"].as_str().unwrap().to_string();
         passage(&state).await;
-        crate::functions::states::mark_checked(&key, crate::kernel::clock::now_ms() - 5 * 60_000);
+        crate::functions::state_store::mark_checked(&key, crate::kernel::clock::now_ms() - 5 * 60_000);
         let ids = [subscribed["id"].as_str().unwrap().to_string()];
         assert_eq!(revisit(&ids), 0, "1 heure chez le fournisseur : fraîche");
 
@@ -1064,7 +802,7 @@ mod tests {
         assert_eq!(read("profil")["value"]["role"], json!("admin"), "la nouvelle version se garde");
 
         // Un module retiré : ses valeurs partent, du disque aussi.
-        crate::functions::states::forget_module(&state, &space, "jira");
+        crate::functions::state_store::forget_module(&state, &space, "jira");
         restart(&state, &space);
         assert_eq!(read("profil")["empty"], json!(true));
     }
@@ -1138,7 +876,7 @@ mod tests {
         space.write_module(&jira).unwrap();
         let subject = page("jira", "liste");
         let args = json!({ "subject": subject, "name": "jira/tickets-du-filtre", "params": { "jql": "assignee = moi" } });
-        let target = crate::functions::states::state_target(&state, &space, &subject, &args).unwrap();
+        let target = crate::functions::state_targets::state_target(&state, &space, &subject, &args).unwrap();
         subscribe(target.clone(), "page jira/liste", PAGE_TTL);
         for _ in 0..50 {
             passage(&state).await;

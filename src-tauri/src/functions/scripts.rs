@@ -17,9 +17,9 @@ pub use crate::functions::api::{Interpreter, TIMEOUT};
 pub use crate::space::api::Runtime;
 
 /// Taille maximale de la sortie standard.
-pub(in crate::functions) const MAX_STDOUT: usize = 1024 * 1024;
+pub(super) const MAX_STDOUT: usize = 1024 * 1024;
 /// Fin de stderr gardée pour le message d’erreur et le journal.
-pub(in crate::functions) const MAX_STDERR: usize = 64 * 1024;
+pub(super) const MAX_STDERR: usize = 64 * 1024;
 /// Au-delà, les appels suivants sont refusés (un script qui s’appelle en boucle, par exemple).
 const MAX_ACTIVE: usize = 40;
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
