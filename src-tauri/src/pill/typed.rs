@@ -9,12 +9,17 @@
 //!
 //! Un envoi refusé rend la question. Les cartes d’accord du harnais gardent la leur (`forget_approval`).
 
+use super::targets;
+use super::order;
 pub(super) use super::typed_notes::{Typed, Note};
 
 use serde_json::{json, Value};
-use super::gestures::{self, Screen};
-use super::questions::{self, Answer, Question};
-use super::{consent, orders, tell, Pill};
+use super::gesture::{Screen};
+use super::gestures::{self};
+use super::answer::{Answer};
+use super::question::{Question};
+use super::questions::{self};
+use super::{consent, orders, Pill};
 
 /// Notes gardées pour le prochain message de leur fil, au plus.
 const MAX_NOTES: usize = 20;
@@ -22,7 +27,7 @@ const MAX_NOTES: usize = 20;
 impl Pill {
     /// Ces mots partent dans un fil. Rend la question à laquelle ils répondent : cachée, elle part à la fin de l’envoi.
     pub(super) fn typed(&mut self, typed: &Typed) -> Option<String> {
-        let address = format!("{}{}", tell::AGENT_TARGET, typed.agent);
+        let address = format!("{}{}", targets::AGENT_TARGET, typed.agent);
         let mine = |question: &Question| question.is_from(&typed.conversation) || question.is_from(&address);
         let alfred = typed.thread && typed.agent == crate::agents::api::ALFRED;
         let (answered, contexts) = self.answered_by(&typed.text, &typed.agent, mine, typed.since, alfred);
@@ -33,7 +38,7 @@ impl Pill {
     }
 
     /// Un ordre d’affichage écrit dans le fil d’Alfred (AP-171) : il se fait, et Alfred apprend qu’il est fait.
-    pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<orders::Order> {
+    pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<order::Order> {
         if typed.agent != crate::agents::api::ALFRED {
             return None;
         }

@@ -14,7 +14,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
-use super::questions::Question;
+use super::question::Question;
 use super::{contents, adapters::launch_store, pill, tell};
 pub use super::adapters::launch_store::migrate;
 use crate::kernel::error::{AppError, AppResult};

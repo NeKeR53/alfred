@@ -1,9 +1,13 @@
 //! La question d’un agent, telle que la pastille la porte : ses éléments, ses réponses, ses limites.
 
+use super::voice_naming;
+use super::shown_file;
+use super::plan;
 use serde::{Deserialize, Serialize};
-use super::viewer::{self, ShownFile};
+use super::shown_file::{ShownFile};
+use super::viewer::{self};
 use super::answer::{Answer, Browse};
-use super::{prepared, voices};
+
 
 pub const MAX_DETAIL: usize = 70;
 
@@ -271,10 +275,10 @@ pub struct Question {
     pub passage: Option<String>,
     /// Ce qu’Alfred lance lui-même à l’accord (AP-111, `prepared.rs`). Jamais envoyé à la fenêtre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<prepared::Plan>,
+    pub plan: Option<plan::Plan>,
     /// Posée par Alfred lui-même, sur une voix de la réunion (AP-114, `voices.rs`). Ni gardée, ni envoyée à la fenêtre.
     #[serde(skip)]
-    pub own: Option<voices::Own>,
+    pub own: Option<voice_naming::Own>,
     /// Écrite à la fin d’une réponse, sans `ask_user` (AP-150, `written.rs`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_reply: bool,
@@ -302,7 +306,7 @@ pub(super) const CARD_LINES: usize = 12;
 pub fn room(items: &[Item]) -> Room {
     let shows: Vec<&Show> = items.iter().filter_map(|item| item.show.as_ref()).collect();
     let small = |show: &&Show| {
-        let image = show.image.is_some() || show.file.as_ref().is_some_and(|file| file.kind == Some(viewer::Kind::Image));
+        let image = show.image.is_some() || show.file.as_ref().is_some_and(|file| file.kind == Some(shown_file::Kind::Image));
         let text = show.body.chars().count() <= CARD_TEXT && show.body.lines().count() <= CARD_LINES && !show.body.trim_start().starts_with('<');
         text && (image || show.file.is_none())
     };

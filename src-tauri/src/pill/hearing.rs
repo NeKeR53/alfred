@@ -10,6 +10,8 @@
 //!
 //! La réunion se montre aussi en grand ([`Big`]) : l’état est ici, sa transcription se lit dans la page.
 
+use super::targets;
+use super::order;
 pub(super) use super::listening::{Note};
 pub use super::listening::{Recording, Mic, Big};
 use std::sync::Arc;
@@ -58,7 +60,7 @@ impl Pill {
     pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
         let reduced = self.meeting.take_if(|big| id.is_none_or(|id| big.id == id));
         if let Some(big) = &reduced {
-            self.closed = Some(super::orders::Closed::Meeting(big.id.clone()));
+            self.closed = Some(order::Closed::Meeting(big.id.clone()));
         }
         let reduced = reduced.is_some();
         if reduced {
@@ -140,8 +142,8 @@ pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<P
         return true;
     }
     let target = match view.unwrap_or_default() {
-        Part::Transcript => format!("{}{meeting}", super::tell::MEETING_TARGET),
-        Part::Summary => format!("{}{meeting}{SUMMARY}", super::tell::MEETING_TARGET),
+        Part::Transcript => format!("{}{meeting}", targets::MEETING_TARGET),
+        Part::Summary => format!("{}{meeting}{SUMMARY}", targets::MEETING_TARGET),
     };
     let title = if title.is_empty() { crate::kernel::i18n::tr("Réunion") } else { title.to_string() };
     super::pill().told(Report { title: Some(title), asked_to_see: true, ..Report::of(&target, "") });
@@ -169,7 +171,7 @@ const SUMMARY: &str = "#summary";
 
 /// Ce que l’utilisateur ouvre depuis cette nouvelle : la réunion et sa partie.
 pub(super) fn offered(target: &str) -> Option<(&str, Part)> {
-    let meeting = target.strip_prefix(super::tell::MEETING_TARGET)?;
+    let meeting = target.strip_prefix(targets::MEETING_TARGET)?;
     Some(meeting.strip_suffix(SUMMARY).map_or((meeting, Part::Transcript), |meeting| (meeting, Part::Summary)))
 }
 
@@ -191,7 +193,7 @@ pub(crate) fn enlarge(state: &AppState, meeting: Option<&str>, view: Option<Part
 pub(crate) fn forget(state: &AppState, meeting: &str) {
     let changed = {
         let mut pill = super::pill();
-        let target = format!("{}{meeting}", super::tell::MEETING_TARGET);
+        let target = format!("{}{meeting}", targets::MEETING_TARGET);
         // Chacun compte : la fenêtre, puis les nouvelles qui l’ouvraient.
         [pill.reduce(Some(meeting)), pill.forget_source(&target), pill.forget_source(&format!("{target}{SUMMARY}"))].contains(&true)
     };

@@ -1,15 +1,16 @@
 //! Le verrou de la pastille : la prendre, la geler pour un essai, lire ce qu’il regarde.
 
 
+use super::ended_runs;
 use std::sync::OnceLock;
 use super::adapters::window;
-use super::{tell, Pill};
+use super::{Pill};
 use super::{APP};
 
 #[track_caller]
 pub(super) fn pill() -> crate::kernel::held::Guard<'static, Pill> {
     let mut pill = pill_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    tell::note_ended(&mut pill);
+    ended_runs::note_ended(&mut pill);
     pill
 }
 

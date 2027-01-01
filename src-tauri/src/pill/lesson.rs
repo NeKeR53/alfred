@@ -3,8 +3,8 @@
 
 
 
-use super::gestures::{Screen};
-use super::questions::{Question};
+use super::gesture::{Screen};
+use super::question::{Question};
 
 
 use crate::ai::api::{Gesture, Source};

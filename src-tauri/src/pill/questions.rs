@@ -12,16 +12,16 @@
 
 mod asked;
 mod answering;
-pub use super::question::{MAX_DETAIL, MAX_ITEMS, MAX_SHOWS, MAX_ACTIONS, SHOW_ACTION, Status, Field, MarkSpan, ShowAction, Show, Item, Choice, Action, Sheet, ApprovalOption, Approval, TaleVoice, Question, room};
+pub use super::question::{MAX_DETAIL, MAX_ITEMS, MAX_SHOWS, MAX_ACTIONS, SHOW_ACTION, Status, Field, MarkSpan, ShowAction, Show, Item, Choice, Action, Sheet, Question, room};
 use super::question::{MAX_CHOICE_DESCRIPTION, MAX_SHOW_LABEL, MAX_CAPTION, MAX_FIELDS, MAX_FIELD_VALUE, MAX_BODY, MAX_SAY, MAX_MARKS, MAX_SOURCES, MAX_SOURCE, MAX_DONE, MAX_ID, MAX_VALUE, MAX_SLOT, MAX_DAYS, MAX_STEPS};
 use asked::length;
 pub use asked::{is_image, spread, unknown, parse};
-pub use answering::{Answer, answer_text, answer_told, closed_text, done_text, label_of, Said, said, shown_context, Spoken, interpret, Browse, interpret_browse, SpokenPreview, interpret_preview};
+pub use answering::{Answer, answer_text, answer_told, closed_text, done_text, label_of, Said, said, shown_context, interpret, interpret_browse, interpret_preview};
 pub(super) use answering::words;
 
 use serde_json::{json, Value};
-use super::viewer::{self, Kind, ShownFile};
-use super::{consent, gestures};
+use super::shown_file::{Kind, ShownFile};
+use super::{consent};
 use crate::kernel::i18n;
 
 pub use crate::automations::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};

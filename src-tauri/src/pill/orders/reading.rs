@@ -1,6 +1,7 @@
 //! La lecture d’un ordre : un vocabulaire fermé, sans modèle.
 
-use super::{Front, LibraryVoice, Order, Read, bare_words, consent, contents, gestures, laya, library, Desk, media_words};
+use super::super::ranks;
+use super::{Front, LibraryVoice, Order, Read, bare_words, consent, contents, laya, library, Desk, media_words};
 use crate::ai::api::names_music;
 
 /// Mots au plus, politesses ôtées.
@@ -114,7 +115,7 @@ pub(super) const NEAR: &[(Word, &str)] = &[
 pub(super) fn number(word: &str) -> Option<usize> {
     const MORE: [&str; 11] = ["dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "vingt", "ten", "eleven", "twelve"];
     const VALUES: [usize; 11] = [10, 11, 12, 13, 14, 15, 16, 20, 10, 11, 12];
-    gestures::rank_of(word, 10_000).or_else(|| MORE.iter().position(|known| *known == word).map(|at| VALUES[at]))
+    ranks::rank_of(word, 10_000).or_else(|| MORE.iter().position(|known| *known == word).map(|at| VALUES[at]))
 }
 
 pub(super) fn kind(word: &str) -> Option<Word> {

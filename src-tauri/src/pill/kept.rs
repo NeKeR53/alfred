@@ -9,16 +9,15 @@
 //!   d’une réunion restent jusqu’à son geste (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
 //! - **Redémarrage** : le réglage [`CARDS_SETTING`] garde les cartes, et un tour direct coupé par l’arrêt donne une panne.
 
+use super::opened;
 pub use super::opened::{Seen};
 pub(super) use super::opened::{Exit};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-use super::opening::{self, Opening};
+use super::opened::{Opening};
 use super::{activities, contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;
@@ -148,7 +147,7 @@ fn outcome(opening: &Opening, exit: Exit) -> (Vec<Report>, Vec<Seen>) {
     }
     let mut all: Vec<Report> = news.chain(opening.kept.iter().map(|seen| seen.report.clone())).collect();
     if all.is_empty() {
-        all.push(opening::report_of(&opening.question));
+        all.push(opened::report_of(&opening.question));
     }
     for report in &mut all {
         report.said = true;

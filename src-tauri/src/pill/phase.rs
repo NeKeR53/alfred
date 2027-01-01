@@ -1,8 +1,9 @@
 //! Ce que la pastille montre en dehors de la question : l’étape, l’accord qu’on retient, le oui qui prend effet.
 
+use super::meeting_view;
 use serde::Serialize;
 
-use super::{meeting, subject, Report};
+use super::{subject, Report};
 
 /// Ce que montre la pastille, en dehors de la question.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -36,7 +37,7 @@ pub enum Phase {
     /// Répondre en réunion (AP-13) : recherche, carte question et réponse, voix, fait ou panne.
     Meeting {
         #[serde(flatten)]
-        view: meeting::View,
+        view: meeting_view::View,
     },
     /// Accord donné ; `undo` tant que l’action peut encore être retenue.
     Confirmed {

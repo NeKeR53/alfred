@@ -16,6 +16,7 @@
 //!   redessine pas la carte d’une question.
 
 mod registry;
+use super::listening;
 pub use super::activities::registry::{MAX_LABEL, MAX_DETAIL, MAX_PER_CONVERSATION};
 use super::activities::registry::{now_ms, MENU_TASK};
 pub(crate) use super::activities::registry::{Running};
@@ -196,7 +197,7 @@ fn listens(state: &AppState, meeting: &str, title: &str, label: String, opening:
         let source = crate::kernel::i18n::tr("Réunions");
         start_core(state, New { kind: Kind::Listening, label: label.clone(), detail: fits(title, MAX_DETAIL), progress: None, owner, source, open: None });
     }
-    super::hearing::records(meeting, title, if opening { super::hearing::Mic::Opening } else { super::hearing::Mic::On });
+    super::hearing::records(meeting, title, if opening { listening::Mic::Opening } else { listening::Mic::On });
     super::hearing::say(state, meeting, label, opening);
 }
 
@@ -238,7 +239,7 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
         id.and_then(|id| registry.list.iter_mut().find(|activity| activity.id == id)).map(|activity| activity.label = label.clone())
     };
     if found.is_some() {
-        super::hearing::hears_mic(meeting, if heard { super::hearing::Mic::On } else { super::hearing::Mic::Muted });
+        super::hearing::hears_mic(meeting, if heard { listening::Mic::On } else { listening::Mic::Muted });
         changed(state);
         // Le retour du son ne se dit pas : le signe revient, l’écoute continue.
         if heard {

@@ -6,12 +6,16 @@
 //! - **Corrigé** : Laya a fait un geste, et l’utilisateur l’annule ou commence par « non, … » dans les secondes qui
 //!   suivent. Sa première phrase vaut alors correction.
 
+use super::targets;
+use super::question;
 pub use super::lesson::{Unclear, Noted, Made, Lesson};
 use std::sync::Arc;
 use std::time::Duration;
 use serde_json::{json, Value};
-use super::gestures::{self, Act, Screen};
-use super::questions::{self, Answer};
+use super::gesture::{Act, Screen};
+use super::gestures::{self};
+use super::answer::{Answer};
+use super::questions::{self};
 use super::{consent, prepared, publish, run, Effect, Phase, Pill};
 use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
@@ -245,7 +249,7 @@ fn behind_context(screen: &Screen) -> Value {
     let at = chrono::DateTime::from_timestamp_millis(question.asked_at).map(|at| at.with_timezone(&chrono::Local).format("%d/%m à %H:%M").to_string());
     let ranked = question.items.iter().map(|item| item.title.as_str()).chain(question.choices.iter().map(|choice| choice.label.as_str()));
     let mut offers: Vec<String> = ranked.enumerate().map(|(rank, title)| format!("{}. {title}", rank + 1)).collect();
-    offers.extend(question.actions.iter().filter(|action| action.id != questions::SHOW_ACTION).map(|action| format!("« {} »", action.label)));
+    offers.extend(question.actions.iter().filter(|action| action.id != question::SHOW_ACTION).map(|action| format!("« {} »", action.label)));
     let offers = if offers.is_empty() { String::new() } else { format!(" Réponses proposées : {}.", offers.join(" ; ")) };
     let gestures: Vec<String> =
         gestures::possible(screen).into_iter().filter(|gesture| *gesture != Gesture::Other).map(|gesture| format!("`{}`", gesture.id())).collect();
@@ -341,7 +345,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
     };
     // La question d’un passage attend dans le fil de l’agent, sous son adresse.
     let agent = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
-    let thread = format!("{}{agent}", super::tell::AGENT_TARGET);
+    let thread = format!("{}{agent}", targets::AGENT_TARGET);
     let (unclear, effect, next) = {
         let mut pill = super::pill();
         let mine = |known: &Unclear| known.screen.question.conversation == conversation || known.screen.question.conversation == thread;

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::adapters::shown_files;
-use super::viewer::{name_of, shown_as, Kind};
+use super::shown_file::{name_of, shown_as, Kind};
 
 use crate::kernel::error::{AppError, AppResult};
 

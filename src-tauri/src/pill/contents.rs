@@ -7,6 +7,8 @@
 //! « Montre », « ouvre-le », « lis-moi ce mail » se lisent ici, mot à mot, sans modèle : Laya n’en apprend rien. Tout
 //! autre mot part à Alfred ; un accord ne vaut jamais pour une annonce.
 
+use super::shown_file;
+use super::opened;
 pub use super::announcement::{Announced};
 use serde_json::{json, Value};
 
@@ -19,8 +21,10 @@ pub(super) use super::adapters::contents_store::write;
 use super::adapters::contents_store::KEPT;
 #[cfg(test)]
 pub(super) use super::adapters::contents_store::stored_in;
-use super::gestures::{self, Screen};
-use super::questions::{self, Item, Question, Show};
+use super::gesture::{Screen};
+use super::gestures::{self};
+use super::question::{Item, Question, Show};
+use super::questions::{self};
 use super::Pill;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -76,7 +80,7 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
 /// partent les mots dits devant lui.
 pub(super) fn of_clip(conversation: &str, agent: &str, path: &std::path::Path, start: Option<u32>) -> Question {
     let path = path.to_string_lossy().into_owned();
-    let title = super::viewer::name_of(&path).to_string();
+    let title = shown_file::name_of(&path).to_string();
     let show = Show {
         label: title.clone(),
         caption: None,
@@ -86,7 +90,7 @@ pub(super) fn of_clip(conversation: &str, agent: &str, path: &std::path::Path, s
         voice: None,
         base: None,
         image: None,
-        file: Some(super::viewer::ShownFile { kind: super::viewer::shown_as(&path), path, size: None }),
+        file: Some(shown_file::ShownFile { kind: shown_file::shown_as(&path), path, size: None }),
         start,
         end: None,
         mockup: None,
@@ -210,7 +214,7 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
 /// le garde (AP-145).
 pub(super) fn restore(db: &crate::kernel::Base, pill: &mut Pill) -> AppResult<()> {
     for question in waiting(db, true)?.into_iter().rev() {
-        pill.unread.push_back(super::opening::report_of(&question));
+        pill.unread.push_back(opened::report_of(&question));
         pill.remember(Announced { saved: true, card: true, ..Announced::new(question, true) });
     }
     Ok(())

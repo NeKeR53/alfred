@@ -11,16 +11,17 @@
 //! - **Rien ne s’apprend** de ces réponses : le nom d’une personne n’est jamais un exemple (`lessons.rs`).
 //! - Elles ne vivent que le temps de la réunion : ni base, ni menu des agents.
 
+use super::ranks;
 pub use super::voice_naming::{Own, Step};
 pub(super) use super::voice_naming::{Applied};
 use std::sync::Arc;
 use std::time::Duration;
-
 use serde_json::{json, Value};
-
 use super::consent::{self, plain, says};
-use super::gestures::{self, Act};
-use super::questions::{self, Action, Answer, Question};
+use super::gesture::{Act};
+use super::question::{Action, Question};
+use super::answer::{Answer};
+use super::questions::{self};
 use super::{Effect, Phase, Pill, Undo, UNDO_MS};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
@@ -278,7 +279,7 @@ fn ranked(text: &str, question: &Question) -> Option<Act> {
     let filler = ["le", "la", "l", "option", "reponse", "numero", "the", "one", "die", "der", "das", "el", "il", "opcion"];
     let words: Vec<String> = plain(text).into_iter().filter(|word| !filler.contains(&word.as_str())).collect();
     let [word] = words.as_slice() else { return None };
-    let rank = gestures::rank_of(word, question.actions.len())?;
+    let rank = ranks::rank_of(word, question.actions.len())?;
     question.actions.get(rank - 1).map(|action| press(&action.id))
 }
 

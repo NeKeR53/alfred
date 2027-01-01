@@ -1,5 +1,6 @@
 //! Ce qui suit un changement d’état : les effets, et les demandes venues du reste d’Alfred.
 
+use super::answer;
 pub(super) use super::targets::{open_target};
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
@@ -7,7 +8,7 @@ use crate::kernel::state::AppState;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{CONVERSATION_SETTING, Effect, OPEN_EVENT, UNDO_MS, ask_agent, background, hearing, now_ms, orders, other_leader, perform, pill, questions, speak_reply, voiced, voices, publish, send};
+use super::{CONVERSATION_SETTING, Effect, OPEN_EVENT, UNDO_MS, ask_agent, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, publish, send};
 
 /// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
 pub(super) fn pill_conversation(state: &AppState) -> AppResult<String> {
@@ -55,7 +56,7 @@ pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dy
                 publish(state, false);
                 let state = state.clone();
                 background(async move {
-                    let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), questions::Said::default(), None).await;
+                    let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), answer::Said::default(), None).await;
                     if let Err(error) = told {
                         log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
                     }

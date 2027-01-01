@@ -1,5 +1,7 @@
 //! La conversation d’Alfred en vrai : son monde, son départ et ses commandes.
 
+use super::super::targets;
+use super::super::question;
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -29,7 +31,7 @@ impl Alfred {
     }
 
     pub(super) fn target(&self) -> String {
-        format!("{}{}", super::super::tell::MEETING_TARGET, self.meeting())
+        format!("{}{}", targets::MEETING_TARGET, self.meeting())
     }
 
     /// Une question de la pastille ; rend le libellé choisi.
@@ -49,7 +51,7 @@ impl Alfred {
             items: Vec::new(),
             together: false,
             choices: Vec::new(),
-            actions: vec![super::super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::super::questions::Action { id: "no".into(), label: no, primary: false }],
+            actions: vec![question::Action { id: "yes".into(), label: yes, primary: true }, question::Action { id: "no".into(), label: no, primary: false }],
             sheet: None,
             done: Some(crate::kernel::i18n::tr("Je m’en occupe.")),
             approval: None,
@@ -322,7 +324,7 @@ pub fn start(state: &Arc<AppState>) {
         if state.port::<dyn Recording>().recording() {
             drop(slot);
             let reason = crate::kernel::i18n::tr("Une réunion s’enregistre déjà.");
-            return super::super::hearing::failed(state, super::super::tell::MEETING_TARGET, &reason);
+            return super::super::hearing::failed(state, targets::MEETING_TARGET, &reason);
         }
         *slot = Some(Running { state: state.clone(), conversation: conversation.clone(), started: Instant::now(), voice });
     }
@@ -340,7 +342,7 @@ pub fn start(state: &Arc<AppState>) {
         let meeting = match &created {
             Ok(created) => created["id"].as_str().map(str::to_string),
             Err(error) => {
-                super::super::hearing::failed(&state, super::super::tell::MEETING_TARGET, &error.message);
+                super::super::hearing::failed(&state, targets::MEETING_TARGET, &error.message);
                 None
             }
         };

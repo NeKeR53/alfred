@@ -9,16 +9,16 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
-pub use super::targets::{PAGE_TARGET, MEETING_TARGET, TOLD_EVENT};
-pub use super::ended_runs::{passage_ended};
+pub use super::targets::{PAGE_TARGET, TOLD_EVENT};
 
-pub(super) use super::ended_runs::{note_ended};
+
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::json;
 use crate::agents::api::ALFRED;
 use crate::agents::api::Kind;
-use super::questions::Question;
+use super::question::Question;
 use super::subject::Reminder;
 use crate::kernel::state::AppState;
 #[cfg(not(test))]

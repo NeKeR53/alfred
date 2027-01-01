@@ -1,9 +1,11 @@
 //! La réponse de l’utilisateur : écrite, dite, ou lue dans ses mots.
 
+use super::super::targets;
+use super::super::ranks;
 pub use super::super::answer::{Answer, Said, Spoken, Browse, SpokenPreview};
 use serde_json::Value;
 use serde_json::json;
-use super::{Item, Question, consent, gestures};
+use super::{Item, Question, consent};
 
 /// Le message que reçoit l’agent : la question rappelée, puis la réponse.
 pub fn answer_text(question: &Question, answer: &Answer) -> String {
@@ -111,7 +113,7 @@ pub fn said(question: &Question, answer: &Answer) -> Said {
 /// Question d’un passage d’automatisation (AP-53) : le fil de l’agent reçoit la réponse sans avoir vu le contenu montré.
 /// Il part donc avec elle, tel que l’utilisateur l’a lu.
 pub fn shown_context(question: &Question, answer: &Answer) -> Vec<Value> {
-    if !question.conversation.starts_with(super::super::tell::AGENT_TARGET) {
+    if !question.conversation.starts_with(targets::AGENT_TARGET) {
         return Vec::new();
     }
     let chosen = match answer {
@@ -149,7 +151,7 @@ pub(super) fn rank_of(word: &str) -> Option<usize> {
         // Devant une question, « un » désigne la première ligne.
         "un" | "une" | "one" => Some(1),
         digit if digit.len() == 1 && digit != "0" && digit.parse::<usize>().is_ok() => digit.parse().ok(),
-        word => gestures::ordinal(word),
+        word => ranks::ordinal(word),
     }
 }
 
@@ -243,7 +245,7 @@ pub(super) const FILLERS: &[&str] = &[
 pub(super) const NEXT: &[&str] = &["suivant", "suivante", "apres", "next", "siguiente", "nachste", "nachsten", "nachstes", "weiter", "successivo", "successiva", "prossimo", "prossima", "avanti"];
 pub(super) const PREVIOUS: &[&str] = &["precedent", "precedente", "avant", "reviens", "revenir", "retour", "previous", "back", "anterior", "atras", "vorherige", "vorherigen", "vorige", "vorigen", "zuruck", "indietro"];
 pub(super) const FIRST: &[&str] = &["premier", "premiere", "debut", "first", "start", "primero", "primera", "erste", "ersten", "erstes", "primo", "prima"];
-/// En plus de `gestures::LAST`.
+/// En plus de `ranks::LAST`.
 pub(super) const END: &[&str] = &["fin", "end"];
 pub(super) const CLOSE: &[&str] = &["ferme", "fermer", "fermez", "cache", "cacher", "cachez", "close", "hide"];
 
@@ -271,7 +273,7 @@ pub fn interpret_browse(text: &str, question: &Question, pages: usize) -> Option
     }
     let to = |item: &Item| Some(SpokenPreview::Browse(Browse::Item(item.id.clone())));
     let at = |word: &str, known: &[&str]| consent::plain(word).first().is_some_and(|word| known.contains(&word.as_str()));
-    let last = |word: &str| at(word, gestures::LAST) || at(word, END);
+    let last = |word: &str| at(word, ranks::LAST) || at(word, END);
     let named: Vec<&str> = rest.iter().copied().filter(|word| !last(word) && ![NEXT, PREVIOUS, FIRST].iter().any(|known| at(word, known))).collect();
     if named.is_empty() {
         // Seulement des mots de place : « passe au suivant », « reviens au début ».

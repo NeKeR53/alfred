@@ -4,9 +4,8 @@
 //! second complète seulement : attendu par l’utilisateur, sujet et demande qui manquaient. Il en va de même à voix haute.
 //! Sans identifiant (ancien appel, suite d’une fin déjà reçue), rien n’est retenu.
 
-pub(super) use super::told_turns::{Turns};
-use std::collections::VecDeque;
 
+use std::collections::VecDeque;
 use super::subject::Reminder;
 use super::{activities, written, Phase, Pill, Report};
 

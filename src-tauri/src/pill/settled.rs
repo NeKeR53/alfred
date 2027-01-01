@@ -6,10 +6,10 @@
 //! limite de générations. Sans lien sûr, la carte reste.
 
 
-pub(super) use super::answered_turns::{Settled};
 
 
-use super::questions::Question;
+
+use super::question::Question;
 use super::{pill, Phase, Pill, Report};
 use crate::kernel::state::AppState;
 

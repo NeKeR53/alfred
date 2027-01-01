@@ -2,11 +2,10 @@
 //! comprend qu’avec ce qui précède. Elle va à l’agent dont la réponse, la carte ou la question vient de s’afficher (ou
 //! de se dire, dans la conversation vocale) ; sinon à Alfred, qui a le contexte.
 
-pub(super) use super::speaking::{current};
+use super::targets;
 use std::time::Instant;
-use super::questions::Question;
-use super::{tell, Report};
-
+use super::question::Question;
+use super::{Report};
 
 /// La dernière conversation montrée, et quand.
 #[derive(Debug, Clone)]
@@ -22,12 +21,12 @@ impl Exchange {
 
     /// Des nouvelles de plusieurs agents, réunies, sont à Alfred (`news.rs`).
     pub(super) fn of_report(report: &Report) -> Self {
-        Self::with(report.agent.as_ref().map_or_else(|| report.conversation.clone(), |agent| format!("{}{}", tell::AGENT_TARGET, agent.id)))
+        Self::with(report.agent.as_ref().map_or_else(|| report.conversation.clone(), |agent| format!("{}{}", targets::AGENT_TARGET, agent.id)))
     }
 
     /// La carte d’un agent, ouverte dans la pile (AP-130).
     pub(super) fn of_agent(id: &str) -> Self {
-        Self::with(format!("{}{id}", tell::AGENT_TARGET))
+        Self::with(format!("{}{id}", targets::AGENT_TARGET))
     }
 
     /// Une question d’Alfred sur une voix, ou d’une automatisation qui attend, n’est l’échange d’aucun agent.

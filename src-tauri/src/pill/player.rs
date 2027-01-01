@@ -9,6 +9,7 @@
 //!   Une question à l’agent la laisse en pause.
 //! - **Un lien suivi** ([`Pill::open_clip`]) ouvre la vidéo à la place de la diapo, et la rend ensuite, au même mot.
 
+use super::shown_file;
 pub(super) use super::playing::{Player, Heard, Detour};
 pub use super::playing::{Seek, MediaView};
 use std::path::{Path, PathBuf};
@@ -17,8 +18,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 
-use super::questions::Question;
-use super::viewer::{self, Kind};
+use super::question::Question;
+use super::shown_file::{Kind};
+use super::viewer::{self};
 use super::{media_words, Phase, Pill};
 
 /// Après la vidéo, sa transcription peut encore arriver.
@@ -72,7 +74,7 @@ pub(super) fn linked(href: &str, folder: Option<&Path>) -> Option<(PathBuf, Opti
         let windows = path.as_bytes().get(1) == Some(&b':');
         if decoded.is_absolute() || windows { decoded } else { folder?.join(decoded) }
     };
-    matches!(viewer::shown_as(&found.to_string_lossy()), Some(Kind::Video | Kind::Audio)).then_some((found, at))
+    matches!(shown_file::shown_as(&found.to_string_lossy()), Some(Kind::Video | Kind::Audio)).then_some((found, at))
 }
 
 /// Les `%20` d’un lien écrit dans une page.

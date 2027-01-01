@@ -11,11 +11,13 @@
 //!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
 //!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
+use super::targets;
+use super::question;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::exchange::Exchange;
-use super::questions::{Item, Question};
+use super::question::{Item, Question};
 use super::subject::{self, Reminder};
 use super::{activities, contents, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 use crate::kernel::state::AppState;
@@ -28,7 +30,7 @@ pub(super) const AWAY: Duration = Duration::from_secs(12);
 const BEHIND_NEWS: Duration = Duration::from_secs(20);
 const BEHIND_READING: Duration = Duration::from_secs(120);
 /// Un travail qui montre plus de contenus que cela commence une autre nouvelle.
-const MAX_JOINED: usize = super::questions::MAX_SHOWS;
+const MAX_JOINED: usize = question::MAX_SHOWS;
 const TICK: Duration = Duration::from_secs(1);
 
 /// Ce qui retient les nouvelles, et depuis quand.
@@ -190,7 +192,7 @@ impl Pill {
             let first = of(&members[0]);
             first.filter(|_| members.iter().all(|report| of(report) == first)).map(str::to_string)
         };
-        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agents::api::ALFRED));
+        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", targets::AGENT_TARGET, crate::agents::api::ALFRED));
         let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
         let count = members.len();
         let title = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("{count} nouvelles")));
@@ -575,7 +577,7 @@ impl Pill {
 
     /// L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
     pub(super) fn seen(&mut self, conversation: &str, agent: Option<&str>) -> bool {
-        let read = |known: &str| known == conversation || (agent.is_some() && known.strip_prefix(tell::AGENT_TARGET) == agent);
+        let read = |known: &str| known == conversation || (agent.is_some() && known.strip_prefix(targets::AGENT_TARGET) == agent);
         // Un contenu à ouvrir n’est pas dans le fil : il attend un geste, ici et dans la cloche.
         let read: Vec<String> = self.news().into_iter().filter(|report| report.content.is_none() && read(&report.conversation)).map(|report| report.stamp.id.clone()).collect();
         for id in &read {
@@ -583,7 +585,7 @@ impl Pill {
         }
         // Lue dans son fil, une carte sans contenu ne se retrouve plus.
         let before = self.later.len();
-        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(tell::AGENT_TARGET) == agent)));
+        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(targets::AGENT_TARGET) == agent)));
         !read.is_empty() || before != self.later.len()
     }
 }

@@ -1,5 +1,6 @@
 //! Appeler la pastille : un contenu à ouvrir, Échap, la réunion, les raccourcis de parole.
 
+use super::meeting_view;
 use crate::kernel::state::AppState;
 use std::sync::Arc;
 use super::{Agents, Effect, Phase, cancel_listening, live, meeting, news, pill, request, run, shared, write, publish};
@@ -44,7 +45,7 @@ pub fn on_escape() {
 }
 
 /// La pastille montre l’étape de « Répondre en réunion ».
-pub(super) fn meeting_show(state: &AppState, view: meeting::View) {
+pub(super) fn meeting_show(state: &AppState, view: meeting_view::View) {
     {
         let mut pill = pill();
         if !matches!(pill.phase, Phase::Meeting { .. }) {
@@ -60,13 +61,13 @@ pub(super) fn meeting_show(state: &AppState, view: meeting::View) {
 }
 
 /// Le parcours est fini : la pastille se ferme, ou garde la panne affichée (« Ouvrir », « Fermer »).
-pub(super) fn meeting_ended(state: &AppState, end: meeting::End) {
+pub(super) fn meeting_ended(state: &AppState, end: meeting_view::End) {
     {
         let mut pill = pill();
         if !matches!(pill.phase, Phase::Meeting { .. }) {
             return;
         }
-        if !matches!(end, meeting::End::Failed(_)) {
+        if !matches!(end, meeting_view::End::Failed(_)) {
             pill.phase = Phase::Closed;
         }
     }

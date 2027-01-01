@@ -7,7 +7,7 @@
 pub(super) use super::opened::{Opening, report_of};
 use super::opened::{unshown_text};
 use super::adapters::journal;
-use super::kept::{Exit};
+use super::opened::{Exit};
 use super::{contents, Phase, Pill, Question};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;

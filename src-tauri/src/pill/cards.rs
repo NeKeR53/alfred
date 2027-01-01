@@ -1,11 +1,12 @@
 //! Les cartes de ce qui attend, et la pile qu’elles font.
 
+use super::shown_file;
 use serde::Serialize;
 
 
-use super::kept::Seen;
-use super::questions::Question;
-use super::{viewer, Report};
+use super::opened::Seen;
+use super::question::Question;
+use super::{Report};
 
 /// Une carte de la pile.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,7 +40,7 @@ pub struct Line {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<viewer::ShownFile>,
+    pub file: Option<shown_file::ShownFile>,
 }
 
 impl Card {

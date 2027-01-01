@@ -2,12 +2,12 @@
 
 
 
+use super::question;
 use std::time::{Duration, Instant};
 use serde::Serialize;
 
 
 
-use super::questions::{self};
 
 
 
@@ -34,7 +34,7 @@ pub(super) struct Step {
     /// Un son ou une vidéo (AP-179) : après ses mots, l’étape la lit et attend sa fin.
     pub(super) film: bool,
     /// La voix demandée pour ces mots (AP-169) : la pause, la reprise et la réécoute la gardent.
-    pub(super) voice: Option<questions::TaleVoice>,
+    pub(super) voice: Option<question::TaleVoice>,
 }
 
 /// Le récit en cours.

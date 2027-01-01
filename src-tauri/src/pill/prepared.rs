@@ -18,7 +18,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use super::adapters::shown_files;
-use super::questions::{Answer, Question, Show};
+use super::answer::{Answer};
+use super::question::{Question, Show};
 use super::shown::{self, Seen};
 use crate::skills::api::{SessionGates, SkillCommands};
 use crate::kernel::error::{AppError, AppResult};

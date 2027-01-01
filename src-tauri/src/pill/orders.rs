@@ -10,17 +10,20 @@
 
 mod reading;
 mod apply;
+use super::targets;
 pub use super::order::{Front, Order, Read};
 pub(crate) use reading::of_action;
 
 
 pub use reading::read;
-pub(super) use apply::Closed;
+
 use std::sync::Arc;
 use serde_json::{json, Value};
 use super::consent;
-use super::questions::{self, Browse, Question, SpokenPreview};
-use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
+use super::answer::{Browse, SpokenPreview};
+use super::question::{Question};
+use super::questions::{self};
+use super::{contents, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
 pub(super) use crate::ai::api::{bare_words, COURTESIES};
 pub(crate) use crate::ai::api::{bare};
 use crate::kernel::error::{AppError, AppResult};
@@ -30,7 +33,7 @@ use crate::ai::api::{Source, ACTION_AGENT};
 use crate::kernel::state::AppState;
 use crate::voice::api::LibraryVoice;
 use crate::voice::api as library;
-use super::viewer::Kind;
+use super::shown_file::Kind;
 
 #[cfg(test)]
 thread_local! {
@@ -130,7 +133,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
             let state = state.clone();
             super::background(async move {
                 if let Err(error) = state.port::<dyn crate::kernel::contracts::app::Commands>().command(&state, "meetings.record.start", json!({})).await {
-                    hearing::failed(&state, tell::MEETING_TARGET, &crate::kernel::i18n::translate(&error.message));
+                    hearing::failed(&state, targets::MEETING_TARGET, &crate::kernel::i18n::translate(&error.message));
                 }
             });
         }

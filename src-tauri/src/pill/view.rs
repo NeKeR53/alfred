@@ -1,7 +1,11 @@
 //! Ce que la pastille montre : la question de devant, la vue envoyée aux fenêtres et l’anneau de l’icône.
 
+use super::story;
+use super::playing;
+use super::listening;
+use super::cards;
 use serde::Serialize;
-use super::{Agents, Done, Phase, Pill, Question, SentView, hearing, icon, player, shortcut, stack, tale};
+use super::{Agents, Done, Phase, Pill, Question, SentView, icon, shortcut};
 
 /// Ce que les fenêtres reçoivent.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -28,10 +32,10 @@ pub struct View {
     pub hearing: Option<String>,
     /// La réunion qui s’enregistre. Son signe est toujours à l’écran, avec « Arrêter ».
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub recording: Option<hearing::Recording>,
+    pub recording: Option<listening::Recording>,
     /// La réunion montrée en grand, au centre de l’écran.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub meeting: Option<hearing::Big>,
+    pub meeting: Option<listening::Big>,
     pub shortcut: String,
     /// Dictée mains libres (AP-34) : le micro reste ouvert sans tenir la touche.
     pub hands_free: bool,
@@ -45,12 +49,12 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<Done>,
     /// Les cartes de la pile (AP-130) : ce qui attend, puis ce qui se retrouve (AP-167).
-    pub cards: Vec<stack::Card>,
+    pub cards: Vec<cards::Card>,
     /// Combien attendent : le nombre sur l’icône.
     pub awaiting: usize,
     /// La pile est ouverte.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub stack: Option<stack::StackView>,
+    pub stack: Option<cards::StackView>,
     /// Les accords fermés d’une croix, que la carte de leur agent montre encore (AP-145).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub put_away: Vec<Question>,
@@ -81,10 +85,10 @@ pub struct Preview {
     pub page: Option<usize>,
     /// Ce qu’Alfred en raconte (AP-129).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tale: Option<tale::Telling>,
+    pub tale: Option<story::Telling>,
     /// Un son ou une vidéo devant : ce que la vue doit en faire (AP-179).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub media: Option<player::MediaView>,
+    pub media: Option<playing::MediaView>,
 }
 
 impl Pill {

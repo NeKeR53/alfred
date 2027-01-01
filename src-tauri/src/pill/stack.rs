@@ -9,14 +9,17 @@
 //!   carte d’accord du harnais attend toujours : elle passe seulement derrière.
 //! - « Tout fermer » range les questions et s’annule pendant [`super::UNDO_MS`].
 
-pub use super::cards::{Card, Line, Stack, StackView};
+use super::targets;
+use super::question;
+use super::answer;
+pub use super::cards::{Card, Line, StackView};
 use super::cards::{Closing};
 use serde_json::Value;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use super::exchange::Exchange;
-use super::kept::Seen;
-use super::questions::Question;
-use super::{consent, contents, now_ms, questions, tell, triage, Agents, Effect, Phase, Pill, Report, Undo};
+use super::opened::Seen;
+use super::question::Question;
+use super::{consent, contents, now_ms, questions, triage, Agents, Effect, Phase, Pill, Report, Undo};
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
@@ -108,9 +111,9 @@ impl Pill {
     fn lines_of(&self, report: &Report) -> Vec<Line> {
         let Some(known) = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id)) else { return Vec::new() };
         let items = &known.question.items;
-        let image = |item: &questions::Item| item.show.as_ref().and_then(|show| show.image.clone());
-        let file = |item: &questions::Item| item.show.as_ref().and_then(|show| show.file.clone());
-        let own = |item: &questions::Item| item.show.as_ref().is_none_or(|show| show.image.is_none() && show.file.is_none() && show.body.trim() == report.text.trim());
+        let image = |item: &question::Item| item.show.as_ref().and_then(|show| show.image.clone());
+        let file = |item: &question::Item| item.show.as_ref().and_then(|show| show.file.clone());
+        let own = |item: &question::Item| item.show.as_ref().is_none_or(|show| show.image.is_none() && show.file.is_none() && show.body.trim() == report.text.trim());
         if items.len() < 2 && items.iter().all(own) {
             return Vec::new();
         }
@@ -433,7 +436,7 @@ impl Pill {
         self.took = false;
         (self.plan, self.asked, self.sent) = (None, None, None);
         self.phase = Phase::Thinking;
-        let agent = target.strip_prefix(tell::AGENT_TARGET).unwrap_or_default();
+        let agent = target.strip_prefix(targets::AGENT_TARGET).unwrap_or_default();
         let mine = |question: &Question| question.is_from(target) || threads.contains(&question.conversation);
         // Sa carte montre son plan, pas sa question : elle part seulement si ces mots y répondent clairement.
         let (question, contexts) = self.answered_by(&text, agent, mine, i64::MAX, false);
@@ -442,7 +445,7 @@ impl Pill {
             text: text.clone(),
             question,
             contexts: [super::pill_context()].into_iter().chain(contexts).collect(),
-            said: questions::Said { words: Some(text), mockup: None },
+            said: answer::Said { words: Some(text), mockup: None },
         }
     }
 

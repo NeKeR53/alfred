@@ -6,6 +6,7 @@
 //!
 //! Voix coupée (silence, appel, réunion, voix éteinte) : les mots continuent, à la vitesse de lecture.
 
+use super::question;
 use super::story::{Hold, Step};
 pub(super) use super::story::{Tale};
 pub use super::story::{Telling};
@@ -16,9 +17,12 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use super::exchange::Exchange;
-use super::gestures::{self, Act, Heard, Screen};
-use super::questions::{self, Answer, Browse, Question, SpokenPreview};
-use super::viewer::Kind;
+use super::gesture::{Act, Heard, Screen};
+use super::gestures::{self};
+use super::answer::{Answer, Browse, SpokenPreview};
+use super::question::{Question};
+use super::questions::{self};
+use super::shown_file::Kind;
 use super::{Effect, Phase, Pill};
 use crate::meetings::api::AlfredInMeeting;
 use crate::kernel::state::AppState;
@@ -45,7 +49,7 @@ fn new_run() -> u64 {
 
 fn steps_of(question: &Question) -> Vec<Step> {
     let shown: Vec<_> = question.items.iter().filter_map(|item| Some((item, item.show.as_ref()?))).collect();
-    let film = |show: &questions::Show| show.file.as_ref().is_some_and(|file| matches!(file.kind, Some(Kind::Video | Kind::Audio)));
+    let film = |show: &question::Show| show.file.as_ref().is_some_and(|file| matches!(file.kind, Some(Kind::Video | Kind::Audio)));
     // Un extrait demandé (`start`, `end`) se joue comme un récit, même sans mots.
     if shown.iter().all(|(_, show)| show.say.iter().all(String::is_empty) && (show.start.is_none() && show.end.is_none() || shown.len() == 1)) {
         return Vec::new();

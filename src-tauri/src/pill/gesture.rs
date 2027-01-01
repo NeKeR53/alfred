@@ -3,7 +3,9 @@
 
 
 
-use super::questions::{self, Answer, Browse, Item, Question};
+use super::question;
+use super::answer::{Answer, Browse};
+use super::question::{Item, Question};
 
 
 use crate::ai::api::{Gesture};
@@ -55,8 +57,8 @@ impl Screen {
     }
 
     /// Le bouton principal de la carte.
-    pub(super) fn primary(&self) -> Option<&questions::Action> {
-        self.question.actions.iter().find(|action| action.primary && action.id != questions::SHOW_ACTION)
+    pub(super) fn primary(&self) -> Option<&question::Action> {
+        self.question.actions.iter().find(|action| action.primary && action.id != question::SHOW_ACTION)
     }
 
     pub(super) fn is(&self, question: &str, front: Option<&str>) -> bool {

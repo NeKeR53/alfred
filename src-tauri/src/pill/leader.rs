@@ -1,11 +1,11 @@
 //! Qui mène une conversation : Alfred, un agent ou un worker.
 
-use super::tell;
+use super::targets;
 use crate::kernel::state::AppState;
 
 /// Celui qui mène cette conversation (identifiant, nom), si ce n’est pas Alfred : un agent, ou un worker (AP-64).
 pub(super) fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)> {
-    let agent = match conversation.strip_prefix(tell::AGENT_TARGET) {
+    let agent = match conversation.strip_prefix(targets::AGENT_TARGET) {
         Some(agent) => agent.to_string(),
         None => state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation),
     };

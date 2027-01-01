@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use super::ended_runs;
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use serde_json::{json, Value};
 use crate::agents::api::ApprovalOption;
 use crate::meetings::api::MeetingScreen;
 use crate::kernel::contracts::user::{Activity, Announced, Announcement, Attention, Consent, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller, TurnEnd};
-use super::{activities, closing, hearing, questions::Question, tell};
+use super::{activities, closing, hearing, question::Question, tell};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -249,7 +250,7 @@ impl Activity for Signs {
     }
 
     fn passage_ended(&self, automation: &str) {
-        tell::passage_ended(automation);
+        ended_runs::passage_ended(automation);
     }
 
     fn declare_failure(&self, conversation: &str, cause: String) {

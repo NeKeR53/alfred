@@ -1,5 +1,7 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
+use super::targets;
+use super::question;
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -27,7 +29,7 @@ pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResul
         let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::kernel::i18n::tr("Valider");
         if show.action.as_ref().is_none_or(|action| validates(&action.label)) {
             let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::kernel::i18n::tr("Valider"));
-            show.action = Some(questions::ShowAction { label, irreversible: false, done: None });
+            show.action = Some(question::ShowAction { label, irreversible: false, done: None });
             show.mockup = Some(title);
         }
     }
@@ -53,7 +55,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let passage = tell::passage_of(state, conversation);
     // Un délégué finit aussi avant la réponse : elle ira à la conversation que l’utilisateur lit, en haut de la chaîne.
     let coordinator = passage.is_none().then(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation)).flatten();
-    let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
+    let target = passage.as_ref().map(|_| format!("{}{agent_id}", targets::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::kernel::blocking::run(|| check_files(state, &mut question))?;
     // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
@@ -277,12 +279,12 @@ pub fn mirror_approval(
         together: false,
         choices: Vec::new(),
         actions: Vec::new(),
-        sheet: Some(questions::Sheet::Confirm { caption: agent.clone(), title: title.to_string() }),
+        sheet: Some(question::Sheet::Confirm { caption: agent.clone(), title: title.to_string() }),
         done: None,
-        approval: Some(questions::Approval {
+        approval: Some(question::Approval {
             id: id.to_string(),
             detail: detail.to_string(),
-            options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
+            options: options.iter().map(|option| question::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
         automation: None,
         passage: None,

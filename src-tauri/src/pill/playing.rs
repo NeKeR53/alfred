@@ -4,9 +4,10 @@
 
 
 
+use super::story;
 use serde::{Deserialize, Serialize};
 
-use super::{tale};
+
 
 /// Le lecteur du contenu de devant.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,7 +64,7 @@ pub(super) struct Heard {
 pub(super) struct Detour {
     pub(super) clip: String,
     pub(super) back: (String, String),
-    pub(super) tale: Option<tale::Tale>,
+    pub(super) tale: Option<story::Tale>,
     /// Le récit parlait : il reprend au retour.
     pub(super) resumes: bool,
 }

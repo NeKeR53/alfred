@@ -1,5 +1,8 @@
 //! Les mots de l’utilisateur : à quoi ils répondent, ou la demande qui part.
 
+use super::question;
+use super::gesture;
+use super::answer;
 use super::{Act, Answer, Effect, FRESH, Heard, MAX_TEXT, Phase, Pill, Question, Sent, consent, contents, gestures, pill_context, questions};
 
 impl Pill {
@@ -106,13 +109,13 @@ impl Pill {
         // « Non, pas ça », juste après un geste de Laya : l’agent qui avait demandé répare.
         if let Some(made) = self.corrected(&text, None) {
             self.phase = Phase::Thinking;
-            let said = questions::Said { words: Some(text.clone()), mockup: None };
+            let said = answer::Said { words: Some(text.clone()), mockup: None };
             return Effect::Send { conversation: Some(made.conversation()), text: made.complaint(&text), question: None, contexts: vec![pill_context()], said };
         }
         self.phase = Phase::Thinking;
         self.asked = Some(text.clone()).filter(|text| text.chars().count() <= questions::MAX_QUESTION && !text.contains('\n'));
         self.sent = Some(Sent { generation: self.generation, text: text.clone(), to: Vec::new(), given_back: false, told: false });
-        let said = questions::Said { words: Some(text.clone()), mockup: None };
+        let said = answer::Said { words: Some(text.clone()), mockup: None };
         let contexts = [pill_context()].into_iter().chain(behind.map(|screen| self.left_behind(&screen, &text))).chain(self.front_context()).collect();
         Effect::Send { conversation: None, text, question: None, contexts, said }
     }
@@ -125,7 +128,7 @@ impl Pill {
 
     /// Une question rangée, ou une pop-up restée là depuis longtemps : ses mots ne s’y perdent pas (AP-117). Un contenu
     /// ouvert en grand, ou une carte de la pile qu’il a ouverte, est sous ses yeux.
-    pub(super) fn is_old(&self, screen: &gestures::Screen) -> bool {
+    pub(super) fn is_old(&self, screen: &gesture::Screen) -> bool {
         screen.front.is_none() && (!self.stack_seen() || (self.stack_popped() && !self.is_fresh(&screen.question.id)))
     }
 
@@ -151,8 +154,8 @@ impl Pill {
                 let moved = self.browse(&to);
                 // Au bout, Alfred le dit ; rien ne boucle.
                 self.phase = match to {
-                    questions::Browse::Next if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le dernier."), reminder: None },
-                    questions::Browse::Previous if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le premier."), reminder: None },
+                    answer::Browse::Next if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le dernier."), reminder: None },
+                    answer::Browse::Previous if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le premier."), reminder: None },
                     _ => Phase::Closed,
                 };
                 Effect::None
@@ -214,7 +217,7 @@ impl Pill {
 
     /// « Autorise » ou « refuse », dit à la voix, pour une carte d’accord doublée. La phrase entière (`consent.rs`) : sur
     /// « oui mais attends », la carte reste et Alfred demande lequel des deux.
-    fn spoken_approval(&mut self, question: &Question, approval: &questions::Approval, text: &str) -> Effect {
+    fn spoken_approval(&mut self, question: &Question, approval: &question::Approval, text: &str) -> Effect {
         let kind = if consent::allows(text) {
             "allow"
         } else if consent::denies(text) {

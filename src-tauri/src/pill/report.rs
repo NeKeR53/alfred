@@ -1,9 +1,8 @@
 //! Le compte rendu que la pastille montre, et son numéro.
 
+
 use std::sync::atomic::{AtomicU64, Ordering};
-
 use serde::Serialize;
-
 use super::{activities, now_ms, subject, triage};
 
 /// Le numéro d’une nouvelle, et son heure. Deux nouvelles qui disent la même chose sont égales : seul leur texte compte.
@@ -37,7 +36,7 @@ pub struct Report {
     /// Son numéro et son heure.
     #[serde(flatten)]
     pub(super) stamp: Stamp,
-    /// Ce que « Ouvrir » ouvre : une conversation, ou le fil d’un agent (`agent:<id>`, [`tell::AGENT_TARGET`]).
+    /// Ce que « Ouvrir » ouvre : une conversation, ou le fil d’un agent (`agent:<id>`, [`targets::AGENT_TARGET`]).
     pub conversation: String,
     pub text: String,
     /// Ce qui la relie à sa demande (AP-143).

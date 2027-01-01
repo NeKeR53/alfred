@@ -6,13 +6,15 @@
 //! La lecture du modèle se fait hors du verrou de la pastille. Au retour, elle ne vaut que pour la même question et le
 //! même contenu devant.
 
-pub(super) use super::ranks::{LAST, ordinal, rank_of};
+use super::question;
+pub(super) use super::ranks::{rank_of};
 pub use super::gesture::{Act, Screen, Heard};
 use std::collections::HashSet;
 use std::sync::Arc;
-
 use super::consent;
-use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
+use super::answer::{Answer, Browse, Spoken, SpokenPreview};
+use super::question::{Item, Question};
+use super::questions::{self};
 use super::{voices, Pill};
 use crate::kernel::error::{AppError, AppResult};
 use super::ties::laya;
@@ -147,7 +149,7 @@ fn options(question: &Question) -> (Vec<Name>, Vec<Answer>) {
     let buttons = question
         .actions
         .iter()
-        .filter(|action| action.id != questions::SHOW_ACTION)
+        .filter(|action| action.id != question::SHOW_ACTION)
         .map(|action| (Name { rank: 0, text: action.label.clone() }, Answer::Action { id: action.id.clone(), item: None }));
     items.chain(choices).chain(buttons).unzip()
 }

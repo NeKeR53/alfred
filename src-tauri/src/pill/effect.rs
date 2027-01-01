@@ -1,21 +1,24 @@
 //! Ce qu’un changement d’état demande de faire hors du verrou.
 
+use super::voice_naming;
+use super::order;
+use super::answer;
 use serde_json::Value;
 
-use super::{orders, prepared, questions, voices, Answer, Question};
+use super::{prepared, questions, Answer, Question};
 
 /// Ce qu’il reste à faire hors du verrou après un changement.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     None,
     /// Dire un texte à l’agent de cette conversation ; `question` : la question à retirer si l’envoi réussit.
-    Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value>, said: questions::Said },
+    Send { conversation: Option<String>, text: String, question: Option<String>, contexts: Vec<Value>, said: answer::Said },
     /// Répondre à une carte d’accord d’Alfred.
     Approval { id: String, option: String },
     /// Lancer l’action que l’agent a préparée pour cette réponse (AP-111).
     Run { question: Box<Question>, answer: Answer, contexts: Vec<Value> },
     /// La réponse à une question d’Alfred sur une voix de la réunion : il agit, sans agent (AP-114).
-    Own(voices::Step),
+    Own(voice_naming::Step),
     /// Laisser courir le délai d’« Annuler ».
     Delay { id: String },
     /// Ouvrir une conversation dans la fenêtre principale. Vide : celle de la pastille.
@@ -23,7 +26,7 @@ pub enum Effect {
     /// « Ouvre Alfred » : la fenêtre principale vient devant, sur sa page.
     Reveal,
     /// Ce qu’un ordre d’affichage fait hors de la pastille (AP-171) : voix, écoute.
-    Order(orders::Order),
+    Order(order::Order),
     /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-130).
     Closed { conversation: String, text: String },
 }

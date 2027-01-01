@@ -1,5 +1,8 @@
 //! L’envoi d’une demande : à l’agent choisi par l’aiguilleur, ou à Alfred, puis sa réponse dans la pastille.
 
+use super::targets;
+use super::speaking;
+use super::answer;
 use crate::ai::api::{Routed, Target};
 use crate::ai::api::By;
 use crate::kernel::error::AppResult;
@@ -8,7 +11,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, activities, background, exchange, lessons, live, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, tell, voice_context, voiced, publish};
+use super::{AGENT_REQUEST, Answer, CONVERSATION_SETTING, Effect, Handed, Phase, Pill, Question, Sent, activities, background, lessons, live, now_ms, other_leader, pill, pill_context, pill_conversation, prepared, questions, shared, speak_reply, subject, voice_context, voiced, publish};
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
 const AGENT_WAIT: Duration = Duration::from_secs(60 * 60);
@@ -62,7 +65,7 @@ pub(crate) async fn send(
     text: String,
     question: Option<String>,
     contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
 ) {
     let pastille = conversation.is_none();
     // Une demande libre de la pastille passe d’abord par l’aiguilleur (AP-91) : sûr de lui, il la confie seule à
@@ -83,7 +86,7 @@ pub(crate) async fn send(
 /// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
 /// demande le finit.
 async fn route_free(state: &Arc<AppState>, text: &str) -> Routed {
-    let speaking = exchange::current(state);
+    let speaking = speaking::current(state);
     let routed = state.port::<dyn crate::ai::api::Routing>().route(state, text, speaking).await;
     if !routed.follows {
         pill().exchange = None;
@@ -139,7 +142,7 @@ pub(super) async fn send_to_alfred(
     text: String,
     question: Option<String>,
     mut contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
     request: Option<FreeRequest>,
 ) -> bool {
     let pastille = conversation.is_none();
@@ -241,7 +244,7 @@ pub(super) async fn send_routed(
     request: String,
     text: String,
     mut contexts: Vec<Value>,
-    said: questions::Said,
+    said: answer::Said,
     target: Target,
     by: By,
 ) -> bool {
@@ -266,7 +269,7 @@ pub(super) async fn send_routed(
     }
     routing.routed_to(state, &target.id, &request);
     contexts.push(routing.routed_context(by));
-    let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
+    let conversation = format!("{}{}", targets::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
     pill().carried(&text, &target.id);

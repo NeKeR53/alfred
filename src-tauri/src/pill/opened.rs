@@ -1,6 +1,7 @@
 //! Ce qui a été ouvert en grand, ce qui en a été vu, et le compte rendu qu’il en reste.
 
 
+use super::targets;
 use super::{Question, Report};
 
 
@@ -18,7 +19,7 @@ pub(super) struct Opening {
 /// La carte d’un contenu qui attend.
 pub(super) fn report_of(question: &Question) -> Report {
     let agent = (question.agent != "Alfred").then(|| {
-        let id = question.conversation.strip_prefix(super::tell::AGENT_TARGET).unwrap_or(&question.agent);
+        let id = question.conversation.strip_prefix(targets::AGENT_TARGET).unwrap_or(&question.agent);
         super::activities::Worker { id: id.to_string(), name: question.agent.clone(), icon: None }
     });
     let body = question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)).unwrap_or_default();
