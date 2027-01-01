@@ -1,11 +1,12 @@
 //! La lecture d’une demande d’agent : ses limites et ses formes.
 
+pub use super::super::shown_file::{is_image};
 use super::super::shown_file;
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
 use serde_json::Value;
 use serde_json::json;
-use super::{Action, Choice, Field, Item, Kind, MAX_ACTIONS, MAX_BODY, MAX_CAPTION, MAX_CHOICES, MAX_CHOICE_DESCRIPTION, MAX_CONTEXT, MAX_DAYS, MAX_DETAIL, MAX_DONE, MAX_FIELDS, MAX_FIELD_VALUE, MAX_ID, MAX_ITEMS, MAX_LABEL, MAX_MARKS, MAX_QUESTION, MAX_SAY, MAX_SHOWS, MAX_SHOW_LABEL, MAX_SLOT, MAX_SOURCE, MAX_SOURCES, MAX_STEPS, MAX_TITLE, MAX_VALUE, MarkSpan, Question, SHOW_ACTION, Sheet, Show, ShowAction, ShownFile, Status, i18n, room};
+use super::{Action, Choice, Field, Item, MAX_ACTIONS, MAX_BODY, MAX_CAPTION, MAX_CHOICES, MAX_CHOICE_DESCRIPTION, MAX_CONTEXT, MAX_DAYS, MAX_DETAIL, MAX_DONE, MAX_FIELDS, MAX_FIELD_VALUE, MAX_ID, MAX_ITEMS, MAX_LABEL, MAX_MARKS, MAX_QUESTION, MAX_SAY, MAX_SHOWS, MAX_SHOW_LABEL, MAX_SLOT, MAX_SOURCE, MAX_SOURCES, MAX_STEPS, MAX_TITLE, MAX_VALUE, MarkSpan, Question, SHOW_ACTION, Sheet, Show, ShowAction, ShownFile, Status, i18n, room};
 
 pub(super) fn length(text: &str) -> usize {
     text.chars().count()
@@ -44,11 +45,6 @@ pub(super) fn fitted(text: &str, what: &str, max: usize) -> AppResult<String> {
     }
     let cut: String = text.chars().take(max - 1).collect();
     Ok(format!("{}…", cut.trim_end()))
-}
-
-/// Ce texte est-il le chemin d’une image ?
-pub fn is_image(text: &str) -> bool {
-    shown_file::shown_as(text) == Some(Kind::Image)
 }
 
 /// `show` donné seul, ou `items` sans titres : un élément nommé par contenu. Un texte seul est son corps, un chemin d’image

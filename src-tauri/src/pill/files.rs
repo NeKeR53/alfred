@@ -70,7 +70,7 @@ fn open(show: &mut Value, cwd: Option<&Path>) {
         return;
     }
     if show.is_string() && is_whole(named, has_at_sign) {
-        let key = if super::questions::is_image(named) { "image" } else { "file" };
+        let key = if super::shown_file::is_image(named) { "image" } else { "file" };
         *show = json!({ key: path.to_string_lossy() });
     } else if is_markdown(named) || has_at_sign {
         read(show, &path, "body");

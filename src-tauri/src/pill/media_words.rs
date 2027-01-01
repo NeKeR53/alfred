@@ -6,7 +6,7 @@
 
 use super::consent;
 use super::order::Order;
-use super::orders::COURTESIES;
+use crate::ai::api::COURTESIES;
 
 /// Le saut de « avance » et « recule » sans durée.
 pub(super) const STEP: i32 = 10;

@@ -1,6 +1,7 @@
 //! Un fichier que la pastille montre : son genre, son nom, son chemin.
 
 pub use super::question::path_of;
+use super::{shown_file};
 use serde::{Deserialize, Serialize};
 
 /// L’affichage d’un fichier dans la grande vue.
@@ -63,4 +64,9 @@ pub fn shown_as(path: &str) -> Option<Kind> {
         "mp4" | "m4v" | "mov" | "webm" => Kind::Video,
         _ => return None,
     })
+}
+
+/// Ce texte est-il le chemin d’une image ?
+pub fn is_image(text: &str) -> bool {
+    shown_file::shown_as(text) == Some(Kind::Image)
 }

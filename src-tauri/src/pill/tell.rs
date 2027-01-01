@@ -22,7 +22,7 @@ use super::question::Question;
 use super::subject::Reminder;
 use crate::kernel::state::AppState;
 pub use super::targets::AGENT_TARGET;
-pub use crate::agents::api::WHICH;
+
 /// Ce qu’un travail de fond a trouvé.
 #[derive(Debug, Default)]
 pub struct Told<'a> {

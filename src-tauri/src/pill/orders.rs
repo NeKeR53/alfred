@@ -30,7 +30,7 @@ use super::answer::{Browse, SpokenPreview};
 use super::question::Question;
 use super::questions::{self};
 use super::{contents, media_words, Effect, Phase, Pill, Surface};
-pub(super) use crate::ai::api::{bare_words, COURTESIES};
+pub(super) use crate::ai::api::{bare_words};
 pub(crate) use crate::ai::api::bare;
 use crate::kernel::error::{AppError, AppResult};
 use crate::desk::api::Desk;
