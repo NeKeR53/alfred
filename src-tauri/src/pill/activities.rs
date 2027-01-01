@@ -234,7 +234,7 @@ pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
         changed(state);
         // Le retour du son ne se dit pas : le signe revient, l’écoute continue.
         if heard {
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         } else {
             super::hearing::say(state, meeting, label, false);
         }

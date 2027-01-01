@@ -3,6 +3,7 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use std::sync::Arc;
 use super::narrate::follow;
 use super::speak_later::say_later;
 use super::sound;
@@ -356,6 +357,12 @@ pub(crate) fn view_failed(cause: &'static str, place: &str) {
     super::publish(&state, false);
     if let Some(phrase) = phrase {
         say_later(state, phrase, Default::default());
+    }
+}
+
+pub(super) fn show_if_ours(state: &AppState) {
+    if let Some(shared) = super::shared().filter(|shared| std::ptr::eq(Arc::as_ptr(shared), state)) {
+        super::publish(&shared, false);
     }
 }
 

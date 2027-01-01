@@ -696,7 +696,7 @@ pub(crate) fn offer_and_show(state: &Arc<AppState>, meeting: &str, name: &str) {
     match offer(state, meeting, name) {
         Ok(true) => {
             state.port::<dyn crate::ai::api::Decisions>().ready(state);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         }
         Ok(false) => {}
         Err(error) => log::warn!("Réunion {meeting} : « garder la voix » non demandé : {}", error.message),
@@ -721,7 +721,7 @@ pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
     };
     if let Err(error) = done {
         super::pill().own_failed(question, crate::kernel::i18n::translate(&error.message));
-        super::hearing::show(state);
+        super::publish::show_if_ours(state);
         return;
     }
     match step {
@@ -737,12 +737,12 @@ pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
                 }
             }
             offer_and_show(state, &meeting, &name);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
             follow(state, &meeting);
         }
         Step::Undo { question, .. } => {
             super::pill().release(&question);
-            super::hearing::show(state);
+            super::publish::show_if_ours(state);
         }
         _ => {}
     }
