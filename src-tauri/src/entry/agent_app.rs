@@ -821,7 +821,7 @@ pub async fn call(state: &Shared, conversation: &str, args: &Value) -> AppResult
     }
     // Un module secret reste hors d’atteinte d’un modèle public, comme par les autres outils.
     let hidden = crate::ai::ai_secret::hidden_modules(state, conversation);
-    if let Some(module) = crate::entry::agent_tools::secret_target(&hidden, &given) {
+    if let Some(module) = crate::entry::agent_tools::hidden::secret_target(&hidden, &given) {
         return Err(crate::ai::ai_secret::refused(&module, "cet agent tourne sur un modèle public, il n’a pas accès à ses données."));
     }
     let doomed = match entry.kind {
@@ -831,7 +831,7 @@ pub async fn call(state: &Shared, conversation: &str, args: &Value) -> AppResult
     let mut result = perform(state, entry, given.clone()).await?;
     redact(&mut result);
     if !hidden.is_empty() {
-        result = crate::entry::agent_tools::without_hidden(&hidden, result);
+        result = crate::entry::agent_tools::hidden::without_hidden(&hidden, result);
     }
     if entry.kind != Kind::Read {
         if entry.command == "settings.set" {

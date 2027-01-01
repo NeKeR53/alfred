@@ -1,6 +1,9 @@
 //! Automatisations : les créer, les lire, les supprimer.
 
-use super::*;
+use serde_json::{json, Value};
+use crate::kernel::error::{opt_arg, AppResult};
+use crate::kernel::conversation_scope::scope_of;
+use super::family::{Call, Run, Shared, tool};
 
 /// Déclaré avant `look_at_image` : l’ordre de la liste rendue aux agents.
 pub(super) fn creation() -> Value {

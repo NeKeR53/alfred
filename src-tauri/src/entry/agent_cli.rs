@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 pub use crate::kernel::contracts::app::BRIDGE_METHOD;
 #[cfg(test)]
 use crate::agents::harness_commands::{is_alfred_line as is_alfred_command, is_alfred_powershell};
+use crate::entry::agent_tools::IMAGE_KEY;
 use crate::kernel::error::{AppError, AppResult};
 use crate::pill::files;
 use crate::kernel::state::AppState;
@@ -191,9 +192,6 @@ fn with_image_file(value: Value, out: Option<&Path>) -> Result<Value, String> {
 }
 
 // --- Côté cœur : les commandes -----------------------------------------------------------------------------------
-
-/// Clé du résultat d’une capture : la CLI écrit l’image dans un fichier PNG.
-pub const IMAGE_KEY: &str = "__image";
 
 /// Commandes propres à la CLI, hors des outils : Code Mode et scripts gardés.
 const OWN_COMMANDS: &[(&str, &str, &str)] = &[
