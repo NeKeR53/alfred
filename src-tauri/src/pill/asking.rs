@@ -1,5 +1,6 @@
 //! Les questions posées par un agent (`ask_user`) et les cartes d’accord doublées dans la pastille.
 
+use super::held_back;
 pub(super) use super::checking::{check_files};
 use super::adapters::window;
 use super::targets;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 #[cfg(test)]
 use super::Answer;
-use super::{APP, NOT_ASKED, Question, closing, files, launch, news, now_ms, pill, prepared, questions, request, settled, shared, tell, publish};
+use super::{APP, NOT_ASKED, Question, closing, files, launch, now_ms, pill, prepared, questions, request, settled, shared, tell, publish};
 
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -86,7 +87,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150). Il a demandé de le
         // lancer : devant un plein écran, une réunion ou ce qu’il lisait (AP-170).
         let asked = if passage.is_none() { request::take(state, conversation, question.is_told(), args["openNow"] == true) } else { None };
-        let free = news::may_come().await;
+        let free = held_back::may_come().await;
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
         if let Some(old) = replaced {
             closing::replace(state, conversation, old).await;

@@ -1,11 +1,13 @@
 //! La conversation d’Alfred en vrai : son monde, son départ et ses commandes.
 
+use super::super::sound;
 use super::super::learning;
 pub use super::super::live_session::{Alfred, active, load};
 pub(super) use super::super::live_session::{Running, running};
 use super::super::Phase;
 use super::super::targets;
-use super::super::{background, pill, publish};
+use super::super::publish;
+use super::super::{background, pill};
 use super::super::question;
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
@@ -206,7 +208,7 @@ impl World for Alfred {
     }
 
     fn video_sounds(&self) -> bool {
-        super::super::player::sounding()
+        sound::sounding()
     }
 
     fn video_order(&self, text: &str) -> bool {

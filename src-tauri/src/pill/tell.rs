@@ -9,6 +9,8 @@
 //! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
 //! erreur sans la dire (AP-63).
 
+
+use super::speak_later::say_later;
 use super::announcing;
 pub use super::targets::{PAGE_TARGET, TOLD_EVENT};
 
@@ -23,7 +25,7 @@ use super::question::Question;
 use super::subject::Reminder;
 use crate::kernel::state::AppState;
 #[cfg(not(test))]
-use crate::voice::api::Speech;
+
 
 pub use super::targets::AGENT_TARGET;
 pub use crate::agents::api::WHICH;
@@ -102,22 +104,6 @@ pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
 
 fn reminder_of(state: &AppState, run: &str) -> Option<Reminder> {
     subject_of(state, run).map(Reminder::of)
-}
-
-/// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
-#[cfg(not(test))]
-pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: crate::voice::api::Speaker) {
-    super::background(async move {
-        if let Err(error) = state.port::<dyn Speech>().say_in_turn(&state, &phrase, false, &speaker).await {
-            log::warn!("Retour d’un travail de fond non dit : {}", error.message);
-        }
-    });
-}
-
-/// Les tests n’ont pas de voix : ce qu’elle dirait.
-#[cfg(test)]
-pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: crate::voice::api::Speaker) {
-    tests::HEARD.lock().unwrap().push(phrase);
 }
 
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.

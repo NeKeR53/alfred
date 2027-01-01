@@ -7,7 +7,8 @@
 
 
 
-use super::{home_life, pill};
+use super::home_place;
+use super::{pill};
 
 /// La pastille a-t-elle encore quelque chose à montrer ?
 pub(super) fn wants_window() -> bool {
@@ -20,5 +21,5 @@ pub(super) fn wants_overlay() -> bool {
 
 /// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
 pub(super) fn stays() -> bool {
-    wants_window() || home_life::spot().is_some()
+    wants_window() || home_place::spot().is_some()
 }

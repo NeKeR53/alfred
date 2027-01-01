@@ -6,6 +6,7 @@
 //! appel ou une réunion : elle part dès que la place est libre, dans les [`GRACE_MS`]. Au-delà, elle s’annonce et sa carte dit
 //! pourquoi elle n’est pas partie. Jamais un échec muet.
 
+use super::meeting_session;
 use super::announcing;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -171,7 +172,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
 async fn hindrance(state: &AppState) -> Option<Held> {
     if tokio::task::spawn_blocking(super::stage::away).await.unwrap_or(false) {
         Some(Held::Away)
-    } else if super::ties::in_call().await || state.port::<dyn crate::meetings::api::Recording>().recording() || super::meeting::active() {
+    } else if super::ties::in_call().await || state.port::<dyn crate::meetings::api::Recording>().recording() || meeting_session::active() {
         Some(Held::Meeting)
     } else {
         pill().is_speaking_or_writing().then_some(Held::Speaking)

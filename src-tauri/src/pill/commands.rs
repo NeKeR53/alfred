@@ -17,7 +17,7 @@ use serde_json::Value;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
-use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, live, meeting, opening, orders, panels, pill, player, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, veil, viewer, voice_request, voices, write, written, publish, shown_path};
+use super::{APP, Answer, Effect, MAX_TEXT, Phase, activities, background, clipboard, contents, gestures, hearing, home_life, icon, icon_left, icon_pressed, live, meeting, opening, orders, panels, pill, player, rest, run, send_dictation, settled, shortcut, shortcut_text, stage, stop_what_runs, subject, tell, veil, viewer, voice_request, voices, write, written, shown_path, publish};
 
 /// « Copié » reste ce temps sur l’icône d’une carte.
 const COPIED: Duration = Duration::from_millis(1_600);

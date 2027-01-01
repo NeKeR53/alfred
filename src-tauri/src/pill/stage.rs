@@ -10,6 +10,7 @@
 //! - Tant qu’elle est là, et seulement là, une ronde suit le pointeur, garde la fenêtre devant la barre de Windows et
 //!   relit la place, qui peut changer (autre échelle, icônes voisines, barre masquée).
 
+use super::home_place;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -145,7 +146,7 @@ fn shown_icon() -> Option<f64> {
 }
 
 fn read(screen: &Screen, fresh: bool) -> Option<Bar> {
-    native::read(screen, fresh, Asked { home: super::home_life::spot(), icon: shown_icon })
+    native::read(screen, fresh, Asked { home: home_place::spot(), icon: shown_icon })
 }
 
 /// Les boutons de la barre principale et la zone de l’heure, ou pourquoi ils n’ont pas été lus.

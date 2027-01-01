@@ -16,11 +16,12 @@
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
 
+use super::meeting_session;
 pub use super::meeting_view::{Decision};
 use super::meeting_session::{Running, running};
 pub use super::meeting_session::{active};
 pub use super::meeting_view::{Stage, View, End};
-use super::{meeting, pill, shortcut};
+use super::{pill, shortcut};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -573,7 +574,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, _args: &Value) -> App
 /// La réponse en réunion est finie : Échap revient au système, sauf si une dictée mains libres commencée entre-temps
 /// le tient.
 pub(super) fn free_escape() {
-    if !pill().is_hands_free() && !meeting::active() {
+    if !pill().is_hands_free() && !meeting_session::active() {
         shortcut::escape(false);
     }
 }

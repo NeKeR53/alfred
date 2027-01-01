@@ -12,7 +12,7 @@ use crate::kernel::state::AppState;
 use std::sync::Arc;
 use std::time::Duration;
 use super::send::tell_closed;
-use super::{Effect, OPEN_EVENT, UNDO_MS, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, publish, send};
+use super::{Effect, OPEN_EVENT, UNDO_MS, background, hearing, now_ms, orders, other_leader, perform, pill, speak_reply, voiced, voices, send, publish};
 
 /// Fait ce que le changement demande, hors du verrou.
 pub(super) fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {

@@ -1,5 +1,6 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
+use super::meeting_session;
 use super::learning;
 pub(super) use super::warmup::{prepare_to_hear};
 use super::slot;
@@ -10,7 +11,7 @@ use crate::voice::api::vad::VadEvent;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
-use super::{Agents, Effect, Phase, Pill, background, gestures, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, publish, send};
+use super::{Agents, Effect, Phase, Pill, background, gestures, live, meeting, pill, run, shared, shortcut, toggle_agents, voice_request, send, publish};
 use crate::voice::api::Microphone;
 use crate::meetings::api::Recording;
 
@@ -109,7 +110,7 @@ fn on_talk(state: &Arc<AppState>, slot: slot::Slot, pressed: bool) {
 /// La réponse en réunion rend le micro et la voix en quelques instants.
 async fn wait_until_free() {
     let asked = std::time::Instant::now();
-    while meeting::active() && asked.elapsed() < FREE_AFTER {
+    while meeting_session::active() && asked.elapsed() < FREE_AFTER {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }

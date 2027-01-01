@@ -1,7 +1,6 @@
 //! Le pointeur et le clic sur l’icône d’Alfred, et la ligne des agents.
 
 use super::publish::hovered;
-
 use crate::kernel::state::AppState;
 use std::sync::Arc;
 use super::{Agents, Phase, Pill, RECENT, background, pill, shared, stage, stop_what_runs, publish};

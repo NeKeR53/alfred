@@ -3,6 +3,12 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use super::speak_later::say_later;
+use super::sound;
+use super::meeting_session;
+use super::home_place;
+use super::held_back;
+use super::dismissed;
 pub(super) use super::effect::Hooks;
 use super::adapters::journal;
 use super::presence::{stays};
@@ -13,7 +19,7 @@ use crate::kernel::state::AppState;
 use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
-use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, followup, home_life, icon, kept, meeting, news, now_ms, panels, pill, player, settled, shared, shortcut, shortcut_text, stage, tale, AGENTS_AFTER};
+use super::{APP, Agents, Passing, Phase, QUESTIONS_SETTING, STATE_EVENT, View, background, contents, icon, kept, now_ms, panels, pill, settled, shared, shortcut, shortcut_text, stage, tale, AGENTS_AFTER};
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
 const REST_AFTER: Duration = Duration::from_millis(2_500);
@@ -31,7 +37,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
             pill.follow_tale();
             pill.follow_media();
             // La vidéo part : la voix se tait avec elle (AP-179).
-            if player::mirror(&pill) {
+            if sound::mirror(&pill) {
                 super::ties::hush_now();
             }
             pill.follow_opening();
@@ -56,7 +62,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
     pass_later(&view, passing);
     leave_later();
     rest_later();
-    news::release(state, publish);
+    held_back::release(state, publish);
     if let Some(state) = shared() {
         tale::follow(&state, publish);
     }
@@ -65,7 +71,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
     persist(&KEPT_CARDS, cards);
     persist(&KEPT_SETTLED, marks);
     contents::save_later();
-    followup::dismiss_later(state);
+    dismissed::dismiss_later(state);
 }
 
 /// L’icône dit où en est Alfred, sans la page.
@@ -81,7 +87,7 @@ pub(crate) fn refresh_icon() {
 }
 
 /// Ce qui se lit d’un coup d’œil s’en va de lui-même, une fois vu. Le pointeur dessus, ou la voix, le retient, au plus
-/// [`news::LONGEST`] après son apparition (AP-157).
+/// [`held_back::LONGEST`] après son apparition (AP-157).
 fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
     /// Ce qui passe en ce moment : un état remontré sans changement ne relance pas son temps.
     static LAST: Mutex<Option<String>> = Mutex::new(None);
@@ -115,9 +121,9 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
             }
             let since = *since.get_or_insert_with(|| pill().appeared(std::time::Instant::now()));
             let voiced = matches!(what, Passing::Message | Passing::News) && super::ties::speaking();
-            let away = passes_seen(what) && stage::idle() >= news::AWAY;
-            seen = news::counted(seen, STEP, voiced || stage::pointed_at(), away);
-            if news::leaves(seen, wait, since.elapsed(), voiced) {
+            let away = passes_seen(what) && stage::idle() >= held_back::AWAY;
+            seen = held_back::counted(seen, STEP, voiced || stage::pointed_at(), away);
+            if held_back::leaves(seen, wait, since.elapsed(), voiced) {
                 break;
             }
         }
@@ -252,7 +258,7 @@ pub(super) fn sync_escape(hands_free: bool) {
     }
     if hands_free {
         shortcut::escape(true);
-    } else if !meeting::active() {
+    } else if !meeting_session::active() {
         shortcut::escape(false);
     }
 }
@@ -306,7 +312,7 @@ pub(super) fn hovered(over: bool) {
     let Some(state) = shared() else { return };
     let running = live_view::running();
     // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
-    let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
+    let works = if home_place::spot().is_some() { running.alfred } else { running.anyone };
     let busy = works || running.listens || super::ties::muted().is_some();
     let (changed, says, agents) = {
         let mut pill = pill();
@@ -348,7 +354,7 @@ pub(crate) fn view_failed(cause: &'static str, place: &str) {
     let Some(state) = super::shared().filter(|_| closed) else { return };
     super::publish(&state, false);
     if let Some(phrase) = phrase {
-        super::tell::say_later(state, phrase, Default::default());
+        say_later(state, phrase, Default::default());
     }
 }
 

@@ -1,13 +1,13 @@
 //! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, la carte à cocher, et l’envoi des
 //! demandes que `meetings` en tire.
 
-pub(super) use super::dismissed::{dismiss_later};
+
 
 use super::targets;
 use super::answer;
 use std::sync::Arc;
 use serde_json::Value;
-use super::{pill, pill_context, publish, send_routed, send_to_alfred, FreeRequest, Report};
+use super::{pill, pill_context, send_routed, send_to_alfred, FreeRequest, Report, publish};
 use crate::ai::api::Routed;
 #[cfg(test)]
 use crate::meetings::api;

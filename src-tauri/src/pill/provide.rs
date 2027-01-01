@@ -1,5 +1,7 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use super::sound;
+use super::meeting_session;
 use super::activities::live_view;
 use super::ended_runs;
 use std::any::Any;
@@ -170,7 +172,7 @@ impl MeetingScreen for Shows {
 
 impl Presence for Busy {
     fn in_meeting_reply(&self) -> bool {
-        super::meeting::active()
+        meeting_session::active()
     }
 
     fn answering_in_meeting(&self, conversation: &str) -> bool {
@@ -190,7 +192,7 @@ impl Presence for Busy {
     }
 
     fn media_playing(&self) -> bool {
-        super::player::playing()
+        sound::playing()
     }
 }
 

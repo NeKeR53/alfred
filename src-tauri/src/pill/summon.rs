@@ -1,10 +1,11 @@
 //! Appeler la pastille : un contenu à ouvrir, Échap, la réunion, les raccourcis de parole.
 
+use super::held_back;
 pub(super) use super::meeting_shown::{meeting_show, meeting_ended, meeting_close};
 
 use crate::kernel::state::AppState;
 use std::sync::Arc;
-use super::{Agents, Effect, cancel_listening, live, meeting, news, pill, request, run, shared, write, publish};
+use super::{Agents, Effect, cancel_listening, live, meeting, pill, request, run, shared, write, publish};
 
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
@@ -13,7 +14,7 @@ use super::{Agents, Effect, cancel_listening, live, meeting, news, pill, request
 pub(crate) async fn open_if_asked(state: &Arc<AppState>, conversation: &str, id: &str, told: bool, now: bool) -> bool {
     let opened = match request::take(state, conversation, told, now) {
         Some(request::Asked::Launch) => pill().open_launched(id),
-        Some(request::Asked::See) => news::may_come().await && pill().open_asked(id),
+        Some(request::Asked::See) => held_back::may_come().await && pill().open_asked(id),
         None => false,
     };
     if opened {

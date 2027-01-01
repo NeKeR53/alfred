@@ -26,7 +26,7 @@ pub use registry::{MAX_LABEL, MAX_DETAIL, MAX_PER_CONVERSATION};
 use registry::{now_ms, MENU_TASK};
 
 pub use registry::{Kind, Owner, Open, Work, Worker, New, Patch, PlanStep};
-use super::{pill, publish, pill_conversation};
+use super::{pill, pill_conversation, publish};
 use registry::{delegation_look, fits};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;

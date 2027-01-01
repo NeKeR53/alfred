@@ -10,15 +10,14 @@
 //! - **Un lien suivi** ([`Pill::open_clip`]) ouvre la vidéo à la place de la diapo, et la rend ensuite, au même mot.
 
 
-pub use super::sound::{playing};
-pub(super) use super::sound::{sounding, mirror};
+
+
 use super::announcing;
 use super::shown_file;
 pub(super) use super::playing::{Player, Heard, Detour};
 pub use super::playing::{Seek, MediaView};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-
 
 
 use super::question::Question;

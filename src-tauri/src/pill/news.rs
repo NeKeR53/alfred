@@ -13,7 +13,7 @@
 
 
 pub(super) use super::held_back::{LONGEST};
-pub(super) use super::held_back::{AWAY, counted, leaves, may_come, release};
+
 use super::activities::Worker;
 use super::announcing;
 use super::targets;

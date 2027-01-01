@@ -143,6 +143,7 @@ mod meeting_shown;
 mod sound;
 mod home_place;
 mod presence;
+mod speak_later;
 mod agents_row;
 mod app_screen;
 mod channels;
